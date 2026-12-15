@@ -261,7 +261,7 @@ function buildBranches(T, p){
           // 根の付け根を包み込む：幹と根をなめらかに合わせた形（smooth union）の表面まで、幹の表面を外へ広げる
           // 幹は根元で根に分かれて終わる：yF から下で細り、yB で消える。幹と根をなめらかに合わせた形（smooth union）なので、
           // 根と根の間は股（Y字の分かれ目）になる。根の向きでは根の中に隠れる
-          if (p.roots) rr *= Math.sqrt(THREE.MathUtils.smoothstep(pts[i].y, FL.yB, FL.yF));
+          if (p.roots && FL.fil) rr *= Math.sqrt(THREE.MathUtils.smoothstep(pts[i].y, FL.yB, FL.yF));   // 根が1本も無いときは細らせない
           if (FL.fil) rr = FL.fil(pts[i], nx, ny, nz, rr);
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
