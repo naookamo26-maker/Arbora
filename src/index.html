@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>樹木ジェネレーター</title>
+<title>Arbora 樹木ジェネレーター</title>
 <meta name="claude:search" content="ブラウザで動く手続き型の樹木生成ツールの試作。Space Colonization法で枝の骨格を伸ばし、パイプモデルで太さを決め、黄金角で葉を並べた3Dの木をその場で生成する。スライダーで樹冠の形や枝ぶり、葉の量、風の揺れを調整でき、回転・ズームで確認してglbで書き出せる。three.jsのプロシージャルツリー、植生ジェネレーター。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
@@ -14,7 +14,7 @@
 <body>
 <canvas id="view" aria-label="生成された樹木の3Dビュー"></canvas>
 <div class="info">
-  <div class="head"><h1>樹木ジェネレーター（試作）</h1><button id="fold" class="fold" aria-expanded="true" aria-controls="infobody" title="畳む">▲</button></div>
+  <div class="head"><h1>Arbora 樹木ジェネレーター（試作）</h1><button id="fold" class="fold" aria-expanded="true" aria-controls="infobody" title="畳む">▲</button></div>
   <div id="infobody">
   <p>芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作ります。太さはパイプモデル、葉は黄金角で配置します。</p>
   <p class="hint">ドラッグで回転、ホイールやピンチでズーム、右ドラッグで移動。</p>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arbora 樹木ジェネレーター オフライン版のダウンロード</title>
+<meta name="claude:search" content="three.jsの樹木ジェネレーター Arbora のオフライン版（HTML単体ファイル）を保存・コピーするためのページ。HTMLとして保存、テキストとして保存、全文コピーのボタンと、ソースの冒頭プレビューがある。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1ec,#101411);--panel:light-dark(#fff,#1a201b);--ink:light-dark(#1b211c,#e4e9e3);--mute:light-dark(#59625a,#9aa49b);--line:light-dark(#d2d9d0,#2d362e);--acc:light-dark(#2f7a3b,#7cc788)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:clamp(24px,5vw,56px) max(5vw,16px)}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;color:var(--mute)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin:22px 0;display:grid;gap:14px}
+.file{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.file b{font-size:19px}.file span{color:var(--mute);font-size:14px;white-space:nowrap}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;min-height:44px;padding:8px 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.main{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0d1a10);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#msg{min-height:1.6em;color:var(--acc);margin:0}
+textarea{width:100%;height:320px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:13px/1.45 ui-monospace,Menlo,monospace;padding:10px}
+ol,ul{color:var(--mute);padding-left:1.3em;margin:0}
+</style>
+</head>
+<body>
+<main>
+<h1>Arbora 樹木ジェネレーター オフライン版を保存する</h1>
+<p>three.js・lil-gui・HDRI（3種）をすべて1つのスクリプトに埋め込んだHTML 1ファイルです。外部への通信をしないので、Teamsなどの埋め込み表示でも動くようにしてあります。保存してダブルクリックすれば、ネット接続なしでブラウザで動きます。</p>
+<section class="card" aria-label="ファイル">
+ <div class="file"><b>arbora.html</b><span id="size">読み込み中…</span></div>
+ <div class="acts">
+  <button class="main" id="bhtml" disabled>.html として保存</button>
+  <button id="btxt" disabled>.txt として保存</button>
+  <button id="bcopy" disabled>全文をコピー</button>
+ </div>
+ <p id="msg" role="status"></p>
+</section>
+<section class="card" aria-label="保存できないとき">
+ <b>保存ボタンが使えないとき</b>
+ <ol>
+  <li>「全文をコピー」を押す</li>
+  <li>メモ帳やテキストエディタに貼り付ける</li>
+  <li>文字コードUTF-8で <code>arbora.html</code> という名前で保存する</li>
+ </ol>
+</section>
+<section class="card" aria-label="オフライン版の違い">
+ <b>オフライン版での違い</b>
+ <ul>
+  <li>glbの書き出しは、zipではなく <code>.glb</code> をそのままブラウザのダウンロードで保存します。</li>
+  <li>見出しの書体（Webフォント）は読み込まず、パソコンにある書体で表示します。</li>
+ </ul>
+</section>
+<section aria-label="プレビュー">
+ <p id="pv">ソースの冒頭</p>
+ <textarea id="pre" readonly spellcheck="false"></textarea>
+</section>
+</main>
+<script>
+{
+const $=s=>document.querySelector(s);let src=null;
+const msg=t=>{$('#msg').textContent=t};
+fetch('arbora-offline.txt').then(r=>{if(!r.ok)throw new Error(r.status);return r.text()}).then(t=>{src=t;
+ const mb=(new Blob([t]).size/1048576).toFixed(2);$('#size').textContent=mb+' MB';
+ $('#pv').textContent='ソースの冒頭（全文は約'+mb+'MBあるため、ここには先頭だけ表示しています）';
+ $('#pre').value=t.slice(0,20000)+'\n\n…（以下省略）';$('#bcopy').disabled=false;}).catch(e=>{$('#size').textContent='読み込めませんでした';msg('ファイルの読み込みに失敗しました: '+e.message)});
+let dl=null;
+(async()=>{try{dl=await window.claude?.use?.('downloads')}catch(e){dl=null}
+ const ready=()=>{if(src&&dl){$('#bhtml').disabled=false;$('#btxt').disabled=false}else if(!src)setTimeout(ready,300)};
+ if(dl)ready();else{$('#bhtml').title=$('#btxt').title='この表示では保存が使えません。全文をコピーしてください'}})();
+async function save(name){if(!dl||!src)return;try{await dl.save({filename:name,data:new Blob([src])});msg(name+' を保存しました')}catch(e){
+ msg(e&&e.code==='declined'?'保存はキャンセルされました':e&&e.code==='host_unavailable'?'このアプリでは保存できません。ブラウザかPCで開いてください':'保存できませんでした（'+(e&&e.code||'不明')+'）。全文をコピーしてください')}}
+$('#bhtml').addEventListener('click',()=>save('arbora.html'));
+$('#btxt').addEventListener('click',()=>save('arbora.txt'));
+$('#bcopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(src);msg('コピーしました。テキストエディタに貼り付けて .html で保存してください')}catch(e){const ta=$('#pre');ta.value=src;ta.focus();ta.select();msg('自動コピーできなかったので全文を選択しました。Ctrl+C（⌘+C）でコピーしてください')}});
+}
+</script>
+</body>
+</html>

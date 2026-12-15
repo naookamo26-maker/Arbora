@@ -7,6 +7,8 @@
                            dist/hdri/ と dist/leaf/ も一緒に置く（Artifact にも同じ構成で入っている）。
   dist/arbora-offline.html オフライン版。three.js・アドオン・lil-gui・本体・HDRI・葉テクスチャを
                            1つの通常の <script> に埋め込んだ単体 HTML。
+  dist/offline/            オフライン版の Artifact に送るもの（ダウンロード用ページ index.html と、
+                           オフライン版の中身を .txt にした arbora-offline.txt）。
 
 使い方:
   npm ci                 # three@0.170.0 と lil-gui@0.20.0（オフライン版にだけ必要）
@@ -115,6 +117,10 @@ def main():
     if '--main' not in args:
         off = build_offline(page)
         (DIST / 'arbora-offline.html').write_text(off)
+        # オフライン版の Artifact（ダウンロード用ページ＋本体のテキスト）
+        (DIST / 'offline').mkdir(exist_ok=True)
+        shutil.copy(SRC / 'offline/index.html', DIST / 'offline/index.html')
+        (DIST / 'offline/arbora-offline.txt').write_text(off)
         print('dist/arbora-offline.html', round(len(off.encode()) / 1048576, 2), 'MB')
 
 
