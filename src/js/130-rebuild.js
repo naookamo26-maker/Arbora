@@ -9,7 +9,9 @@ function rebuild(){
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   clearLeafChunks();
   if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
-  trunk = new THREE.Mesh(buildBranches(tree, Q), barkMat);
+  tree.rig = windRigOf(tree);   // 風の骨（幹と主枝）
+  trunk = new THREE.SkinnedMesh(buildBranches(tree, Q), barkMat);
+  windAttach(trunk, tree.rig);
   trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);
   scene.add(trunk);
   let lc = 0;
@@ -18,12 +20,12 @@ function rebuild(){
     lc = ms.length;
     if (lc) {
       leafGeo = speciesLeafGeo(SPECIES[P.species]);
-      const lg = leafGeo.clone(), LA = new Float32Array(lc * 3), LB = new Float32Array(lc * 3), LP = new Float32Array(lc), PR = rng(P.seed * 7 + 1);
+      const lg = leafGeo.clone(), LA = new Float32Array(lc * 3), LB = new Float32Array(lc * 3), LP = new Float32Array(lc * 2), PR = rng(P.seed * 7 + 1);
       const CN = new Float32Array(lc * 3), CID = new Int32Array(lc);
-      ms.forEach((m, i) => { for (let c = 0; c < 3; c++) { LA[i*3+c] = tree.swA[m.node*3+c]; LB[i*3+c] = tree.swB[m.node*3+c]; CN[i*3+c] = m.cn[c]; } LP[i] = PR() * Math.PI * 2; CID[i] = m.cid; });
+      ms.forEach((m, i) => { for (let c = 0; c < 3; c++) { LA[i*3+c] = tree.swA[m.node*3+c]; LB[i*3+c] = tree.swB[m.node*3+c]; CN[i*3+c] = m.cn[c]; } LP[i*2] = tree.rig.leafBone(m.node); LP[i*2+1] = PR() * Math.PI * 2; CID[i] = m.cid; });
       { const AC = new Float32Array(lc * 4); for (let i = 0; i < lc; i++) { AC[i*4] = 1; AC[i*4+1] = CN[i*3]; AC[i*4+2] = CN[i*3+1]; AC[i*4+3] = CN[i*3+2]; }
         lg.setAttribute('aAO', new THREE.InstancedBufferAttribute(AC, 4)); }   // x: 自己遮蔽（あとで焼き込む）、yzw: 房の法線
-      lg.setAttribute('aA', new THREE.InstancedBufferAttribute(LA, 3)); lg.setAttribute('aB', new THREE.InstancedBufferAttribute(LB, 3)); lg.setAttribute('aPh', new THREE.InstancedBufferAttribute(LP, 1));
+      lg.setAttribute('aA', new THREE.InstancedBufferAttribute(LA, 3)); lg.setAttribute('aB', new THREE.InstancedBufferAttribute(LB, 3)); lg.setAttribute('aSk', new THREE.InstancedBufferAttribute(LP, 2));   // x: 骨の番号、y: そよぎの位相
       leaves = new THREE.InstancedMesh(lg, leafMat, lc); leaves.userData.cid = CID;
       ms.forEach((m, i) => leaves.setMatrixAt(i, m));
       leaves.castShadow = leaves.receiveShadow = true; leaves.customDepthMaterial = depthMat(true);
@@ -43,7 +45,6 @@ function rebuild(){
     if (leaves) { const a = leaves.geometry.attributes.aAO; ms.forEach((m, i) => a.setX(i, aoAt(m.elements[12], m.elements[13], m.elements[14]))); a.needsUpdate = true; colorLeaves(); }
   }
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
-  U.uH.value = Math.max(top, 1);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
   person.position.set(w * 0.5 + 1.2, 0, w * 0.15);
