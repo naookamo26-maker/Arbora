@@ -2,7 +2,7 @@
    P.trunkCurve は制御点 [x,y,z]（m）の配列。1点目は根元（0,0,0）で動かさない。
    カーブは成長の「道しるべ」で、主軸がこのカーブに沿って伸びる（020・030 の trunkSteer / trunkCurveAt）。
    編集中は、カーブの線と制御点を木の手前に重ねて表示する（奥行きで隠れない）。点のドラッグは、
-   カメラに向いた平面の上で動かす（正面・横からの視点に切り替えると、奥行き方向にも動かせる） */
+   カメラに向いた平面の上で動かす（視点を回すと、奥行き方向にも動かせる） */
 // シードや樹種を変えたら、幹のカーブは消して元の育ち方に戻す（カーブはその木の幹の形に合わせて描いたものなので）
 function resetTrunkCurve(){ if (!P.trunkCurve) return; P.trunkCurve = null; P.trunkCurveRest = null; P.useTrunkCurve = true; tcShow(); TC.close();
   const m = $('msg'); m.textContent = (m.textContent ? m.textContent + '。' : '') + '幹のカーブをリセットしました'; }
@@ -103,13 +103,6 @@ const TC = (() => {
   };
   canvas.addEventListener('pointerup', end, true); canvas.addEventListener('pointercancel', end, true);
 
-  // 視点：カーブ全体が入る距離で、正面（+z）・横（+x）から見る
-  function view(side){
-    const a = P.trunkCurve; let top = rebuildTop(), w = tree ? tree.width || 10 : 10; for (const q of a) top = Math.max(top, q[1]);
-    const d = Math.max(top, w) * 1.6, cy = top * 0.5;
-    controls.target.set(0, cy, 0); camera.position.set(side ? d : 0, cy, side ? 0 : d); controls.update();
-  }
-  $('tcfront').onclick = () => view(false); $('tcside').onclick = () => view(true);
   $('tcadd').onclick = () => {
     const a = P.trunkCurve; if (a.length >= 10) { msg('点は10個までです'); return; }
     // いちばん長い区間の真ん中（カーブ上）に足す。形は変わらないので育て直さない

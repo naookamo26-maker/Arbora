@@ -113,7 +113,7 @@ function generate(p){
     }
     for (let i = 1; i < n; i++) rad[i] = Math.min(rad[i], rad[par[i]]); }
   trunkBow({ n, px, py, pz, par, dx, dy, dz, cont }, p);
-  trunkBend({ n, px, py, pz, dx, dy, dz }, p);
+  trunkBend({ n, px, py, pz, dx, dy, dz, par, cont }, p);
   return { n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
 }
 
@@ -180,12 +180,15 @@ function trunkBow(T, p){
 
 
 /* ---------- 木全体をカーブに沿って曲げる（幹のカーブの「木全体を曲げる」） ----------
-   カーブを作ったときの形（基準：p.trunkCurveRest。今の幹と樹冠の真ん中を通る線）から、編集したカーブ（p.trunkCurve）への変形を、
-   育ち終わった木のすべての節に掛ける（曲線に沿った変形。Blender のカーブ変形と同じ考え方）。
-   ・両方のカーブを同じ数の点に分け（長さの割合で対応させる）、平行移動で回した座標の枠（接線・法線・従法線）をそれぞれ作る
-   ・節の高さに対応する基準カーブ上の点を探し、そこからのずれを基準の枠で表して、編集したカーブの同じ割合の点の枠で置き直す
-   ・基準カーブの先端より上の節は、先端の向きに延ばした線を基準にする
-   枝は幹と一緒に回るので、カーブを横へ倒すと樹冠ごと傾き、カーブを長くすると木全体が伸びる。成長シミュレーションは変えないので、点を動かしても速い */
+   カーブを作ったときの形（基準：p.trunkCurveRest。今の幹と樹冠の真ん中を通る線）を、編集したカーブ（p.trunkCurve）へ変える。
+   空間ごと歪める（ケージ変形）と枝がぐにゃりと曲がって木らしさがなくなるので（ユーザーの指摘）、曲げるのは幹だけにする。
+   1. 空間の変形 M を作る：両方のカーブを長さの割合で対応させ、平行移動の枠（ねじれの少ない枠）どうしの回転で、高さごとにずれを置き直す。
+      回転は半分だけ（幹が傾いても枝は上へ向き直るので）。基準カーブの先端より上は、先端の向きの延長を基準にする
+   2. 幹（根元から太い子をたどる筋）の節だけを M でなめらかに曲げる
+   3. 幹以外の枝は、軸（付け根から太い子をたどる1本の枝）ごとに剛体として動かす。付け根は親の動いた位置に付いたまま、
+      親の回転を受け継ぎ、さらに「その枝から先の重心」が M で動く先を向くように付け根まわりに回す。枝の形・長さ・分かれ方はそのまま。
+      細い枝（先の節が少ない）ほど自分では回さず、親と一緒に動く
+   成長シミュレーションは変えないので、点を動かしても速い */
 function trunkBend(T, p){
   if (!p.useTrunkCurve || p.trunkCurveMode === 'guide' || !p.trunkCurve || !p.trunkCurveRest || p.trunkCurve.length !== p.trunkCurveRest.length) return;
   const V = q => new THREE.Vector3(q[0], q[1], q[2]);
@@ -193,30 +196,55 @@ function trunkBend(T, p){
   const LR = cR.getLength(); if (LR < 0.1) return;
   const N = Math.max(16, Math.min(800, Math.ceil(LR / 0.05)));
   const sR = cR.getSpacedPoints(N), sC = cC.getSpacedPoints(N);
-  // 平行移動の枠（ねじれの少ない枠）。最初の法線は両方とも、根元の接線に直交する x 方向から作る
   const frames = s => { const Ts = [], Ns = []; for (let i = 0; i <= N; i++) { const a = s[Math.max(0, i - 1)], b = s[Math.min(N, i + 1)]; Ts.push(b.clone().sub(a).normalize()); }
     let n0 = new THREE.Vector3(1, 0, 0); n0.addScaledVector(Ts[0], -n0.dot(Ts[0])).normalize(); if (n0.lengthSq() < 0.5) n0.set(0, 0, 1);
     Ns.push(n0); const q = new THREE.Quaternion();
     for (let i = 1; i <= N; i++) { q.setFromUnitVectors(Ts[i - 1], Ts[i]); Ns.push(Ns[i - 1].clone().applyQuaternion(q)); }
     return Ts.map((t, i) => new THREE.Matrix4().makeBasis(t, Ns[i], new THREE.Vector3().crossVectors(t, Ns[i]))); };
-  const fR = frames(sR), fC = frames(sC);
-  // 基準の枠 → 編集した枠の回転。枝の向きは半分だけ回す（実際の木は幹が傾いても枝は光と重力で上へ向き直るので、樹冠を丸ごと倒すと不自然になる）
-  const I = new THREE.Quaternion(), rot = fR.map((m, i) => { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(fC[i], m.clone().transpose()));
-    return new THREE.Matrix4().makeRotationFromQuaternion(I.clone().slerp(q, 0.5)); });
-  // 高さ → 基準カーブ上の点の番号（基準は下から上へ進む線とみなす。高さが下がる所は直前の高さを保つ）
+  const fR = frames(sR), fC = frames(sC), I = new THREE.Quaternion();
+  const rq = fR.map((m, i) => I.clone().slerp(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(fC[i], m.clone().transpose())), 0.5));
   const ys = new Float32Array(N + 1); let ym = -Infinity; for (let i = 0; i <= N; i++) { ym = Math.max(ym, sR[i].y); ys[i] = ym; }
   const tE = new THREE.Vector3().subVectors(sR[N], sR[N - 1]).normalize(), tEC = new THREE.Vector3().subVectors(sC[N], sC[N - 1]).normalize();
-  const lenC = cC.getLength() / LR;   // 先端より上の延長も、編集したカーブの伸び縮みに合わせる
-  const v = new THREE.Vector3(), base = new THREE.Vector3(), out = new THREE.Vector3(), d = new THREE.Vector3();
-  for (let i = 0; i < T.n; i++) {
-    const y = T.py[i]; v.set(T.px[i], y, T.pz[i]);
-    let k, ext = 0;
+  const lenC = cC.getLength() / LR;
+  const n = T.n, mx = new Float32Array(n), my = new Float32Array(n), mz = new Float32Array(n), kk = new Int32Array(n);
+  const v = new THREE.Vector3(), base = new THREE.Vector3();
+  // 1. 空間の変形 M（各節の行き先と、その高さの回転の番号）
+  for (let i = 0; i < n; i++) {
+    const y = T.py[i]; let k, ext = 0;
     if (y >= ys[N]) { k = N; ext = tE.y > 0.05 ? (y - sR[N].y) / tE.y : 0; }
     else { let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ys[m] <= y) lo = m; else hi = m; } k = y - ys[lo] > ys[hi] - y ? hi : lo; }
     base.copy(sR[k]).addScaledVector(tE, ext);
-    out.copy(v).sub(base).applyMatrix4(rot[k]);
-    out.add(sC[k]).addScaledVector(tEC, ext * lenC);
-    T.px[i] = out.x; T.py[i] = out.y; T.pz[i] = out.z;
-    d.set(T.dx[i], T.dy[i], T.dz[i]).applyMatrix4(rot[k]); T.dx[i] = d.x; T.dy[i] = d.y; T.dz[i] = d.z;
+    v.set(T.px[i], y, T.pz[i]).sub(base).applyQuaternion(rq[k]).add(sC[k]).addScaledVector(tEC, ext * lenC);
+    mx[i] = v.x; my[i] = v.y; mz[i] = v.z; kk[i] = k;
+  }
+  // 枝ごとの「先の重心」（元の位置と M で動かした位置）と節の数。親は子より番号が小さい
+  const cnt = new Float32Array(n), ox = new Float32Array(n), oy = new Float32Array(n), oz = new Float32Array(n), tx = new Float32Array(n), ty = new Float32Array(n), tz = new Float32Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    cnt[i] += 1; ox[i] += T.px[i]; oy[i] += T.py[i]; oz[i] += T.pz[i]; tx[i] += mx[i]; ty[i] += my[i]; tz[i] += mz[i];
+    const q = T.par[i]; if (q >= 0) { cnt[q] += cnt[i]; ox[q] += ox[i]; oy[q] += oy[i]; oz[q] += oz[i]; tx[q] += tx[i]; ty[q] += ty[i]; tz[q] += tz[i]; }
+  }
+  // 幹：根元から太い子をたどる筋
+  const trunk = new Uint8Array(n); for (let i = 0; i >= 0; i = T.cont[i]) trunk[i] = 1;
+  const nx = new Float32Array(n), ny = new Float32Array(n), nz = new Float32Array(n), Q = new Array(n);
+  const d0 = new THREE.Vector3(), d1 = new THREE.Vector3(), qf = new THREE.Quaternion();
+  for (let i = 0; i < n; i++) {
+    const q = T.par[i];
+    if (trunk[i]) { nx[i] = mx[i]; ny[i] = my[i]; nz[i] = mz[i]; Q[i] = rq[kk[i]]; }   // 2. 幹はなめらかに曲げる
+    else if (T.cont[q] === i && !trunk[q]) {                                              // 3. 同じ枝の続き：同じ剛体の動き
+      Q[i] = Q[q]; v.set(T.px[i] - T.px[q], T.py[i] - T.py[q], T.pz[i] - T.pz[q]).applyQuaternion(Q[i]);
+      nx[i] = nx[q] + v.x; ny[i] = ny[q] + v.y; nz[i] = nz[q] + v.z;
+    } else {                                                                              // 3. 枝の付け根：親の回転を受け継ぎ、先の重心が向かう先へ回す
+      const c = cnt[i], qp = Q[q];
+      d0.set(ox[i] / c - T.px[q], oy[i] / c - T.py[q], oz[i] / c - T.pz[q]).applyQuaternion(qp);
+      d1.set(tx[i] / c - nx[q], ty[i] / c - ny[q], tz[i] / c - nz[q]);
+      let R = qp;
+      if (d0.lengthSq() > 1e-6 && d1.lengthSq() > 1e-6) { qf.setFromUnitVectors(d0.normalize(), d1.normalize()); R = I.clone().slerp(qf, Math.min(1, c / 60)).multiply(qp); }
+      Q[i] = R; v.set(T.px[i] - T.px[q], T.py[i] - T.py[q], T.pz[i] - T.pz[q]).applyQuaternion(R);
+      nx[i] = nx[q] + v.x; ny[i] = ny[q] + v.y; nz[i] = nz[q] + v.z;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    T.px[i] = nx[i]; T.py[i] = ny[i]; T.pz[i] = nz[i];
+    v.set(T.dx[i], T.dy[i], T.dz[i]).applyQuaternion(Q[i]); T.dx[i] = v.x; T.dy[i] = v.y; T.dz[i] = v.z;
   }
 }
