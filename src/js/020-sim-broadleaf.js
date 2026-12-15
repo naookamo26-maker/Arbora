@@ -172,7 +172,11 @@ function simYear(st, p){
     const sc = [], topH = st.topH || 0, onPath = new Uint8Array(n);
     for (let i = 0; i >= 0;) {
       onPath[i] = 1; let best = -1;
-      for (const k of T.kids[i]) if (alive(k) && (best < 0 || cnt[k] > cnt[best])) best = k;
+      // 主幹の強い樹種（シラカバ）は、生きている主軸の続きを幹とする（太い側枝のほうを幹とみなすと、主軸の頂が「小さい側枝」として落とされ、
+      // 側枝が幹の代わりに斜めに伸びて、木全体が大きく傾いた）
+      const nx = T.next[i];
+      if (p.keepLeader && nx >= 0 && alive(nx) && T.ord[nx] === 0) best = nx;
+      else for (const k of T.kids[i]) if (alive(k) && (best < 0 || cnt[k] > cnt[best])) best = k;
       i = best;
     }
     for (let i = 1; i < n; i++) {

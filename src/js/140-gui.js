@@ -19,6 +19,8 @@ gui.add(P, 'leafAmount', 0, 2.5, 0.01).name('葉の量').onFinishChange(re);
 gui.add(P, 'photoLeaf').name('葉に写真素材を使う（卵形の葉）').onChange(() => rebuild());
 gui.add(P, 'twigs').name('葉を小枝ごとに付ける').onChange(() => rebuild());
 const bendCtl = gui.add(P, 'bend', 0, 1.5, 0.01).name('枝のしなり（重さで垂れる）').onFinishChange(reF);
+gui.add(P, 'trunkBend', 0, 3, 0.01).name('幹の曲がり（ゆるい弧）').onFinishChange(re);
+gui.add(P, 'knobby', 0, 3, 0.01).name('幹の凸凹（ふくらみ・ゆがみ）').onFinishChange(re);
 const crownBtn = gui.add({ f: () => SK.open() }, 'f').name('樹冠の輪郭を描く…');
 const crownCtl = gui.add(P, 'useCrown').name('描いた輪郭に合わせて育てる').onChange(reF);
 crownBtn.show(SPECIES[P.species].kind !== 'conifer'); crownCtl.show(SPECIES[P.species].kind !== 'conifer' && !!P.crown);
