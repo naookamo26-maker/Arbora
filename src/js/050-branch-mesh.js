@@ -49,7 +49,12 @@ function buildBranches(T, p){
       if (F > 0.01) {
         const rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1);
         const h = R0 * (2.2 + 2.0 * F) * (0.5 + 0.5 * rise);   // 張り出しが届く高さ（根張りが幹を上る高さで変わる）
-        const out = [pts[0].clone().setY(pts[0].y - 0.3)], ro = [rs[0]];
+        // 地中へ少し伸ばして地面との継ぎ目を隠す。根を表示するときは、幹は根へ枝分かれして終わる（下の FL.yF〜FL.yB で細って消える）。
+        // そのための輪を下端（FL.yB）から根元まで細かく入れる
+        const out = [], ro = [];
+        const yB = pts[0].y - R0 * 0.35, yF = pts[0].y + R0 * (0.35 + 0.45 * rise);
+        if (p.roots) { for (let j = 0; j < 6; j++) { out.push(pts[0].clone().setY(yB + (pts[0].y - yB) * j / 6)); ro.push(rs[0]); } }
+        else { out.push(pts[0].clone().setY(pts[0].y - 0.3)); ro.push(rs[0]); }
         for (let i = 0; i < pts.length - 1; i++) {
           out.push(pts[i]); ro.push(rs[i]);
           if (pts[i].y < h * 1.2) {
@@ -61,7 +66,7 @@ function buildBranches(T, p){
         pts.length = 0; pts.push(...out); rs.length = 0; rs.push(...ro);
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
-        FL = { F, h, R0, lob }; FL0 = FL;
+        FL = { F, h, R0, lob, yB, yF }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
         if (p.roots) { FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0); }
       }
@@ -254,8 +259,11 @@ function buildBranches(T, p){
           // 根（055-roots.js）が張り出しの代わりになる。両方付けると根と張り出しが重なって見えた（ユーザーの指摘）
           rr = p.roots ? rr * (1 + 0.3 * FL.F * e2) : rr * (1 + 0.3 * FL.F * e2) + FL.R0 * FL.F * (2.4 * L - 0.4) * e;
           // 根の付け根を包み込む：幹と根をなめらかに合わせた形（smooth union）の表面まで、幹の表面を外へ広げる
+          // 幹は根元で根に分かれて終わる：yF から下で細り、yB で消える。幹と根をなめらかに合わせた形（smooth union）なので、
+          // 根と根の間は股（Y字の分かれ目）になる。根の向きでは根の中に隠れる
+          if (p.roots) rr *= Math.sqrt(THREE.MathUtils.smoothstep(pts[i].y, FL.yB, FL.yF));
           if (FL.fil) rr = FL.fil(pts[i], nx, ny, nz, rr);
-          rr = Math.max(rs[i] * 0.85, rr);
+          if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
         if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
