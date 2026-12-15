@@ -107,22 +107,58 @@ function windSkeletonOf(rig){
 let windSk = null, windHelper = null;
 function windAttach(mesh, rig){
   if (windSk) { windSk.skeleton.dispose(); windSk = null; }
-  if (windHelper) { scene.remove(windHelper); windHelper.dispose(); windHelper = null; }
+  if (windHelper) { scene.remove(windHelper); windHelper.traverse(o => { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } }); windHelper = null; }
   windSk = windSkeletonOf(rig);
   mesh.add(windSk.root); mesh.updateMatrixWorld(true);
   mesh.bind(windSk.skeleton);
   windSk.skeleton.computeBoneTexture();
   U.uBones.value = windSk.skeleton.boneTexture;
   windSk.rig = rig;
-  windHelper = new THREE.SkeletonHelper(windSk.root); windHelper.visible = !!P.showBones;
-  windHelper.material.depthTest = false; windHelper.renderOrder = 10;
+  windHelper = windBoneView(rig); windHelper.visible = !!P.showBones;
   scene.add(windHelper);
+  windShowBones();
+}
+
+/* 骨の表示：骨を線（幹は赤、主枝は黄）、継ぎ目を点で、葉や枝に隠れないよう手前に描く。
+   SkeletonHelper は線が細く色も1色で、樹冠の中では見分けにくかったので自前で描く */
+function windBoneView(rig){
+  const nb = rig.bones.length, col = new Float32Array(nb * 6), pc = new Float32Array(nb * 3);
+  const C = { root: [1, 1, 1], trunk: [1, 0.25, 0.2], limb: [1, 0.85, 0.1] };
+  rig.bones.forEach((b, i) => { const c = C[b.kind]; col.set(c, i * 6); col.set(c, i * 6 + 3); pc.set(c, i * 3); });
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nb * 6), 3)); lg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nb * 3), 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
+  const opt = { vertexColors: true, depthTest: false, depthWrite: false, transparent: true };
+  const L = new THREE.LineSegments(lg, new THREE.LineBasicMaterial(opt)), Pn = new THREE.Points(pg, new THREE.PointsMaterial({ ...opt, size: 7, sizeAttenuation: false }));
+  const G = new THREE.Group(); G.add(L, Pn); G.renderOrder = L.renderOrder = Pn.renderOrder = 10;
+  L.frustumCulled = Pn.frustumCulled = false;
+  G.userData = { L, Pn };
+  return G;
+}
+// 骨の今の位置（揺れたあと）で、表示の線と点を描き直す。骨の終点は、次の継ぎ目（最後の骨は枝先）
+function windShowBones(){
+  if (!windHelper || !windHelper.visible || !windSk) return;
+  const { rig, bones } = windSk, { L, Pn } = windHelper.userData, lp = L.geometry.attributes.position, pp = Pn.geometry.attributes.position;
+  const w = new THREE.Vector3(), e = new THREE.Vector3();
+  windSk.root.updateMatrixWorld(true);
+  rig.bones.forEach((b, i) => {
+    w.setFromMatrixPosition(bones[i].matrixWorld); pp.setXYZ(i, w.x, w.y, w.z);
+    if (b.kind === 'root') { lp.setXYZ(i * 2, w.x, w.y, w.z); lp.setXYZ(i * 2 + 1, w.x, w.y, w.z); return; }
+    // 終点：骨の局所座標で、静止時の向き×長さの点
+    e.set(b.dir[0] * b.len, b.dir[1] * b.len, b.dir[2] * b.len);
+    const r = new THREE.Vector3().setFromMatrixPosition(bones[i].matrixWorld);
+    e.applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(bones[i].matrixWorld)).add(r);
+    lp.setXYZ(i * 2, w.x, w.y, w.z); lp.setXYZ(i * 2 + 1, e.x, e.y, e.z);
+  });
+  lp.needsUpdate = pp.needsUpdate = true;
 }
 
 // 毎フレーム：骨を回す。回転は「世界の軸まわりの小さな回転」を親の向きで割って、骨の局所回転にする
 const _wq = new THREE.Quaternion(), _wi = new THREE.Quaternion(), _wv = new THREE.Vector3(), _wa = new THREE.Vector3(), _wc1 = new THREE.Vector3(), _wc2 = new THREE.Vector3(), _wY = new THREE.Vector3(0, 1, 0), _wp = [];
 function windUpdate(t){
   if (!windSk) return;
+  windShowBones();
   const { rig, bones } = windSk, on = P.windOn && P.wind > 0 && !still;
   if (!on) { if (!windSk.rest) { for (const b of bones) b.quaternion.identity(); windSk.rest = true; } return; }
   windSk.rest = false;

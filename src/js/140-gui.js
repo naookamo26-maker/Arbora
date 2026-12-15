@@ -44,7 +44,7 @@ g4.add(P, 'trunkSway', 0, 3, 0.01).name('幹のしなり（骨）');
 g4.add(P, 'limbSway', 0, 3, 0.01).name('主枝の揺れ（骨）');
 g4.add(P, 'branchSway', 0, 3, 0.01).name('細い枝のそよぎ').onChange(v => U.uBranch.value = v);
 g4.add(P, 'leafFlutter', 0, 2, 0.01).name('葉のそよぎ').onChange(v => U.uLeaf.value = v);
-g4.add(P, 'showBones').name('骨を表示').onChange(v => { if (windHelper) windHelper.visible = v; });
+g4.add(P, 'showBones').name('骨を表示').onChange(v => { if (windHelper) { windHelper.visible = v; windShowBones(); } });
 g4.add(P, 'exportBones').name('glb に骨を含める');
 const g5 = gui.addFolder('詳細設定');
 g5.add(P, 'tropism', -0.5, 0.6, 0.01).name('枝の上向き傾向').onFinishChange(re);
