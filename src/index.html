@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>樹木ジェネレーター</title>
+<meta name="claude:search" content="ブラウザで動く手続き型の樹木生成ツールの試作。Space Colonization法で枝の骨格を伸ばし、パイプモデルで太さを決め、黄金角で葉を並べた3Dの木をその場で生成する。スライダーで樹冠の形や枝ぶり、葉の量、風の揺れを調整でき、回転・ズームで確認してglbで書き出せる。three.jsのプロシージャルツリー、植生ジェネレーター。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+<!-- build:style -->
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="生成された樹木の3Dビュー"></canvas>
+<div class="info">
+  <div class="head"><h1>樹木ジェネレーター（試作）</h1><button id="fold" class="fold" aria-expanded="true" aria-controls="infobody" title="畳む">▲</button></div>
+  <div id="infobody">
+  <p>芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作ります。太さはパイプモデル、葉は黄金角で配置します。</p>
+  <p class="hint">ドラッグで回転、ホイールやピンチでズーム、右ドラッグで移動。</p>
+  <p class="hint">葉の写真素材：ambientCG「LeafSet024」（CC0）</p>
+  <dl class="stats" id="stats"><dt>読み込み中…</dt><dd></dd></dl>
+  <div class="btns">
+    <button class="main" id="regen" disabled>別の種で生成</button>
+    <button id="play" disabled>成長を再生</button>
+    <button id="export" disabled hidden>glbを書き出す</button>
+  </div>
+  <div id="msg" role="status"></div>
+  </div>
+</div>
+<div id="busy">生成中…</div>
+<div id="sketch" role="dialog" aria-label="樹冠の輪郭のスケッチ">
+  <b>樹冠の輪郭（正面から見た形）</b>
+  <p>葉のかたまりの外形を、ぐるっと囲むように描いてください。囲んだ内側が葉の茂る範囲になります。何回かに分けて描くと足し合わされます。点は今の木の枝です。</p>
+  <canvas id="skcv" width="552" height="460"></canvas>
+  <div class="row"><button id="skdraw" aria-pressed="true">描く</button><button id="skerase" aria-pressed="false">消しゴム</button><button id="skclear">全部消す</button><button id="sknow">今の形をなぞる</button></div>
+  <div class="row"><button class="main" id="skapply">この輪郭で育てる</button><button id="skoff">輪郭を使わない</button><button id="skclose">閉じる</button></div>
+  <p id="skmsg" role="status"></p>
+</div>
+<div id="matdlg" role="dialog" aria-modal="true" aria-label="マテリアルのノードグラフ"><div>
+  <b id="matttl">ノードグラフ</b>
+  <p>Tessera マテリアルラボの「JSON」と同じ形式です。コピーして Tessera に貼り付けると編集でき、編集した JSON をここに貼って「適用」すると木に反映されます。樹皮はグラフの色がそのまま使われ、「枝の色」は色味の調整になります。葉はグラフの明暗と凹凸だけを使い、色は「葉の色」で決まります。</p>
+  <textarea id="mattext" spellcheck="false"></textarea>
+  <div class="acts"><button id="matcopy">コピー</button><button id="matreset">樹種の標準に戻す</button><button class="main" id="matapply">適用</button><button id="matclose">閉じる</button></div>
+  <p id="matmsg" role="status"></p>
+</div></div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "lil-gui":"https://cdn.jsdelivr.net/npm/lil-gui@0.20.0/dist/lil-gui.esm.min.js"
+}}
+</script>
+<script type="module">
+<!-- build:script -->
+</script>
+</body>
+</html>
