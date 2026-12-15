@@ -112,6 +112,60 @@ function generate(p){
       rad[i] = Math.max(floor, R0 * f);
     }
     for (let i = 1; i < n; i++) rad[i] = Math.min(rad[i], rad[par[i]]); }
+  trunkBow({ n, px, py, pz, par, dx, dy, dz, cont }, p);
   return { n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
+}
+
+/* ---------- 幹のゆるい曲がり ----------
+   まっすぐ育つ樹種でも、実際の幹は風や光の偏り、傷の回復などで数度ずつゆるく曲がり、完全な直線にはならない。
+   見た目の幹（太い子をたどる筋）に沿って、波長の長い曲がり（樹高の約半分）と短い曲がり（約1/5）を重ね、
+   幹の各節でその先の枝ごと少しずつ回す（枝は幹に付いたまま一緒に動く）。成長シミュレーションの後で形だけを変えるので、
+   枝ぶり（乱数の並び）は変わらない。曲がりの量は樹種の bow × パラメータの「幹の曲がり」。
+   幹の向きの振れは標準で最大 4〜5° ほど。根元 0.5m は曲げない（地面との継ぎ目とルートフレアを崩さない） */
+function trunkBow(T, p){
+  const S = SPECIES[p.species] || {}, amt = (S.bow ?? 1) * (p.trunkBend ?? 1);
+  if (amt <= 0.001 || T.n < 3) return;
+  if (p.tc || (p.sim && p.sim.tc)) return;   // 幹のカーブを指定しているときは、そのカーブの形をそのまま使う（ゆるい曲がりを重ねない）
+  const { n, px, py, pz, par, dx, dy, dz, cont } = T;
+  const on = new Uint8Array(n); let k = 0, top = 0;
+  while (k >= 0) { on[k] = 1; top = Math.max(top, py[k]); k = cont[k]; }
+  if (top < 1) return;
+  // シードごとの位相（乱数列は消費しない）
+  const hs = i => { const h = Math.sin((p.seed + 1) * 78.233 + i * 12.9898) * 43758.5453; return h - Math.floor(h); };
+  const L1 = Math.max(2.5, top * 0.55), L2 = Math.max(1.2, top * 0.21);
+  const th1 = 0.075 * amt, th2 = 0.035 * amt;   // 向きの振れ幅（rad）。曲率 = 振れ幅 × 2π/波長
+  const ph = [0, 1, 2, 3].map(i => hs(i) * Math.PI * 2), dir1 = hs(4) * Math.PI * 2, dir2 = dir1 + (0.4 + hs(5)) * Math.PI;
+  const kap = sAlong => {
+    const a = th1 * 2 * Math.PI / L1 * Math.sin(2 * Math.PI * sAlong / L1 + ph[0]), b = th2 * 2 * Math.PI / L2 * Math.sin(2 * Math.PI * sAlong / L2 + ph[1]);
+    const c = 0.5 * th1 * 2 * Math.PI / L1 * Math.sin(2 * Math.PI * sAlong / (L1 * 1.3) + ph[2]);   // 直交する向きにも少し（平面の中だけで曲がらないように）
+    return [a * Math.cos(dir1) + b * Math.cos(dir2) - c * Math.sin(dir1), a * Math.sin(dir1) + b * Math.sin(dir2) + c * Math.cos(dir1)];
+  };
+  const ox = Float32Array.from(px), oy = Float32Array.from(py), oz = Float32Array.from(pz);
+  const A = new Float32Array(n * 9); A[0] = A[4] = A[8] = 1;
+  const along = new Float32Array(n), Q = new Array(9), C = new Array(9);
+  const app = (ai, x, y, z) => [A[ai] * x + A[ai + 1] * y + A[ai + 2] * z, A[ai + 3] * x + A[ai + 4] * y + A[ai + 5] * z, A[ai + 6] * x + A[ai + 7] * y + A[ai + 8] * z];
+  for (let i = 1; i < n; i++) {
+    const q = par[i], ddx = ox[i] - ox[q], ddy = oy[i] - oy[q], ddz = oz[i] - oz[q], l = Math.hypot(ddx, ddy, ddz);
+    if (on[i]) {
+      along[i] = along[q] + l;
+      // 根元から 0.5〜1.5m で曲がりを効かせ始める
+      const w = Math.min(1, Math.max(0, (along[i] - 0.5) / 1.0));
+      const [kx, kz] = kap(along[i]), km = Math.hypot(kx, kz), th = km * l * w;
+      if (th > 1e-6) {
+        // (kx,kz) の向きへ幹を倒す回転。回転軸は水平で、(kz,0,-kx) 方向
+        const x = kz / km, z = -kx / km, c = Math.cos(th), sn = Math.sin(th), t = 1 - c;
+        Q[0] = t * x * x + c; Q[1] = -sn * z; Q[2] = t * x * z;
+        Q[3] = sn * z;        Q[4] = c;       Q[5] = -sn * x;
+        Q[6] = t * x * z;     Q[7] = sn * x;  Q[8] = t * z * z + c;
+        for (let r = 0; r < 3; r++) for (let cc = 0; cc < 3; cc++) C[r * 3 + cc] = A[q * 9 + r * 3] * Q[cc] + A[q * 9 + r * 3 + 1] * Q[3 + cc] + A[q * 9 + r * 3 + 2] * Q[6 + cc];
+        for (let m = 0; m < 9; m++) A[i * 9 + m] = C[m];
+      } else A.copyWithin(i * 9, q * 9, q * 9 + 9);
+    } else A.copyWithin(i * 9, q * 9, q * 9 + 9);
+    // 節の回転はその節から先に効かせる（節 i 自身の位置は親の回転で決まる）
+    const [ex, ey, ez] = app(q * 9, ddx, ddy, ddz);
+    px[i] = px[q] + ex; py[i] = py[q] + ey; pz[i] = pz[q] + ez;
+    const d = app(i * 9, dx[i], dy[i], dz[i]), dl = Math.hypot(d[0], d[1], d[2]) || 1;
+    dx[i] = d[0] / dl; dy[i] = d[1] / dl; dz[i] = d[2] / dl;
+  }
 }
 
