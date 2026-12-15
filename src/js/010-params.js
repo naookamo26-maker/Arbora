@@ -4,7 +4,7 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 /* ---------- パラメータ ---------- */
 // 主な操作は「樹種・樹齢・広がり・枝の密度・葉の量」。細かい値は樹齢から自動で決まる
 const P = {
-  species: 'ケヤキ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, crown: null, useCrown: true, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, clump: 0.5, clumpSize: 0.8,
+  species: 'ケヤキ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, crown: null, useCrown: true, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
   tropism: 0.0, jitter: 0.12,
   twig: 0.005, exponent: 2.3, flare: 1.0, radial: 8,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
@@ -71,7 +71,10 @@ function derive(p){
     sim: { seed: p.seed, species: p.species, inter,
       vmax: t => S.vmax / 1.25 * (1 + 0.8 * o) * p.density * (sC * Hb(t)) ** 2, open: o, crown, sC, scafUp: S.scafUp || 0, scafLam: S.scafLam || 0, fountain: S.fountain || 0, straight: S.straight ?? 1, forkH: (S.forkH || 0) * Math.sqrt(sC), bendK: 0.003 * p.bend * (S.bendMul ?? 1), crownK: t => Hb(t) / Hb(crown ? crown.age : 1),
       maxShoot: t => sC * dH(t) * 1.15 / inter(t),   // 1本の芽が1年に伸びる節の数の上限（端数は確率）
-      alpha: 2, shadeK: 0.6, xi: 0.3, sunX: 0.16, sunZ: 0.12,   // 画面の太陽（SUN_DIR）と同じ向き
+      alpha: 2, shadeK: 0.6, xi: 0.3,
+      // 成長に使う太陽の向き。sunTop（既定）は真上で、どの向きに回して置いても偏りのない木に育つ。
+      // オフにすると画面の太陽（SUN_DIR）と同じ斜めの向きになり、太陽側へ茂る
+      sunX: p.sunTop ? 0 : 0.16, sunZ: p.sunTop ? 0 : 0.12,
       lam: S.lam - 0.04 * o, lamB: (S.lamB ?? S.lam) - 0.04 * o, lamLeader: S.lamL + 0.3 * (p.leader - 0.5),
       trop: S.trop + 0.25 * (p.upright - 0.5) - 0.06 * o, tropLeader: S.tropL + 0.6 * (p.leader - 0.5) - 0.1 * o, grav: S.grav,
       noise: 0.08 + 0.25 * p.rough + S.gnarl, noiseTrunk: (0.08 + 0.25 * p.rough + 0.3 * S.gnarl) * (S.trunkWave ?? 1), trunkWave: S.trunkWave ?? 1, smooth: S.smooth ?? 0.5, gradSat: 0.2, wave: S.wave ?? 1, rough: p.rough, wiggle: 0.6, outward: 0.08, avoid: 0.22,
