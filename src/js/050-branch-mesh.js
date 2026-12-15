@@ -68,7 +68,7 @@ function buildBranches(T, p){
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
         FL = { F, h, R0, lob, yB, yF }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
-        if (p.roots) { FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0, rootSurface(p)); FL.yTop = Math.max(0, ...FL.roots.map(r => r.y0 || 0)); }
+        if (p.roots) { FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0, rootSurface(p)); }
       }
     }
 
@@ -263,18 +263,6 @@ function buildBranches(T, p){
           // 根と根の間は股（Y字の分かれ目）になる。根の向きでは根の中に隠れる
           if (p.roots && FL.fil) rr *= Math.sqrt(THREE.MathUtils.smoothstep(pts[i].y, FL.yB, FL.yF));   // 根が1本も無いときは細らせない
           if (FL.fil) rr = FL.fil(pts[i], nx, ny, nz, rr);
-          // 根の付け根より下は、地面まで埋める（根張りを高くすると、根が幹から高い所で出て地面へ降りるため、
-          // 付け根の下に隙間ができ、横から見ると向こうが透けた）。上の高さで根が張り出している分だけ、下の輪も広げる
-          if (p.roots && FL.fil && FL.yTop > pts[i].y) {
-            const y = pts[i].y, wS = THREE.MathUtils.smoothstep(y, FL.yB * 0.5, 0);   // 地中では消していき、幹の下端の細りに戻す
-            if (wS > 0) {
-              const c = pts[i].clone();
-              for (let k = 1; k <= 5; k++) {
-                c.y = Math.max(y, 0) + (FL.yTop - Math.max(y, 0)) * k / 5;
-                rr = Math.max(rr, FL.fil(c, nx, 0, nz, rs[i]) * wS);
-              }
-            }
-          }
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
         if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
