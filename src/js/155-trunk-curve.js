@@ -62,9 +62,9 @@ const TC = (() => {
 
   function redraw(){
     const a = P.trunkCurve; if (!a) return;
-    // 木全体を曲げるときは、点に「引かれる」なめらかな線（B スプライン）。点どうしは細い線（制御の枠）で結ぶ
+    // 木全体を曲げるときは、点を結ぶ折れ線の角を丸めた線（小さな角はなめらかに、大きな角は節で折れたように）。点どうしは点線で結ぶ
     const bend = P.trunkCurveMode !== 'guide';
-    lineGeo.setFromPoints(bend ? bsplinePoints(a, Math.max(40, a.length * 30)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
+    lineGeo.setFromPoints(bend ? elbowPoints(a, trunkRadiusFn(tree)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
     cageGeo.setFromPoints(a.map(q => new THREE.Vector3(q[0], q[1], q[2]))); cage.computeLineDistances(); cage.visible = bend;
     const pos = new Float32Array(a.length * 3), col = new Float32Array(a.length * 3);
     a.forEach((q, i) => { pos.set(q, i * 3); (i === 0 ? C_BASE : (drag && drag.i === i) || hover === i ? C_ON : C_PT).toArray(col, i * 3); });
