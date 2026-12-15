@@ -27,8 +27,10 @@ crownBtn.show(SPECIES[P.species].kind !== 'conifer'); crownCtl.show(SPECIES[P.sp
 // 幹のカーブ（155-trunk-curve.js）。針葉樹でも使える
 gui.add({ f: () => TC.open() }, 'f').name('幹をカーブで調整する…');
 const tcCtl = gui.add(P, 'useTrunkCurve').name('幹のカーブに沿って育てる').onChange(re);
-const tcFollowCtl = gui.add(P, 'trunkFollow', 0, 1, 0.01).name('カーブに沿う強さ').onFinishChange(re);
-tcCtl.show(!!P.trunkCurve); tcFollowCtl.show(!!P.trunkCurve);
+const tcModeCtl = gui.add(P, 'trunkCurveMode', { '木全体を曲げる': 'bend', '幹の育ち方だけを導く': 'guide' }).name('カーブの効かせ方').onChange(() => { tcShow(); re(); });
+const tcFollowCtl = gui.add(P, 'trunkFollow', 0, 1, 0.01).name('カーブに沿う強さ（幹の育ち方）').onFinishChange(re);
+const tcShow = () => { const on = !!P.trunkCurve; tcCtl.show(on); tcModeCtl.show(on); tcFollowCtl.show(on && P.trunkCurveMode === 'guide'); };
+tcShow();
 const g3 = gui.addFolder('色と光');
 g3.addColor(P, 'barkColor').name('枝の色').onChange(() => barkMat.color.copy(barkTint()));
 g3.addColor(P, 'leafColor').name('葉の色').onChange(colorLeaves);

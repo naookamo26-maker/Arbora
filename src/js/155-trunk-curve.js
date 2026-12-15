@@ -4,7 +4,7 @@
    編集中は、カーブの線と制御点を木の手前に重ねて表示する（奥行きで隠れない）。点のドラッグは、
    カメラに向いた平面の上で動かす（正面・横からの視点に切り替えると、奥行き方向にも動かせる） */
 // シードや樹種を変えたら、幹のカーブは消して元の育ち方に戻す（カーブはその木の幹の形に合わせて描いたものなので）
-function resetTrunkCurve(){ if (!P.trunkCurve) return; P.trunkCurve = null; P.useTrunkCurve = true; tcCtl.show(false); tcFollowCtl.show(false); TC.close();
+function resetTrunkCurve(){ if (!P.trunkCurve) return; P.trunkCurve = null; P.trunkCurveRest = null; P.useTrunkCurve = true; tcShow(); TC.close();
   const m = $('msg'); m.textContent = (m.textContent ? m.textContent + '。' : '') + '幹のカーブをリセットしました'; }
 const TC = (() => {
   const group = new THREE.Group(); group.visible = false; group.renderOrder = 999;
@@ -68,7 +68,7 @@ const TC = (() => {
     ptGeo.computeBoundingSphere(); lineGeo.computeBoundingSphere();
   }
   // 編集したら、カーブに沿って育て直す（カメラはそのまま）
-  const regrow = () => { P.useTrunkCurve = true; tcCtl.show(true); tcFollowCtl.show(true); refresh(); schedule(false); };
+  const regrow = () => { P.useTrunkCurve = true; tcShow(); refresh(); schedule(false); };
 
   // 画面上でいちばん近い制御点（根元を除く。CSS px で 18 以内）
   const v3 = new THREE.Vector3();
@@ -115,25 +115,28 @@ const TC = (() => {
     // いちばん長い区間の真ん中（カーブ上）に足す。形は変わらないので育て直さない
     const c = curveOf(a); let bi = 0, bl = -1;
     for (let i = 0; i < a.length - 1; i++) { const l = Math.hypot(a[i+1][0] - a[i][0], a[i+1][1] - a[i][1], a[i+1][2] - a[i][2]); if (l > bl) { bl = l; bi = i; } }
-    const m = c.getPoint((bi + 0.5) / (a.length - 1)); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]); redraw(); msg('点を増やしました（' + a.length + '個）');
+    const u = (bi + 0.5) / (a.length - 1), m = c.getPoint(u); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]);
+    // 基準の形（木全体を曲げるときの元の形）にも、同じ位置に点を足す
+    if (P.trunkCurveRest) { const r = curveOf(P.trunkCurveRest).getPoint(u); P.trunkCurveRest.splice(bi + 1, 0, [+r.x.toFixed(3), +r.y.toFixed(3), +r.z.toFixed(3)]); }
+    redraw(); msg('点を増やしました（' + a.length + '個）');
   };
   $('tcdel').onclick = () => {
     const a = P.trunkCurve; if (a.length <= 2) { msg('これ以上は減らせません'); return; }
     // 先端の点を残し、両隣を結ぶ線からのずれがいちばん小さい途中の点を消す
     let bi = a.length - 1, bd = Infinity;
     for (let i = 1; i < a.length - 1; i++) { const p0 = a[i-1], p1 = a[i+1], q = a[i], m = [0, 1, 2].map(k => (p0[k] + p1[k]) / 2), d = Math.hypot(q[0] - m[0], q[1] - m[1], q[2] - m[2]); if (d < bd) { bd = d; bi = i; } }
-    a.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
+    a.splice(bi, 1); if (P.trunkCurveRest) P.trunkCurveRest.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
   };
   $('tcstraight').onclick = () => { const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
-  $('tcnow').onclick = () => { P.trunkCurve = fromTree(); redraw(); msg('今の幹の形からカーブを作り直しました'); };
+  $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('カーブを作ったときの形に戻しました'); };
   $('tcoff').onclick = () => { P.useTrunkCurve = false; refresh(); schedule(false); close(); $('msg').textContent = '幹のカーブを使わずに育てています。描いたカーブは残っています'; };
   $('tcclose').onclick = () => close();
 
   function open(){
     SK.close();
-    if (!P.trunkCurve) { P.trunkCurve = fromTree(); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
+    if (!P.trunkCurve) { P.trunkCurve = fromTree(); P.trunkCurveRest = P.trunkCurve.map(q => q.slice()); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
     else msg(P.useTrunkCurve ? '' : 'いまはカーブを使っていません。点を動かすと、カーブに沿って育て直します');
-    open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcCtl.show(true); tcFollowCtl.show(true); redraw();
+    open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcShow(); redraw();
   }
   function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').classList.remove('on'); }
   return { open, close, redraw };
