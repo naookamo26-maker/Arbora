@@ -248,7 +248,9 @@ function buildBranches(T, p){
           const y = Math.max(0, pts[i].y), e = Math.exp(-y / (FL.h * 0.42)), e2 = Math.exp(-y / (FL.h * 0.45));
           let L = 0;
           for (const o of FL.lob) { const cth = Math.cos(th - o.a); if (cth > 0) L += o.m * Math.pow(cth, o.w); }
-          rr = rr * (1 + 0.3 * FL.F * e2) + FL.R0 * FL.F * (2.4 * L - 0.4) * e;
+          // 根を表示するときは、張り出し（簡易的な根の表現）は付けず、根元をなめらかに少し太らせるだけにする。
+          // 根（055-roots.js）が張り出しの代わりになる。両方付けると根と張り出しが重なって見えた（ユーザーの指摘）
+          rr = p.roots ? rr * (1 + 0.3 * FL.F * e2) : rr * (1 + 0.3 * FL.F * e2) + FL.R0 * FL.F * (2.4 * L - 0.4) * e;
           rr = Math.max(rs[i] * 0.85, rr);
         }
         if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
