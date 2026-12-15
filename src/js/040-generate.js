@@ -193,8 +193,7 @@ function trunkBend(T, p){
   if (!p.useTrunkCurve || p.trunkCurveMode === 'guide' || !p.trunkCurve || !p.trunkCurveRest || p.trunkCurve.length !== p.trunkCurveRest.length) return;
   const V = q => new THREE.Vector3(q[0], q[1], q[2]);
   // 幹の太さ（高さごと）。太い所ほど急には曲がらない
-  const tY = [], tR = []; for (let i = 0; i >= 0; i = T.cont[i]) { tY.push(T.py[i]); tR.push(T.rad[i]); }
-  const rAt = y => { let k = 0; while (k < tY.length - 1 && tY[k + 1] < y) k++; return Math.max(0.06, tR[k]); };
+  const rAt = trunkRadiusFn(T);
   const LR0 = trunkCurveLen(p.trunkCurveRest); if (LR0 < 0.1) return;
   const N = Math.max(16, Math.min(800, Math.ceil(LR0 / 0.05)));
   const sR = trunkBendPath(p.trunkCurveRest, N, rAt), sC = trunkBendPath(p.trunkCurve, N, rAt);
@@ -227,7 +226,10 @@ function trunkBend(T, p){
     const q = T.par[i]; if (q >= 0) { cnt[q] += cnt[i]; ox[q] += ox[i]; oy[q] += oy[i]; oz[q] += oz[i]; tx[q] += tx[i]; ty[q] += ty[i]; tz[q] += tz[i]; }
   }
   // 幹：根元から太い子をたどる筋
-  const trunk = new Uint8Array(n); for (let i = 0; i >= 0; i = T.cont[i]) trunk[i] = 1;
+  // ただし基準カーブから離れた所（ナラのように、太い子の筋が横へ張り出した枝へ移る所）から先は枝として扱う。
+  // 高さだけで曲げると、垂れ下がった枝先が別の高さの枠で動いて、地面まで伸びる線になった
+  const trunk = new Uint8Array(n);
+  for (let i = 0; i >= 0; i = T.cont[i]) { const k = kk[i]; if (Math.hypot(T.px[i] - sR[k].x, T.pz[i] - sR[k].z) > Math.max(1.0, 4 * T.rad[i]) && T.py[i] <= ys[N]) break; trunk[i] = 1; }
   const nx = new Float32Array(n), ny = new Float32Array(n), nz = new Float32Array(n), Q = new Array(n);
   const d0 = new THREE.Vector3(), d1 = new THREE.Vector3(), qf = new THREE.Quaternion();
   for (let i = 0; i < n; i++) {
@@ -253,27 +255,16 @@ function trunkBend(T, p){
 }
 
 /* ---------- 幹のカーブの線（木全体を曲げるとき） ----------
-   制御点を「通る」線（Catmull-Rom）だと、点を大きく動かしたときに行き過ぎてうねり、ゴムのような幹になった（ユーザーの指摘）。
-   そこで制御点に「引かれる」なめらかな線（両端を固定した3次 B スプライン）にし、さらに幹の太さに応じて曲がりの急さを抑える。
-   実際の幹は太いほど曲がりにくく、曲がる所も大きな半径でゆるく曲がる。最小の曲げ半径は幹の半径の BEND_K 倍 */
-const BEND_K = 12;
-function bsplinePoints(pts, M){
-  const n = pts.length, deg = Math.min(3, n - 1), span = n - deg, kn = [];
-  for (let i = 0; i < n + deg + 1; i++) kn.push(i <= deg ? 0 : i >= n ? span : i - deg);
-  const out = [];
-  for (let s = 0; s <= M; s++) {
-    const u = Math.min(span - 1e-9, s / M * span);
-    let k = deg; while (k < n - 1 && kn[k + 1] <= u) k++;
-    // de Boor
-    const d = []; for (let j = 0; j <= deg; j++) { const q = pts[k - deg + j]; d.push([q[0], q[1], q[2]]); }
-    for (let r = 1; r <= deg; r++) for (let j = deg; j >= r; j--) {
-      const i = k - deg + j, a = (u - kn[i]) / ((kn[i + deg - r + 1] - kn[i]) || 1);
-      for (let c = 0; c < 3; c++) d[j][c] = (1 - a) * d[j - 1][c] + a * d[j][c];
-    }
-    out.push(new THREE.Vector3(d[deg][0], d[deg][1], d[deg][2]));
-  }
-  return out;
-}
+   実際の幹の曲がり方は2通りある。
+   ・ゆるい曲がり：傾いた幹が「あて材」で少しずつ起き上がるときなどの、長い弧（数年かけて起き上がる。Hibbs 1981 のツガの主軸の観察）。
+   ・角ばった曲がり（ドッグレッグ）：主軸の先が枯れたり折れたりして、すぐ下の側枝が代わりの主軸になった所。節で向きが急に変わり、
+     その前後はほぼまっすぐ（ケヤキ・ナラ・サクラなど、仮軸分枝の木でよく見る）。
+   そこで制御点を結ぶ折れ線を幹の骨組みとし、各点の角を丸める。向きの変化が小さい点（約15°未満）は区間の半分近くまで使って大きく丸め、
+   大きい点（約45°以上）は幹の半径の ELBOW_R 倍の小さな半径で丸めて、節で折れ曲がったような形にする。その間はなめらかに切り替える。
+   最初の版は点を通る Catmull-Rom でゴムのようにうねり、次の版は B スプライン＋曲がりの上限でゆるすぎた（大きな角度でも丸いだけ）（ユーザーの指摘） */
+const ELBOW_R = 3;
+const trunkRadiusFn = T => { const tY = [], tR = []; if (T && T.cont) for (let i = 0; i >= 0; i = T.cont[i]) { tY.push(T.py[i]); tR.push(T.rad[i]); }
+  return y => { if (!tY.length) return 0.15; let k = 0; while (k < tY.length - 1 && tY[k + 1] < y) k++; return Math.max(0.06, tR[k]); }; };
 const pathLen = S => { let L = 0; for (let i = 1; i < S.length; i++) L += S[i].distanceTo(S[i - 1]); return L; };
 function resamplePath(S, N){
   const acc = [0]; for (let i = 1; i < S.length; i++) acc.push(acc[i - 1] + S[i].distanceTo(S[i - 1]));
@@ -282,20 +273,24 @@ function resamplePath(S, N){
     const t = (s - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1); out.push(S[j - 1].clone().lerp(S[j], Math.min(1, Math.max(0, t)))); }
   return out;
 }
-const trunkCurveLen = pts => pathLen(bsplinePoints(pts, Math.max(40, pts.length * 30)));
-// 曲がりを抑えた幹の線：線の少し先（約1m）を目指して進み、1歩ごとの向きの変化を 歩幅 ÷ (BEND_K × 幹の半径) までにする
-function trunkBendPath(pts, N, rAt){
-  const S = resamplePath(bsplinePoints(pts, Math.max(40, pts.length * 30)), N);
-  if (!rAt) return S;
-  const ds = pathLen(S) / N, look = Math.max(1, Math.round(1.0 / Math.max(1e-3, ds)));
-  const out = [S[0].clone()], q = new THREE.Quaternion();
-  let dir = S[Math.min(N, look)].clone().sub(S[0]).normalize();
-  for (let i = 1; i <= N; i++) {
-    const p0 = out[i - 1], want = S[Math.min(N, i + look - 1)].clone().sub(p0);
-    if (want.lengthSq() > 1e-8) { want.normalize();
-      const ang = Math.acos(Math.min(1, Math.max(-1, dir.dot(want)))), maxA = ds / (BEND_K * rAt(p0.y));
-      if (ang > maxA) { q.setFromUnitVectors(dir, want); dir.applyQuaternion(new THREE.Quaternion().slerp(q, maxA / ang)).normalize(); } else dir.copy(want); }
-    out.push(p0.clone().addScaledVector(dir, ds));
+// 角を丸めた折れ線（細かい点の並び）。rAt が無いときは幹の半径 0.15m とみなす
+function elbowPoints(pts, rAt){
+  const P = pts.map(q => new THREE.Vector3(q[0], q[1], q[2])), n = P.length, out = [P[0].clone()];
+  if (n < 3) { out.push(P[n - 1].clone()); return out; }
+  const segL = []; for (let i = 0; i < n - 1; i++) segL.push(P[i].distanceTo(P[i + 1]));
+  for (let i = 1; i < n - 1; i++) {
+    const a = P[i].clone().sub(P[i - 1]).normalize(), b = P[i + 1].clone().sub(P[i]).normalize();
+    const th = a.angleTo(b) || 0, maxT = 0.48 * Math.min(segL[i - 1], segL[i]);
+    if (th < 1e-3 || maxT < 1e-3) { out.push(P[i].clone()); continue; }
+    const w = THREE.MathUtils.smoothstep(th, 0.26, 0.79);   // 15°〜45°
+    const tE = Math.min(maxT, ELBOW_R * (rAt ? rAt(P[i].y) : 0.15) * Math.tan(th / 2));
+    const t = maxT * (1 - w) + tE * w;
+    const p0 = P[i].clone().addScaledVector(a, -t), p1 = P[i].clone().addScaledVector(b, t), m = 16;
+    for (let k = 0; k <= m; k++) { const u = k / m;   // 2次ベジェで角を丸める（制御点は角）
+      out.push(new THREE.Vector3().addScaledVector(p0, (1 - u) * (1 - u)).addScaledVector(P[i], 2 * u * (1 - u)).addScaledVector(p1, u * u)); }
   }
+  out.push(P[n - 1].clone());
   return out;
 }
+const trunkCurveLen = pts => pathLen(elbowPoints(pts, null));
+function trunkBendPath(pts, N, rAt){ return resamplePath(elbowPoints(pts, rAt), N); }
