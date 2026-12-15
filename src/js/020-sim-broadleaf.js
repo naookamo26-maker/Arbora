@@ -350,7 +350,9 @@ function simYear(st, p){
       }
       // ほうき形（ケヤキ）：幹は数mの高さで終わり、そこから何本もの太い枝が同じ高さから扇のように立ち上がる。
       // 主軸の頂芽はこの高さで止め、すぐ下の節の側芽を必ず付けて、ほぼ同格の主枝に分かれさせる
-      if (ord === 0 && p.forkH > 0 && T.py[j] + uy * len > p.forkH * (p.fountain > 0 ? 2.2 : 1)) { if (s === 0) return false; stop = true; break; }
+      // 幹のカーブがあるときは、主軸はカーブの先端まで伸び続け、先端で止まる（分かれ目の高さでは止めない）。
+      // 分かれ目からの主枝はそのまま出るので、カーブに沿った幹の途中から主枝が分かれる形になる
+      if (ord === 0 && p.forkH > 0 && (st.tc ? st.tcK * st.tc.ds >= st.tc.L - 0.5 * len : T.py[j] + uy * len > p.forkH * (p.fountain > 0 ? 2.2 : 1))) { if (s === 0) return false; stop = true; break; }
       const c = addNode(st, T.px[j] + ux * len, T.py[j] + uy * len, T.pz[j] + uz * len, j, ux, uy, uz, ord, y);
       if (s === 0 && newAxis) { if (newAxis === 2) T.lat2[j] = c; else T.lat[j] = c; T.vf[c] = 1 + (R() - 0.5) * 1.2 * p.rough; T.phy[c] = R() * Math.PI * 2; }
       else { T.next[j] = c; T.phy[c] = T.phy[j]; T.wx[c] = wx_; T.wy[c] = wy_; T.wz[c] = wz_; }

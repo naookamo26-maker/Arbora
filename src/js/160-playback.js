@@ -1,4 +1,4 @@
-$('regen').onclick = () => { P.seed = 1 + Math.floor(Math.random() * 9998); resetCrown(); gui.controllersRecursive().forEach(c => c.updateDisplay()); schedule(false); };
+$('regen').onclick = () => { P.seed = 1 + Math.floor(Math.random() * 9998); resetCrown(); resetTrunkCurve(); gui.controllersRecursive().forEach(c => c.updateDisplay()); schedule(false); };
 $('regen').disabled = false;
 // 成長を再生：1年目から今の樹齢まで、1年ずつ育つ様子を見せる（シミュレーションは1回だけ）
 { const btn = $('play'); let playing = false;
