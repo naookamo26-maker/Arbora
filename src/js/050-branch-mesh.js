@@ -70,9 +70,9 @@ function buildBranches(T, p){
       while (kk >= 0) { for (let c = 0; c < 3; c++) { T.swA[kk*3+c] = PA[i][c]; T.swB[kk*3+c] = PB[i][c]; } kk = T.cont[kk]; i++; } }
 
     // 枝の付け根。親の樹皮の模様を枝へ続けるため、付け根の数個の輪に親の樹皮UV（aUV2）を持たせる（J）。
-    // (1) 溶接：親の表面に沿わせる。主幹からの枝は細くても、それ以外は太さ2cm以上で親が十分に丸い（6角以上）とき。
+    // (1) 溶接：親の表面に沿わせる。主幹からの枝は1.2cm超、それ以外は1cm超で親が4角以上のとき（細い枝の断面は4角）。
     //     親と太さが近い枝（親の0.6倍以上）は溶接しない。表面に貼り付けると、幹の「肩」が帯のように見えるため。
-    // (2) 埋め込み：溶接しない太い枝（分かれ目の主枝や、親に沿って立つ枝）は、親の中心の少し下から
+    // (2) 埋め込み：溶接しない2cm超の枝（分かれ目の主枝や、親に沿って立つ枝）は、親の中心の少し下から
     //     親の軸に沿って生やし、曲線で枝の向きへ曲げる（Y字の分かれ目になる）。
     // (3) それ以外の細い枝は、付け根を太らせて親へ沈める（模様は混ぜない）
     let W = null, ringF = null, J = null;
@@ -82,7 +82,7 @@ function buildBranches(T, p){
       const ax = V(nx).sub(V(pv)).normalize();
       const d = pts[1].clone().sub(pts[0]).normalize();
       const fork = rb >= Rt * 0.6;
-      const canW = PF && pts.length > 2 && !fork && (onTrunk[parent] ? rb > 0.012 : rb > 0.02 && PF.seg >= 6);
+      const canW = PF && pts.length > 2 && !fork && (onTrunk[parent] ? rb > 0.012 : rb > 0.01 && PF.seg >= 4);
       if (canW) {
         const dp = d.clone().addScaledVector(ax, -ax.dot(d)), A = dp.lengthSq();
         if (A > 0.08) {
@@ -109,7 +109,7 @@ function buildBranches(T, p){
           J = { PF, c: W.c, L0: 0, Lb: pts[0].distanceTo(pts[ringF.length - 1]) + rb * 1.5 };
         }
       }
-      if (!W && PF && rb > 0.04 && PF.seg >= 5 && pts.length > 2) {
+      if (!W && PF && rb > 0.02 && PF.seg >= 4 && pts.length > 2) {
         // 埋め込み：枝の外側の面が親の表面のすぐ内側に沿うように、親の軸から (0.97·Rt − r0) ずらし、
         // 親の節より back だけ下から親の軸と平行に出発する。2次ベジェ（制御点は節の高さ）で枝の1つ目の節へ曲げる。
         // 分かれ目の上で親が急に細くなっても、主枝が親の輪郭を受け継ぐので段（肩）にならない
@@ -165,7 +165,7 @@ function buildBranches(T, p){
     // 軽量化(2)：断面の角数を太さで変える。細い枝は3〜4角形、太い枝ほど滑らかに
     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
     const segThick = Math.min(p.radial * 2, Math.max(5, Math.round(2 * Math.PI * r0 / 0.08)));
-    const seg = FL ? Math.max(24, p.radial * 3) : W ? Math.max(W.main ? 8 : 6, segThick) : J ? Math.max(5, segThick) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
+    const seg = FL ? Math.max(24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
     if (parent < 0) trunkSeg = seg;
     const base = pos.length / 3, S1 = seg + 1;
     // 樹皮のUV：周方向は整数回で一周（継ぎ目が出ない）、長さ方向は太さに応じた大きさで繰り返す
