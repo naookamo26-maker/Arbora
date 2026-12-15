@@ -62,6 +62,8 @@ function buildBranches(T, p){
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
         FL = { F, h, R0, lob }; FL0 = FL;
+        // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
+        if (p.roots) { FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0); }
       }
     }
 
@@ -251,6 +253,8 @@ function buildBranches(T, p){
           // 根を表示するときは、張り出し（簡易的な根の表現）は付けず、根元をなめらかに少し太らせるだけにする。
           // 根（055-roots.js）が張り出しの代わりになる。両方付けると根と張り出しが重なって見えた（ユーザーの指摘）
           rr = p.roots ? rr * (1 + 0.3 * FL.F * e2) : rr * (1 + 0.3 * FL.F * e2) + FL.R0 * FL.F * (2.4 * L - 0.4) * e;
+          // 根の付け根を包み込む：幹と根をなめらかに合わせた形（smooth union）の表面まで、幹の表面を外へ広げる
+          if (FL.fil) rr = FL.fil(pts[i], nx, ny, nz, rr);
           rr = Math.max(rs[i] * 0.85, rr);
         }
         if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }

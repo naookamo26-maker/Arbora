@@ -181,9 +181,57 @@ function growRoots(T, p, FL){
   return roots;
 }
 
+// 根の断面の縦・横の倍率（幹の近くの主根は縦に高い板根状、離れると上が平たく横に広い）
+function rootSection(rt, along, R0){
+  const kT = rt.depth === 0 ? Math.exp(-along / (R0 * (0.8 + 1.2 * rt.rise))) : 0;
+  return [0.8 + (0.45 + 0.9 * rt.rise) * kT, 1.2 - 0.3 * kT];
+}
+
+/* 幹と根の付け根をなめらかにつなぐ（幹のメッシュの根元を、根を包むように外へ広げる）。
+   主根の付け根の部分（幹から 3.5×幹の半径まで）をカプセルの列とみなし、幹（円柱）との距離を smooth union で合わせる。
+   幹の根元の各頂点で、幹の中心から外向きにその合わせた形の表面を探し、そこまで幹の表面を広げる。
+   根の向き（外）へは、根の中に入ったまま抜けない。そのときは広げる上限（幹の半径 + 1.2×R0）で止める（根のチューブの中に隠れる）。
+   根のチューブの付け根は幹の樹皮UVを混ぜているので、隠れた所との境で模様は切り替わらない。 */
+function rootFillet(roots, R0){
+  const segs = [];
+  for (const rt of roots) {
+    if (rt.depth) continue;
+    let along = 0;
+    for (let i = 0; i < rt.pts.length - 1 && along < R0 * 3.5; i++) {
+      const a = rt.pts[i], b = rt.pts[i + 1], [sy, sx] = rootSection(rt, along, R0);
+      segs.push({ a, b, ra: rt.rs[i], rb: rt.rs[i + 1], sy, sx });
+      along += a.distanceTo(b);
+    }
+  }
+  if (!segs.length) return null;
+  const k = R0 * 0.45, tMaxAdd = R0 * 1.2, dt = R0 * 0.04;
+  const smin = (a, b) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+  const dRoots = (x, y, z) => {
+    let d = Infinity;
+    for (const g of segs) {
+      const ux = g.b.x - g.a.x, uy = g.b.y - g.a.y, uz = g.b.z - g.a.z, l2 = ux * ux + uy * uy + uz * uz || 1;
+      const t = Math.min(1, Math.max(0, ((x - g.a.x) * ux + (y - g.a.y) * uy + (z - g.a.z) * uz) / l2));
+      const qx = x - g.a.x - ux * t, qz = z - g.a.z - uz * t; let qy = y - g.a.y - uy * t;
+      qy /= qy > 0 ? g.sy : 1;   // 上側は縦に高い断面
+      const r = g.ra + (g.rb - g.ra) * t;
+      d = Math.min(d, Math.hypot(qx / g.sx, qy, qz / g.sx) * Math.min(1, g.sx) - r);
+    }
+    return d;
+  };
+  return (c, nx, ny, nz, rr0) => {
+    const F = t => smin(t - rr0, dRoots(c.x + nx * t, c.y + ny * t, c.z + nz * t));
+    const tMax = rr0 + tMaxAdd;
+    let lo = rr0, hi = -1;
+    for (let t = rr0 + dt; t <= tMax; t += dt) { if (F(t) > 0) { hi = t; break; } lo = t; }
+    if (hi < 0) return tMax;
+    for (let it = 0; it < 8; it++) { const m = (lo + hi) / 2; if (F(m) > 0) hi = m; else lo = m; }
+    return (lo + hi) / 2;
+  };
+}
+
 // 根のチューブを、枝メッシュの配列（A）へ足す。F0 は幹の根元の断面（樹皮の模様を幹から根へ続けるため）
 function appendRoots(T, p, FL, F0, A, sk){
-  const roots = growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
+  const roots = FL && FL.roots ? FL.roots : growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
   const c0 = new THREE.Vector3(T.px[0], T.py[0], T.pz[0]);
   let tris = 0;
   for (const rt of roots) {
@@ -206,8 +254,7 @@ function appendRoots(T, p, FL, F0, A, sk){
       if (i) along += pts[i].distanceTo(pts[i - 1]);
       // 幹の近くの主根は縦に高い（板根状）。高さは rise で変わり、幹から離れると丸くなる
       // 幹から離れた所は、上が平たく横に広い断面（土に押されて広がる）
-      const kT = main ? Math.exp(-along / (R0 * (0.8 + 1.2 * rt.rise))) : 0;
-      const sy = 0.8 + (0.45 + 0.9 * rt.rise) * kT, sx = 1.2 - 0.3 * kT;
+      const [sy, sx] = rootSection(rt, along, R0);
       // 幹の模様からの混ぜ具合（主根の付け根だけ）
       const jw = main && F0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 0.4, R0 * 1.6) : 0;
       for (let j = 0; j <= seg; j++) {
