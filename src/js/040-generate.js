@@ -119,9 +119,11 @@ function generate(p){
 /* ---------- 幹のゆるい曲がり ----------
    まっすぐ育つ樹種でも、実際の幹は風や光の偏り、傷の回復などで数度ずつゆるく曲がり、完全な直線にはならない。
    見た目の幹（太い子をたどる筋）に沿って、波長の長い曲がり（樹高の約半分）と短い曲がり（約1/5）を重ね、
-   幹の各節でその先の枝ごと少しずつ回す（枝は幹に付いたまま一緒に動く）。成長シミュレーションの後で形だけを変えるので、
+   幹の各節でその先の幹を少しずつ回す（幹から出た枝は向きを変えず、付け根と一緒に平行に動く）。成長シミュレーションの後で形だけを変えるので、
    枝ぶり（乱数の並び）は変わらない。曲がりの量は樹種の bow × パラメータの「幹の曲がり」。
    幹の向きの振れは標準で最大 4〜5° ほど。根元 0.5m は曲げない（地面との継ぎ目とルートフレアを崩さない） */
+// 樹種名から決まる数（0〜996）
+const speciesHash = k => { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997; return h; };
 function trunkBow(T, p){
   const S = SPECIES[p.species] || {}, amt = (S.bow ?? 1) * (p.trunkBend ?? 1);
   if (amt <= 0.001 || T.n < 3) return;
@@ -129,8 +131,10 @@ function trunkBow(T, p){
   const on = new Uint8Array(n); let k = 0, top = 0;
   while (k >= 0) { on[k] = 1; top = Math.max(top, py[k]); k = cont[k]; }
   if (top < 1) return;
-  // シードごとの位相（乱数列は消費しない）
-  const hs = i => { const h = Math.sin((p.seed + 1) * 78.233 + i * 12.9898) * 43758.5453; return h - Math.floor(h); };
+  // シードと樹種ごとの位相（乱数列は消費しない）。樹種を混ぜないと、プリセットのシードが同じ樹種（サクラ・ナラ・カエデ・ブナは3）が
+  // みな同じ向きに曲がっていた
+  const sp = speciesHash(p.species);
+  const hs = i => { const h = Math.sin((p.seed + 1) * 78.233 + sp * 0.7071 + i * 12.9898) * 43758.5453; return h - Math.floor(h); };
   const L1 = Math.max(2.5, top * 0.55), L2 = Math.max(1.2, top * 0.21);
   const th1 = 0.075 * amt, th2 = 0.035 * amt;   // 向きの振れ幅（rad）。曲率 = 振れ幅 × 2π/波長
   const ph = [0, 1, 2, 3].map(i => hs(i) * Math.PI * 2), dir1 = hs(4) * Math.PI * 2, dir2 = dir1 + (0.4 + hs(5)) * Math.PI;
@@ -159,12 +163,16 @@ function trunkBow(T, p){
         for (let r = 0; r < 3; r++) for (let cc = 0; cc < 3; cc++) C[r * 3 + cc] = A[q * 9 + r * 3] * Q[cc] + A[q * 9 + r * 3 + 1] * Q[3 + cc] + A[q * 9 + r * 3 + 2] * Q[6 + cc];
         for (let m = 0; m < 9; m++) A[i * 9 + m] = C[m];
       } else A.copyWithin(i * 9, q * 9, q * 9 + 9);
-    } else A.copyWithin(i * 9, q * 9, q * 9 + 9);
-    // 節の回転はその節から先に効かせる（節 i 自身の位置は親の回転で決まる）
-    const [ex, ey, ez] = app(q * 9, ddx, ddy, ddz);
-    px[i] = px[q] + ex; py[i] = py[q] + ey; pz[i] = pz[q] + ez;
-    const d = app(i * 9, dx[i], dy[i], dz[i]), dl = Math.hypot(d[0], d[1], d[2]) || 1;
-    dx[i] = d[0] / dl; dy[i] = d[1] / dl; dz[i] = d[2] / dl;
+      // 節の回転はその節から先に効かせる（節 i 自身の位置は親の回転で決まる）
+      const [ex, ey, ez] = app(q * 9, ddx, ddy, ddz);
+      px[i] = px[q] + ex; py[i] = py[q] + ey; pz[i] = pz[q] + ez;
+      const d = app(i * 9, dx[i], dy[i], dz[i]), dl = Math.hypot(d[0], d[1], d[2]) || 1;
+      dx[i] = d[0] / dl; dy[i] = d[1] / dl; dz[i] = d[2] / dl;
+    } else {
+      // 幹から出た枝は回さず、付け根の移動分だけ平行に動かす。枝ごと回すと、幹が大きく曲がったとき樹冠の上側の小枝と葉まで
+      // 横へ倒れ、上から見て葉が薄くなった（実際の木では、曲がった後に伸びた枝と葉は光の方＝上へ向き直る）
+      px[i] = px[q] + ddx; py[i] = py[q] + ddy; pz[i] = pz[q] + ddz;
+    }
   }
 }
 
