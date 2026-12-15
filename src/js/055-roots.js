@@ -195,7 +195,7 @@ function appendRoots(T, p, FL, F0, A, sk){
     const tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, r0 * 4)), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
     const base = A.pos.length / 3, S1 = seg + 1;
     const tan = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
-    const main = rt.depth === 0;
+    const main = rt.depth === 0, Htop = R0 * (0.5 + 1.0 * rt.rise);
     const d0 = pts[1].clone().sub(pts[0]), thC = F0 ? Math.atan2(d0.dot(F0.B), d0.dot(F0.N)) : 0;
     let along = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -213,8 +213,9 @@ function appendRoots(T, p, FL, F0, A, sk){
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
         // 地中側（下半分）は縦に伸ばさない：地面の下に余計な肉を作らない
-        const syj = c >= 0 ? sy : 1;
         const rr = rs[i];
+        // 根の上側の高さは「幹を上る高さ」までに抑える（付け根の縦長の断面が幹から尖って突き出さないように）
+        const syj = c >= 0 ? Math.max(0.8, Math.min(sy, (Htop - pts[i].y) / Math.max(1e-3, rr))) : 1;
         const px = pts[i].x + (N.x * c * syj + B.x * sn * sx) * rr, py = pts[i].y + (N.y * c * syj + B.y * sn * sx) * rr, pz = pts[i].z + (N.z * c * syj + B.z * sn * sx) * rr;
         let nx = N.x * c / syj + B.x * sn / sx, ny = N.y * c / syj + B.y * sn / sx, nz = N.z * c / syj + B.z * sn / sx; const nl = Math.hypot(nx, ny, nz) || 1;
         A.pos.push(px, py, pz); A.nor.push(nx / nl, ny / nl, nz / nl);
