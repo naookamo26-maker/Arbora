@@ -91,7 +91,8 @@ function generate(p){
     rad[i] = Math.pow(s, 1 / p.exponent); tips[i] = t; cont[i] = best;
   }
   // 樹齢に応じた幹の太さに合わせる。太い部分ほど大きく、枝先はそのままになるように対数で補間する
-  const target = p.conifer ? 0.85 * (0.05 + 0.42 * Math.pow(p.g, 1.5)) * (S0(p).trunk ?? 1) : (0.03 + 0.5 * Math.pow(p.g, 1.3)) / 0.39 * (S0(p).dbh ?? 0.78) / 2;   // dbh：樹齢60年の胸高直径（m）。実測・資料の値（HANDOFF.md 参照）
+  let target = p.conifer ? 0.85 * (0.05 + 0.42 * Math.pow(p.g, 1.5)) * (S0(p).trunk ?? 1) : (0.03 + 0.5 * Math.pow(p.g, 1.3)) / 0.39 * (S0(p).dbh ?? 0.78) / 2;   // dbh：樹齢60年の胸高直径（m）。実測・資料の値（HANDOFF.md 参照）
+  target *= p.trunkThick ?? 1;   // 幹の太さ（倍率）。太い枝も幹に合わせて太く、枝先はそのまま
   if (rad[0] > p.twig * 1.01) {
     const L0 = Math.log(rad[0] / p.twig), Lt = Math.log(target / p.twig);
     for (let i = 0; i < n; i++) if (rad[i] > p.twig) rad[i] = p.twig * Math.exp(Math.log(rad[i] / p.twig) / L0 * Lt);
