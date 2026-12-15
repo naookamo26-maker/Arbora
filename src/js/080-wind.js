@@ -1,30 +1,34 @@
-/* ---------- 風（頂点シェーダー） ---------- */
-const U = { uTime: { value: 0 }, uWind: { value: P.wind }, uH: { value: 8 }, uBranch: { value: P.branchSway }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrunk: { value: P.trunkSway }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump } };
+/* ---------- 風（頂点シェーダー） ----------
+   幹と主枝の大きくゆっくりした揺れは骨（085-wind-bones.js）が受け持つ。
+   ここでは、その上に細い枝と葉を細かく速くそよがせる。葉は InstancedMesh なので、骨の行列もここで読む（aSk.x が骨の番号） */
+const U = { uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uBranch: { value: P.branchSway }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null } };
 const setDir = d => { const a = THREE.MathUtils.degToRad(d); U.uDir.value.set(Math.cos(a), 0, Math.sin(a)); }; setDir(P.windDir);
+// 骨のテクスチャから骨の行列を読む（three.js の skinning_pars_vertex と同じ並び）
+const WIND_BONE_GLSL = `mat4 windBone(float i){
+  int size = textureSize(uBones, 0).x, j = int(i) * 4, x = j % size, y = j / size;
+  return mat4(texelFetch(uBones, ivec2(x, y), 0), texelFetch(uBones, ivec2(x + 1, y), 0), texelFetch(uBones, ivec2(x + 2, y), 0), texelFetch(uBones, ivec2(x + 3, y), 0));
+}
+`;
 function windPatch(mat, leaf, trans){
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uH; uniform float uBranch; uniform float uLeaf; uniform vec3 uDir; uniform float uTrunk;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute float aPh;\n' : '') + sh.vertexShader.replace('#include <project_vertex>', `
+    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uBranch; uniform float uLeaf; uniform vec3 uDir;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute vec2 aSk; uniform highp sampler2D uBones;\n' + WIND_BONE_GLSL : '') + sh.vertexShader.replace('#include <project_vertex>', `
       ${trans ? '// 葉：自己遮蔽(x)と房の法線(yzw)を1つの属性・1つのvaryingにまとめて渡す（GPUごとの上限に余裕を残す）\n      vec3 cnW = aAO.yzw; vAC = vec4(aAO.x, dot(cnW, cnW) > 1e-6 ? normalize(normalMatrix * cnW) : vec3(0.0));' : 'vAO = aAO;'}
       vec4 wp = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         wp = instanceMatrix * wp;
       #endif
-      // 1) 幹全体のしなり：位相は木全体で共通（場所で位相をずらさないので波打たない）
+      ${leaf ? '// 1) 骨：葉が付く枝の骨と一緒に動く（枝メッシュは SkinnedMesh の skinning で同じ骨に乗っている）\n      wp = windBone(aSk.x) * wp;' : ''}
+      // 2) 細い枝のそよぎ（親の揺れを含む。骨の通る幹・主枝では aA・aB が 0）。骨より速く細かく揺らす
       float gust = 0.7 + 0.3 * sin(uTime * 0.31) * sin(uTime * 0.17 + 1.0);
-      float h = uTrunk * 1.6 * pow(max(wp.y, 0.0) / uH, 1.5); // 根元から曲がり始める
-      vec3 side = vec3(-uDir.z, 0.0, uDir.x);
-      // 風下へ押されて傾き、その位置を中心に揺れ戻る（左右対称に振れない）
-      vec3 bend = uDir * (0.10 + 0.07 * sin(uTime * 0.8) + 0.025 * sin(uTime * 1.9 + 0.7)) + side * 0.03 * sin(uTime * 0.6 + 1.2);
-      // 2) 枝ごとの揺れ（親の揺れを含む）
-      vec3 osc = aA * sin(uTime * 1.1) + aB * cos(uTime * 1.1);
+      vec3 osc = aA * sin(uTime * 1.7) + aB * cos(uTime * 1.7) + 0.3 * (aB * sin(uTime * 3.9 + 0.5) - aA * cos(uTime * 3.9 + 0.5));
       // 枝の揺れは風の向きに沿った成分を主にし、柔らかい枝ほど風下へ押される
       vec3 sway = uBranch * 1.8 * (dot(osc, uDir) * uDir * 0.8 + osc * 0.3 + uDir * 0.45 * (length(aA) + length(aB)));
-      wp.xyz += uWind * gust * (h * bend + sway);
+      wp.xyz += uWind * gust * sway;
       ${leaf ? `// 3) 葉のそよぎ：葉ごとに独立した位相
         vec3 ln = normalize(vec3(instanceMatrix[2].xyz));
         float face = 0.25 + 0.75 * abs(dot(ln, uDir)); // 風を正面に受ける葉ほどよく揺れる
-        wp.xyz += (uDir * 0.6 + vec3(0.0, 1.0, 0.0)) * (uWind * gust * uLeaf * face * 0.05 * position.y * sin(uTime * 2.2 + aPh));` : ''}
+        wp.xyz += (uDir * 0.6 + vec3(0.0, 1.0, 0.0)) * (uWind * gust * uLeaf * face * 0.05 * position.y * sin(uTime * 2.6 + aSk.y));` : ''}
       vec4 mvPosition = modelViewMatrix * wp;
       gl_Position = projectionMatrix * mvPosition;`).replace('#include <worldpos_vertex>', `
       // 影を受ける側の位置にも風の変位を反映する（影を落とす側とずれないように）

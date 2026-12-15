@@ -1,6 +1,7 @@
 /* ---------- 枝メッシュ（平行移動フレームでチューブ化） ---------- */
 function buildBranches(T, p){
-  const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], col = [];
+  const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], col = [], skI = [], skW = [];
+  const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
   let trunkSeg = 8;
   const maxR = T.rad[0];
@@ -45,7 +46,7 @@ function buildBranches(T, p){
 
     const A0 = [0,0,0], B0 = [0,0,0];
     if (parent >= 0) for (let c = 0; c < 3; c++) { A0[c] = T.swA[parent*3+c]; B0[c] = T.swB[parent*3+c]; }
-    const flex = parent < 0 ? 0 : Math.pow(1 - Math.min(1, T.rad[s] / maxR), 2);
+    const flex = parent < 0 || (RG && RG.isBoneChain(s)) ? 0 : Math.pow(1 - Math.min(1, T.rad[s] / maxR), 2);
     const phi = (SR() - 0.5) * 1.2, ang = SR() * Math.PI * 2;
     const dv = [Math.cos(ang), (SR() - 0.5) * 0.5, Math.sin(ang)];
     const ca = Math.cos(phi), sa = Math.sin(phi);
@@ -122,7 +123,7 @@ function buildBranches(T, p){
     // 樹皮のUV：周方向は整数回で一周（継ぎ目が出ない）、長さ方向は太さに応じた大きさで繰り返す
     // 実寸で貼る（樹種ごとの模様の大きさ）。細い枝は模様を少し縮めて、枝の太さに合わせる
     const tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, r0 * 4)), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
-    let N = null, vlen = 0;
+    let N = null, vlen = 0, skH = 1;
     const prevT = new THREE.Vector3(), q = new THREE.Quaternion(), tan = new THREE.Vector3(), B = new THREE.Vector3();
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
@@ -132,6 +133,7 @@ function buildBranches(T, p){
       prevT.copy(tan);
       B.crossVectors(tan, N);
       if (i) vlen += pts[i].distanceTo(pts[i-1]);
+      const sk = RG ? RG.ringSkin(s, pts[i].x, pts[i].y, pts[i].z, skH) : [0, 0, 0, 1]; skH = sk[3];
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
         const nx = N.x*c + B.x*sn, ny = N.y*c + B.y*sn, nz = N.z*c + B.z*sn;
@@ -164,6 +166,7 @@ function buildBranches(T, p){
         nor.push(qx, qy, qz); col.push(cf, cf, cf);
         swa.push(...PA[i]); swb.push(...PB[i]);
         uvs.push(j / seg * nU, vlen / tileL);
+        skI.push(sk[0], sk[1], 0, 0); skW.push(1 - sk[2], sk[2], 0, 0);
       }
     }
     if (FL) { // 断面が丸くないので、法線を隣の頂点から求め直す
@@ -190,6 +193,8 @@ function buildBranches(T, p){
   g.setAttribute('aB', new THREE.Float32BufferAttribute(swb, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skI, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skW, 4));
   g.setIndex(idx);
   return g;
 }

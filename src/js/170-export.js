@@ -14,17 +14,26 @@ function zipOne(name, data){
 }
 function exportScene(){
   const g = new THREE.Group();
+  // 風の骨（幹と主枝）を skin として書き出す。骨は静止した姿勢で作り直す（画面で揺れている骨は使わない）
+  const sk = P.exportBones && tree && tree.rig ? windSkeletonOf(tree.rig) : null;
+  if (sk) g.add(sk.root);
+  const asMesh = (geo, mat) => { if (!sk) return new THREE.Mesh(geo, mat); const m = new THREE.SkinnedMesh(geo, mat); m.bind(sk.skeleton, new THREE.Matrix4()); return m; };
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', trunk.geometry.attributes.position); bg.setAttribute('normal', trunk.geometry.attributes.normal); bg.setAttribute('uv', trunk.geometry.attributes.uv); bg.setIndex(trunk.geometry.index);
+  // 骨は48本以下なので、骨の番号と重みは1バイトずつで書き出す（ファイルを小さく）
+  if (sk) { const a = trunk.geometry.attributes.skinIndex, w = trunk.geometry.attributes.skinWeight;
+    bg.setAttribute('skinIndex', new THREE.BufferAttribute(Uint8Array.from(a.array), 4));
+    bg.setAttribute('skinWeight', new THREE.BufferAttribute(Uint8Array.from(w.array, v => Math.round(v * 255)), 4, true)); }
   // 書き出しでは、付け根の暗さと自己遮蔽を頂点色に焼き込む（ゲームエンジン側でも同じ陰影になる）
   { const tc = trunk.geometry.attributes.color, ta = trunk.geometry.attributes.aAO, vc = new Float32Array(tc.count * 3);
     for (let i = 0; i < tc.count; i++) { const k = 0.35 + 0.65 * (ta ? ta.getX(i) : 1); vc[i*3] = tc.getX(i) * k; vc[i*3+1] = tc.getY(i) * k; vc[i*3+2] = tc.getZ(i) * k; }
     bg.setAttribute('color', new THREE.Float32BufferAttribute(vc, 3)); }
   const copyMaps = (src, dst) => { for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (src[k]) dst[k] = src[k]; dst.roughness = src.roughness; if (src.normalMap) dst.normalScale.copy(src.normalScale); return dst; };
-  const tm = new THREE.Mesh(bg, copyMaps(barkMat, new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }))); tm.name = 'branches'; g.add(tm);
+  const tm = asMesh(bg, copyMaps(barkMat, new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }))); tm.name = 'branches'; g.add(tm);
   if (leaves) {
     const src = leafGeo.index ? leafGeo.toNonIndexed() : leafGeo, sp = src.attributes.position, sn = src.attributes.normal, vc = sp.count;
     const pos = new Float32Array(vc * leaves.count * 3), nor = new Float32Array(pos.length), col = new Float32Array(pos.length), uvA = new Float32Array(vc * leaves.count * 2), su = src.attributes.uv;
     const m = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), c = new THREE.Color();
+    const lsk = leaves.geometry.attributes.aSk, skI = sk ? new Uint8Array(vc * leaves.count * 4) : null, skW = sk ? new Uint8Array(vc * leaves.count * 4) : null;
     const la = leaves.geometry.attributes.aAO, cn = leaves.geometry.attributes.aAO, cw = new THREE.Vector3();
     for (let i = 0; i < leaves.count; i++) {
       leaves.getMatrixAt(i, m); nm.getNormalMatrix(m); leaves.getColorAt(i, c);
@@ -36,12 +45,14 @@ function exportScene(){
         if (cn && cn.itemSize === 4) { v.lerp(cw.set(cn.getY(i), cn.getZ(i), cn.getW(i)), P.clump).normalize(); }
         nor[o] = v.x; nor[o+1] = v.y; nor[o+2] = v.z;
         { const k = 0.35 + 0.65 * (la ? la.getX(i) : 1); col[o] = c.r * k; col[o+1] = c.g * k; col[o+2] = c.b * k; }
+        if (sk) { skI[(i * vc + j) * 4] = lsk.getX(i); skW[(i * vc + j) * 4] = 255; }   // 葉は付く枝の骨1本に乗る
         if (su) { uvA[(i * vc + j) * 2] = su.getX(j); uvA[(i * vc + j) * 2 + 1] = su.getY(j); }
       }
     }
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); lg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); lg.setAttribute('color', new THREE.BufferAttribute(col, 3)); lg.setAttribute('uv', new THREE.BufferAttribute(uvA, 2));
-    const lm = new THREE.Mesh(lg, copyMaps(leafMat, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.7 }))); lm.name = 'leaves'; g.add(lm);
+    if (sk) { lg.setAttribute('skinIndex', new THREE.BufferAttribute(skI, 4)); lg.setAttribute('skinWeight', new THREE.BufferAttribute(skW, 4, true)); }
+    const lm = asMesh(lg, copyMaps(leafMat, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.7 }))); lm.name = 'leaves'; g.add(lm);
   }
   return new Promise((ok, ng) => new GLTFExporter().parse(g, ok, ng, { binary: true }));
 }
