@@ -91,8 +91,7 @@ function generate(p){
     rad[i] = Math.pow(s, 1 / p.exponent); tips[i] = t; cont[i] = best;
   }
   // 樹齢に応じた幹の太さに合わせる。太い部分ほど大きく、枝先はそのままになるように対数で補間する
-  let target = p.conifer ? 0.85 * (0.05 + 0.42 * Math.pow(p.g, 1.5)) * (S0(p).trunk ?? 1) : (0.03 + 0.5 * Math.pow(p.g, 1.3)) / 0.39 * (S0(p).dbh ?? 0.78) / 2;   // dbh：樹齢60年の胸高直径（m）。実測・資料の値（HANDOFF.md 参照）
-  target *= p.trunkThick ?? 1;   // 幹の太さ（倍率）。太い枝も幹に合わせて太く、枝先はそのまま
+  const target = p.conifer ? 0.85 * (0.05 + 0.42 * Math.pow(p.g, 1.5)) * (S0(p).trunk ?? 1) : (0.03 + 0.5 * Math.pow(p.g, 1.3)) / 0.39 * (S0(p).dbh ?? 0.78) / 2;   // dbh：樹齢60年の胸高直径（m）。実測・資料の値（HANDOFF.md 参照）
   if (rad[0] > p.twig * 1.01) {
     const L0 = Math.log(rad[0] / p.twig), Lt = Math.log(target / p.twig);
     for (let i = 0; i < n; i++) if (rad[i] > p.twig) rad[i] = p.twig * Math.exp(Math.log(rad[i] / p.twig) / L0 * Lt);
@@ -113,6 +112,10 @@ function generate(p){
       rad[i] = Math.max(floor, R0 * f);
     }
     for (let i = 1; i < n; i++) rad[i] = Math.min(rad[i], rad[par[i]]); }
+  // 幹の太さ（倍率）：幹と枝を同じ割合で太く（細く）する。枝先の小枝（太さ twig の数倍まで）だけは元の太さへ戻していく。
+  // 幹の太さの目標だけに掛けると、対数の補間で幹ばかり太くなり、枝が細く見えた（ユーザーの指摘）
+  { const m = p.trunkThick ?? 1;
+    if (Math.abs(m - 1) > 1e-3) for (let i = 0; i < n; i++) rad[i] *= 1 + (m - 1) * THREE.MathUtils.smoothstep(rad[i], p.twig * 1.5, p.twig * 6); }
   trunkBow({ n, px, py, pz, par, dx, dy, dz, cont }, p);
   trunkBend({ n, px, py, pz, dx, dy, dz, par, cont, rad }, p);
   return { n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
