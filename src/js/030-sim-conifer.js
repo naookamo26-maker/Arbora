@@ -7,8 +7,22 @@ function growConifer(p, R0){
   const T = newTree(), add = T.add, seg = p.seg;
   const trunk = [add(0, 0, 0, -1, 0, 1, 0)];
   let x = 0, z = 0, R = R0;
+  // 幹のカーブがあるときは、根元から順にカーブに沿って節を置く。先端より上は、先端の向きから 3m ほどでまっすぐ上へ戻す。
+  // 段の枝は高さ÷節の長さ番目の節につくので、高さ（y）で p.H まで積む
+  const TC = p.tc ? trunkCurveOf(p.tc) : null, q = [0, 0, 0];
+  let s = 0, cx = 0, cy = 0, cz = 0;
   for (let y = seg; y <= p.H; y += seg) {
-    const lx = (R()-0.5) * 0.02, lz = (R()-0.5) * 0.02; x += lx * seg; z += lz * seg;
+    const lx = (R()-0.5) * 0.02, lz = (R()-0.5) * 0.02;
+    if (TC) {
+      trunkCurveAt(TC, s + 2 * seg, q); const w = TC.w * Math.exp(-Math.max(0, s - TC.L) / 3);
+      let ux = (q[0] - cx) * w + lx * seg * (1 - w), uy = (q[1] - cy) * w + seg * (1 - w), uz = (q[2] - cz) * w + lz * seg * (1 - w);
+      const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+      if (uy < 0.2) { uy = 0.2; const l2 = Math.hypot(ux, uy, uz); ux /= l2; uy /= l2; uz /= l2; }   // 下向きには伸ばさない（段の高さがずれるため）
+      cx += ux * seg / uy; cy += seg; cz += uz * seg / uy; s += seg / uy;
+      trunk.push(add(cx, cy, cz, trunk[trunk.length-1], ux, uy, uz));
+      continue;
+    }
+    x += lx * seg; z += lz * seg;
     trunk.push(add(x, y, z, trunk[trunk.length-1], lx, 1, lz));
   }
   const C = SPECIES[p.species].cone || {}, flat = C.flat || 0;

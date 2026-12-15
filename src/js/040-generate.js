@@ -125,6 +125,7 @@ function generate(p){
 function trunkBow(T, p){
   const S = SPECIES[p.species] || {}, amt = (S.bow ?? 1) * (p.trunkBend ?? 1);
   if (amt <= 0.001 || T.n < 3) return;
+  if (p.tc || (p.sim && p.sim.tc)) return;   // 幹のカーブを指定しているときは、そのカーブの形をそのまま使う（ゆるい曲がりを重ねない）
   const { n, px, py, pz, par, dx, dy, dz, cont } = T;
   const on = new Uint8Array(n); let k = 0, top = 0;
   while (k >= 0) { on[k] = 1; top = Math.max(top, py[k]); k = cont[k]; }

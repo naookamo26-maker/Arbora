@@ -26,12 +26,43 @@ function simInit(p){
   const cs = 0.6, W = 22, HT = 40;
   const NX = Math.ceil(2 * W / cs), NY = Math.ceil(HT / cs), NZ = NX;
   const G = { cs, W, NX, NY, NZ, occ: new Float32Array(NX * NY * NZ), wood: new Float32Array(NX * NY * NZ), S: new Float32Array(NX * NY * NZ), L: new Float32Array(NX * NY * NZ) };
-  const st = { T, G, R, year: 0 };
+  const st = { T, G, R, year: 0, tc: p.tc ? trunkCurveOf(p.tc) : null, tcK: 0 };
   addNode(st, 0, 0, 0, -1, 0, 1, 0, 0, 0);
   T.bud[0] = 1;
   // 幹から枝が出る方角の起点をシードごとに変える（どのシードでも太い枝が同じ方角へ出ないように）。乱数列は消費しない
   { const h = Math.sin((p.seed + 1) * 12.9898) * 43758.5453; T.phy[0] = (h - Math.floor(h)) * Math.PI * 2; }
   return st;
+}
+
+/* ---------- 幹のカーブ（道しるべ） ----------
+   制御点を通る曲線（centripetal Catmull-Rom）を 5cm ごとの点に直しておく。主軸は毎節、
+   「いま最も近いカーブ上の点」から少し先の点へ向かって伸びる（追従操舵）。カーブの先端を越えたら、
+   先端の向きのまままっすぐ延ばした線を目標にし、その強さは 3m ほどでなめらかに弱めて、もとの伸び方に戻す */
+function trunkCurveOf(tc){
+  const cur = new THREE.CatmullRomCurve3(tc.pts.map(q => new THREE.Vector3(q[0], q[1], q[2])), false, 'centripetal');
+  const L = Math.max(1e-3, cur.getLength()), n = Math.max(2, Math.ceil(L / 0.05) + 1), xs = new Float32Array(n * 3);
+  cur.getSpacedPoints(n - 1).forEach((q, i) => { xs[i * 3] = q.x; xs[i * 3 + 1] = q.y; xs[i * 3 + 2] = q.z; });
+  const te = cur.getTangentAt(1);
+  return { xs, n, L, ds: L / (n - 1), ex: te.x, ey: te.y, ez: te.z, w: tc.w ?? 1 };
+}
+// カーブ上で根元から長さ s の点（先端より先は、先端の向きにまっすぐ延ばす）
+function trunkCurveAt(C, s, out){
+  const xs = C.xs;
+  if (s >= C.L) { const o = s - C.L, k = (C.n - 1) * 3; out[0] = xs[k] + C.ex * o; out[1] = xs[k + 1] + C.ey * o; out[2] = xs[k + 2] + C.ez * o; return; }
+  const f = Math.max(0, s) / C.ds, i = Math.min(C.n - 2, Math.floor(f)), t = f - i, a = i * 3, b = a + 3;
+  out[0] = xs[a] + (xs[b] - xs[a]) * t; out[1] = xs[a + 1] + (xs[b + 1] - xs[a + 1]) * t; out[2] = xs[a + 2] + (xs[b + 2] - xs[a + 2]) * t;
+}
+// 主軸の先 (x,y,z) から向かう向き（単位ベクトル）と、その強さを out に入れる。st.tcK は前回いちばん近かった点（主軸は根元から先へ進むだけなので、その近くだけを探す）
+function trunkSteer(C, st, x, y, z, len, out){
+  const xs = C.xs, k0 = st.tcK || 0, k1 = Math.min(C.n - 1, k0 + Math.ceil(4 * len / C.ds) + 10);
+  let best = k0, bd = Infinity;
+  for (let k = Math.max(0, k0 - 4); k <= k1; k++) { const d = (xs[k * 3] - x) ** 2 + (xs[k * 3 + 1] - y) ** 2 + (xs[k * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = k; } }
+  st.tcK = best;
+  let s = best * C.ds;
+  if (best === C.n - 1) { const k = best * 3, o = (x - xs[k]) * C.ex + (y - xs[k + 1]) * C.ey + (z - xs[k + 2]) * C.ez; if (o > 0) s = C.L + o; }
+  trunkCurveAt(C, s + 1.5 * len, out);
+  let dx = out[0] - x, dy = out[1] - y, dz = out[2] - z; const l = Math.hypot(dx, dy, dz) || 1;
+  out[0] = dx / l; out[1] = dy / l; out[2] = dz / l; out[3] = C.w * Math.exp(-Math.max(0, s - C.L) / 3);
 }
 
 function addNode(st, x, y, z, parent, ux, uy, uz, ord, year){
@@ -258,7 +289,7 @@ function simYear(st, p){
     out[0] = wood(x + h, yy, z) - wood(x - h, yy, z); out[1] = wood(x, yy + h, z) - wood(x, yy - h, z); out[2] = wood(x, yy, z + h) - wood(x, yy, z - h);
     const l = Math.hypot(out[0], out[1], out[2]); if (l > 1e-4) { const k = Math.min(1, l / 4) / l; out[0] *= k; out[1] *= k; out[2] *= k; } else out[0] = out[1] = out[2] = 0;
   };
-  const cg = [0, 0, 0];
+  const cg = [0, 0, 0], tcv = [0, 0, 0, 0];
   const grow = (from, d0, v, ord, newAxis) => {
     const k = Math.min(Math.floor(p.maxShoot(y) + R()), Math.floor(v + R()));   // 端数は確率で切り上げ（勢いを無駄にしない）
     if (k < 1) return false;
@@ -300,6 +331,13 @@ function simYear(st, p){
       if (p.fountain > 0 && ord >= 1 && ord <= 3) { const kf = ord === 1 ? 0.15 : ord === 2 ? 0.3 : 0.6; ddx *= kf; uy += ddy * kf - ddy; ddz *= kf; }
       ux += ddx; uy += ddy; uz += ddz;
       const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+      // 幹のカーブ（道しるべ）：主軸の伸びる向きを、カーブの少し先へ向ける。強さ w が 1 未満なら、もとの伸び方（光・ゆらぎ）も残る。
+      // 主軸の位置が変わるだけなので、側芽の向き・枝の出方・日当たりは、曲がった幹に合わせてシミュレーションがそのまま決める
+      if (ord === 0 && st.tc) {
+        trunkSteer(st.tc, st, T.px[j], T.py[j], T.pz[j], len, tcv);
+        const w = tcv[3]; ux = ux * (1 - w) + tcv[0] * w; uy = uy * (1 - w) + tcv[1] * w; uz = uz * (1 - w) + tcv[2] * w;
+        const l2 = Math.hypot(ux, uy, uz) || 1; ux /= l2; uy /= l2; uz /= l2;
+      }
       // 孤立木の側枝は、樹冠の下端より下へ垂れ下がる手前で伸びを止める（先端の芽を失い、勢いは途中の側枝へ回る）。
       // 横へ曲げて伸ばし続けると、細いまま水平に長く伸びる不自然な枝になるため
       if (ord > 0 && p.open > 0 && uy < 0 && T.py[j] + uy * len < floorH) { if (s === 0) return false; stop = true; break; }

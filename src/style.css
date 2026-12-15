@@ -33,12 +33,12 @@ button:disabled{opacity:.5;cursor:default}
 #matdlg textarea{width:100%;height:260px;font:13px/1.4 ui-monospace,monospace;padding:8px;border-radius:8px;border:1px solid color-mix(in srgb,var(--ink) 25%,transparent);background:transparent;color:inherit}
 #matdlg .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 #matdlg p{margin:0;font-size:14px}
-#sketch{position:fixed;left:14px;bottom:14px;z-index:20;background:var(--card);backdrop-filter:blur(8px);border-radius:12px;padding:12px;box-shadow:0 4px 20px rgba(0,0,0,.12);display:none;gap:8px;width:300px}
-#sketch.on{display:grid}
-#sketch b{font-size:15px}
-#sketch p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
+#sketch,#tcpanel{position:fixed;left:14px;bottom:14px;z-index:20;background:var(--card);backdrop-filter:blur(8px);border-radius:12px;padding:12px;box-shadow:0 4px 20px rgba(0,0,0,.12);display:none;gap:8px;width:300px}
+#sketch.on,#tcpanel.on{display:grid}
+#sketch b,#tcpanel b{font-size:15px}
+#sketch p,#tcpanel p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
 #skcv{width:276px;height:230px;border-radius:8px;background:color-mix(in srgb,var(--ink) 4%,transparent);touch-action:none;cursor:crosshair;display:block}
-#sketch .row{display:flex;gap:6px;flex-wrap:wrap}
-#sketch .row button{min-height:34px;padding:0 10px;font-size:13px}
+#sketch .row,#tcpanel .row{display:flex;gap:6px;flex-wrap:wrap}
+#sketch .row button,#tcpanel .row button{min-height:34px;padding:0 10px;font-size:13px}
 #sketch .row button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
-@media(max-width:600px){#sketch{left:50%;transform:translateX(-50%);top:10px;bottom:auto}}
+@media(max-width:600px){#sketch,#tcpanel{left:50%;transform:translateX(-50%);top:10px;bottom:auto}}
