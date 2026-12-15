@@ -6,8 +6,9 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 const P = {
   species: 'ケヤキ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, crown: null, useCrown: true, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
   tropism: 0.0, jitter: 0.12,
-  // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。成長の道しるべにする。trunkFollow はカーブに沿う強さ
-  trunkCurve: null, useTrunkCurve: true, trunkFollow: 0.9,
+  // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
+  // trunkCurveMode：'bend' は育った木全体をカーブに沿って曲げる、'guide' は主軸がカーブに沿って育つ（成長の道しるべ）。trunkFollow は 'guide' で沿う強さ
+  trunkCurve: null, trunkCurveRest: null, trunkCurveMode: 'bend', useTrunkCurve: true, trunkFollow: 0.9,
   twig: 0.005, exponent: 2.3, flare: 1.0, radial: 8, trunkBend: 1.0, knobby: 1.0,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
   barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
@@ -51,7 +52,7 @@ function crownMargin(C, x, y, z){
 }
 const crownTop = C => { if (C.top) return C.top; let t = 0; for (let i = 0; i < C.n; i++) if (C.L[i] + C.R[i] > 0.05) t = (i + 1) / C.n * C.H; return t; };
 // 幹のカーブを成長シミュレーションへ渡す形にする（使わないときは null）
-const trunkCurveParam = p => p.useTrunkCurve && p.trunkCurve && p.trunkCurve.length >= 2 ? { pts: p.trunkCurve, w: p.trunkFollow } : null;
+const trunkCurveParam = p => p.trunkCurveMode === 'guide' && p.useTrunkCurve && p.trunkCurve && p.trunkCurve.length >= 2 ? { pts: p.trunkCurve, w: p.trunkFollow } : null;
 function derive(p){
   const S = SPECIES[p.species], conifer = S.kind === 'conifer';
   if (conifer) {

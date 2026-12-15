@@ -113,6 +113,7 @@ function generate(p){
     }
     for (let i = 1; i < n; i++) rad[i] = Math.min(rad[i], rad[par[i]]); }
   trunkBow({ n, px, py, pz, par, dx, dy, dz, cont }, p);
+  trunkBend({ n, px, py, pz, dx, dy, dz }, p);
   return { n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
 }
 
@@ -177,3 +178,45 @@ function trunkBow(T, p){
   }
 }
 
+
+/* ---------- 木全体をカーブに沿って曲げる（幹のカーブの「木全体を曲げる」） ----------
+   カーブを作ったときの形（基準：p.trunkCurveRest。今の幹と樹冠の真ん中を通る線）から、編集したカーブ（p.trunkCurve）への変形を、
+   育ち終わった木のすべての節に掛ける（曲線に沿った変形。Blender のカーブ変形と同じ考え方）。
+   ・両方のカーブを同じ数の点に分け（長さの割合で対応させる）、平行移動で回した座標の枠（接線・法線・従法線）をそれぞれ作る
+   ・節の高さに対応する基準カーブ上の点を探し、そこからのずれを基準の枠で表して、編集したカーブの同じ割合の点の枠で置き直す
+   ・基準カーブの先端より上の節は、先端の向きに延ばした線を基準にする
+   枝は幹と一緒に回るので、カーブを横へ倒すと樹冠ごと傾き、カーブを長くすると木全体が伸びる。成長シミュレーションは変えないので、点を動かしても速い */
+function trunkBend(T, p){
+  if (!p.useTrunkCurve || p.trunkCurveMode === 'guide' || !p.trunkCurve || !p.trunkCurveRest || p.trunkCurve.length !== p.trunkCurveRest.length) return;
+  const V = q => new THREE.Vector3(q[0], q[1], q[2]);
+  const cR = new THREE.CatmullRomCurve3(p.trunkCurveRest.map(V), false, 'centripetal'), cC = new THREE.CatmullRomCurve3(p.trunkCurve.map(V), false, 'centripetal');
+  const LR = cR.getLength(); if (LR < 0.1) return;
+  const N = Math.max(16, Math.min(800, Math.ceil(LR / 0.05)));
+  const sR = cR.getSpacedPoints(N), sC = cC.getSpacedPoints(N);
+  // 平行移動の枠（ねじれの少ない枠）。最初の法線は両方とも、根元の接線に直交する x 方向から作る
+  const frames = s => { const Ts = [], Ns = []; for (let i = 0; i <= N; i++) { const a = s[Math.max(0, i - 1)], b = s[Math.min(N, i + 1)]; Ts.push(b.clone().sub(a).normalize()); }
+    let n0 = new THREE.Vector3(1, 0, 0); n0.addScaledVector(Ts[0], -n0.dot(Ts[0])).normalize(); if (n0.lengthSq() < 0.5) n0.set(0, 0, 1);
+    Ns.push(n0); const q = new THREE.Quaternion();
+    for (let i = 1; i <= N; i++) { q.setFromUnitVectors(Ts[i - 1], Ts[i]); Ns.push(Ns[i - 1].clone().applyQuaternion(q)); }
+    return Ts.map((t, i) => new THREE.Matrix4().makeBasis(t, Ns[i], new THREE.Vector3().crossVectors(t, Ns[i]))); };
+  const fR = frames(sR), fC = frames(sC);
+  // 基準の枠 → 編集した枠の回転。枝の向きは半分だけ回す（実際の木は幹が傾いても枝は光と重力で上へ向き直るので、樹冠を丸ごと倒すと不自然になる）
+  const I = new THREE.Quaternion(), rot = fR.map((m, i) => { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(fC[i], m.clone().transpose()));
+    return new THREE.Matrix4().makeRotationFromQuaternion(I.clone().slerp(q, 0.5)); });
+  // 高さ → 基準カーブ上の点の番号（基準は下から上へ進む線とみなす。高さが下がる所は直前の高さを保つ）
+  const ys = new Float32Array(N + 1); let ym = -Infinity; for (let i = 0; i <= N; i++) { ym = Math.max(ym, sR[i].y); ys[i] = ym; }
+  const tE = new THREE.Vector3().subVectors(sR[N], sR[N - 1]).normalize(), tEC = new THREE.Vector3().subVectors(sC[N], sC[N - 1]).normalize();
+  const lenC = cC.getLength() / LR;   // 先端より上の延長も、編集したカーブの伸び縮みに合わせる
+  const v = new THREE.Vector3(), base = new THREE.Vector3(), out = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let i = 0; i < T.n; i++) {
+    const y = T.py[i]; v.set(T.px[i], y, T.pz[i]);
+    let k, ext = 0;
+    if (y >= ys[N]) { k = N; ext = tE.y > 0.05 ? (y - sR[N].y) / tE.y : 0; }
+    else { let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ys[m] <= y) lo = m; else hi = m; } k = y - ys[lo] > ys[hi] - y ? hi : lo; }
+    base.copy(sR[k]).addScaledVector(tE, ext);
+    out.copy(v).sub(base).applyMatrix4(rot[k]);
+    out.add(sC[k]).addScaledVector(tEC, ext * lenC);
+    T.px[i] = out.x; T.py[i] = out.y; T.pz[i] = out.z;
+    d.set(T.dx[i], T.dy[i], T.dz[i]).applyMatrix4(rot[k]); T.dx[i] = d.x; T.dy[i] = d.y; T.dz[i] = d.z;
+  }
+}
