@@ -3,6 +3,9 @@
    カーブは成長の「道しるべ」で、主軸がこのカーブに沿って伸びる（020・030 の trunkSteer / trunkCurveAt）。
    編集中は、カーブの線と制御点を木の手前に重ねて表示する（奥行きで隠れない）。点のドラッグは、
    カメラに向いた平面の上で動かす（正面・横からの視点に切り替えると、奥行き方向にも動かせる） */
+// シードや樹種を変えたら、幹のカーブは消して元の育ち方に戻す（カーブはその木の幹の形に合わせて描いたものなので）
+function resetTrunkCurve(){ if (!P.trunkCurve) return; P.trunkCurve = null; P.useTrunkCurve = true; tcCtl.show(false); tcFollowCtl.show(false); TC.close();
+  const m = $('msg'); m.textContent = (m.textContent ? m.textContent + '。' : '') + '幹のカーブをリセットしました'; }
 const TC = (() => {
   const group = new THREE.Group(); group.visible = false; group.renderOrder = 999;
   const lineGeo = new THREE.BufferGeometry(), ptGeo = new THREE.BufferGeometry();
@@ -22,8 +25,9 @@ const TC = (() => {
 
   // いまの木の幹（主軸）をたどって、なめらかな制御点を作る。広葉樹はシミュレーションの主軸（ord 0）、針葉樹は太い子をたどった筋
   function fromTree(){
-    // 形は描画中の木（幹のゆるい曲がりを含む）の、太い子をたどる筋から取る。広葉樹は、その筋のうち
-    // シミュレーションの主軸（ord 0）の長さまで（ケヤキなどは、その先は主枝なので含めない）
+    // 根元から分かれ目までは、描画中の木の幹（ゆるい曲がりを含む、太い子をたどる筋）を、シミュレーションの主軸（ord 0）の長さまで使う。
+    // 分かれ目のある樹種（ケヤキ・サクラなど）は主軸がそこで終わるので、その先は樹冠の真ん中（高さごとの枝の重心）を通して、てっぺん近くまで延ばす。
+    // 太い主枝をたどると、横へ寝た枝に乗り移って変なカーブになるため（ユーザーの提案）
     let Lmax = Infinity;
     const st = simCache && simCache.st && SPECIES[P.species].kind !== 'conifer' ? simCache.st : null;
     if (st) { const T = st.T, on = i => T.born[i] <= P.age && T.dead[i] > P.age; Lmax = 0;
@@ -31,9 +35,21 @@ const TC = (() => {
     const path = [];
     if (tree) for (let i = 0, l = 0; i >= 0;) { path.push([tree.px[i], tree.py[i], tree.pz[i]]); const c = tree.cont[i]; if (c < 0) break;
       l += Math.hypot(tree.px[c] - tree.px[i], tree.py[c] - tree.py[i], tree.pz[c] - tree.pz[i]); if (l > Lmax + 0.01) break; i = c; }
+    const top = rebuildTop();
+    if (tree && path.length && path[path.length - 1][1] < top * 0.8) {
+      const y0 = path[path.length - 1][1], end = top * 0.92, nb = 8, step = (end - y0) / nb, cen = [];
+      for (let k = 1; k <= nb; k++) { const h = y0 + step * k; let sx = 0, sz = 0, c = 0;
+        for (let i = 0; i < tree.n; i++) if (Math.abs(tree.py[i] - h) < step) { sx += tree.px[i]; sz += tree.pz[i]; c++; }
+        cen.push(c ? [sx / c, h, sz / c] : null); }
+      for (let it = 0; it < 2; it++) { const c0 = cen.map(q => q && q.slice());
+        for (let k = 0; k < nb; k++) { if (!c0[k]) continue; let sx = 0, sz = 0, c = 0; for (let d = -1; d <= 1; d++) { const q = c0[k + d]; if (q) { sx += q[0]; sz += q[2]; c++; } } cen[k][0] = sx / c; cen[k][2] = sz / c; } }
+      // 重心はなめらかにし、分かれ目の点から少しずつ寄せる（いきなり横へ折れないように）
+      const last = path[path.length - 1];
+      cen.forEach((q, k) => { if (!q) return; const w = Math.min(1, (k + 1) / 3); path.push([last[0] + (q[0] - last[0]) * w, q[1], last[2] + (q[2] - last[2]) * w]); });
+    }
     let L = 0; const acc = [0]; for (let i = 1; i < path.length; i++) acc.push(L += Math.hypot(path[i][0] - path[i-1][0], path[i][1] - path[i-1][1], path[i][2] - path[i-1][2]));
     if (L < 1) return straight(Math.max(3, rebuildTop() * 0.6));
-    const N = 5, out = [[0, 0, 0]];
+    const N = 6, out = [[0, 0, 0]];
     for (let k = 1; k < N; k++) { const s = L * k / (N - 1); let i = 1; while (i < acc.length - 1 && acc[i] < s) i++;
       const t = (s - acc[i-1]) / Math.max(1e-6, acc[i] - acc[i-1]), a = path[i-1], b = path[i];
       out.push([0, 1, 2].map(c => +(a[c] + (b[c] - a[c]) * t).toFixed(3))); }
