@@ -14,7 +14,12 @@ function buildBranches(T, p){
   // 太い分かれ目（親の0.6倍以上の太さの子）を節ごとに数える。親の表面を、子の枝を包むように
   // 少しふくらませて（下の「包み込み」）、分かれ目の股をなめらかにする
   const forkKids = new Map();
-  for (let s = 1; s < T.n; s++) { const q = T.par[s]; if (q >= 0 && T.cont[q] !== s && T.rad[s] > 0.02 && T.rad[s] >= T.rad[q] * 0.6) { if (!forkKids.has(q)) forkKids.set(q, []); forkKids.get(q).push(s); } }
+  // 親の軸と子の向きのなす角の cos（親の前後の節から求める）。親に沿って立つ子（cos ≥ EMB_COS）だけを埋め込み・包み込みの対象にする
+  const EMB_COS = 0.75;
+  const axCos = (q, s) => { const nx = T.cont[q] >= 0 ? T.cont[q] : q, pv = T.par[q] >= 0 ? T.par[q] : q;
+    const ax = new THREE.Vector3(T.px[nx] - T.px[pv], T.py[nx] - T.py[pv], T.pz[nx] - T.pz[pv]).normalize();
+    return new THREE.Vector3(T.px[s] - T.px[q], T.py[s] - T.py[q], T.pz[s] - T.pz[q]).normalize().dot(ax); };
+  for (let s = 1; s < T.n; s++) { const q = T.par[s]; if (q >= 0 && T.cont[q] !== s && T.rad[s] > 0.02 && T.rad[s] >= T.rad[q] * 0.6 && axCos(q, s) >= EMB_COS) { if (!forkKids.has(q)) forkKids.set(q, []); forkKids.get(q).push(s); } }
   for (let s = 0; s < T.n; s++) {
     const parent = T.par[s];
     if (parent >= 0 && T.cont[parent] === s) continue; // 親の続きは同じ鎖
@@ -73,17 +78,19 @@ function buildBranches(T, p){
     // 枝の付け根。親の樹皮の模様を枝へ続けるため、付け根の数個の輪に親の樹皮UV（aUV2）を持たせる（J）。
     // (1) 溶接：親の表面に沿わせる。主幹からの枝は1.2cm超、それ以外は1cm超で親が4角以上のとき（細い枝の断面は4角）。
     //     親と太さが近い枝（親の0.6倍以上）は溶接しない。表面に貼り付けると、幹の「肩」が帯のように見えるため。
-    // (2) 埋め込み：溶接しない2cm超の枝（分かれ目の主枝や、親に沿って立つ枝）は、親の中心の少し下から
+    // (2) 埋め込み：溶接しない2cm超の枝のうち、親の軸から約40°以内に立つもの（分かれ目の主枝や、親に沿って立つ枝）は、親の中心の少し下から
     //     親の軸に沿って生やし、曲線で枝の向きへ曲げる（Y字の分かれ目になる）。
-    // (3) それ以外の細い枝は、付け根を太らせて親へ沈める（模様は混ぜない）
+    // (3) それ以外（細い枝と、横や下へ開く太い枝）は、付け根を太らせて親へ沈める（模様は混ぜない）
     let W = null, ringF = null, J = null;
     if (parent >= 0) {
       const Rt = T.rad[parent], rb = T.rad[s], PF = FRM[parent];
       const nx = T.cont[parent] >= 0 ? T.cont[parent] : parent, pv = T.par[parent] >= 0 ? T.par[parent] : parent;
       const ax = V(nx).sub(V(pv)).normalize();
       const d = pts[1].clone().sub(pts[0]).normalize();
-      const fork = rb >= Rt * 0.6;
-      const canW = PF && pts.length > 2 && !fork && (onTrunk[parent] ? rb > 0.012 : rb > 0.01 && PF.seg >= 4);
+      // 親と太さが近く、親に沿って立つ子だけを「分かれ目」として埋め込む。横や下へ開く太い子を埋め込むと、
+      // 付け根が親の軸に沿っていったん上へ伸びてから折り返し（逆向きに伸びて見える）、親や隣の枝に埋まった
+      const upC = d.dot(ax), fork = rb >= Rt * 0.6 && upC >= EMB_COS;
+      const canW = PF && pts.length > 2 && rb < Rt * 0.6 && (onTrunk[parent] ? rb > 0.012 : rb > 0.01 && PF.seg >= 4);
       if (canW) {
         const dp = d.clone().addScaledVector(ax, -ax.dot(d)), A = dp.lengthSq();
         if (A > 0.08) {
@@ -110,7 +117,7 @@ function buildBranches(T, p){
           J = { PF, c: W.c, L0: 0, Lb: pts[0].distanceTo(pts[ringF.length - 1]) + rb * 1.5 };
         }
       }
-      if (!W && PF && rb > 0.02 && PF.seg >= 4 && pts.length > 2) {
+      if (!W && PF && rb > 0.02 && PF.seg >= 4 && pts.length > 2 && upC >= EMB_COS) {
         // 埋め込み：枝の外側の面が親の表面のすぐ内側に沿うように、親の軸から (0.97·Rt − r0) ずらし、
         // 親の節より back だけ下から親の軸と平行に出発する。2次ベジェ（制御点は節の高さ）で枝の1つ目の節へ曲げる。
         // 分かれ目の上で親が急に細くなっても、主枝が親の輪郭を受け継ぐので段（肩）にならない
