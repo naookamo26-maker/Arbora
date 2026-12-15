@@ -1,4 +1,10 @@
 /* ---------- 枝メッシュ（平行移動フレームでチューブ化） ---------- */
+// なめらかな1次元のノイズ（-1〜1）。整数点ごとのハッシュ値をコサインで補間する
+const vnoise1 = (seed, x) => {
+  const i = Math.floor(x), f = x - i, u = (1 - Math.cos(f * Math.PI)) / 2;
+  const h = k => { const v = Math.sin((k + seed * 131.7) * 12.9898 + seed * 4.1414) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  return h(i) * (1 - u) + h(i + 1) * u;
+};
 function buildBranches(T, p){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], col = [], uv2 = [], skI = [], skW = [];
   const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
@@ -175,6 +181,13 @@ function buildBranches(T, p){
     const segThick = Math.min(p.radial * 2, Math.max(5, Math.round(2 * Math.PI * r0 / 0.08)));
     const seg = FL ? Math.max(24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
     if (parent < 0) trunkSeg = seg;
+    // 幹と太い枝の凸凹：実際の幹は同じ太さの円柱ではなく、ふくらみやくびれ、断面のゆがみ（楕円や稜）がある。
+    // (1) 長さ方向のふくらみとくびれ（太さに比例した波長の2つのノイズ）
+    // (2) 断面のゆがみ（楕円と三角の成分。向きが長さ方向にゆっくり回る）
+    // 量は樹種の knob ×「幹の凸凹」。太さ2cm未満の枝には付けず、8cmで最大にする。親の表面が凹むと、溶接した子の付け根が
+    // 浮いて見えるので、凹む側は小さく（−2%まで）、ふくらむ側を大きくする。付け根の輪（溶接・埋め込み）には付けない
+    const KNb = (SPECIES[p.species]?.knob ?? 1) * (p.knobby ?? 1) * THREE.MathUtils.smoothstep(r0, 0.02, 0.08);
+    const KN = KNb > 0.01 ? { a: KNb, sd: (p.seed * 977 + s * 131) % 100003, lam: Math.min(3, Math.max(0.6, r0 * 9)), al: 0, rings: new Set() } : null;
     const base = pos.length / 3, S1 = seg + 1;
     // 樹皮のUV：周方向は整数回で一周（継ぎ目が出ない）、長さ方向は太さに応じた大きさで繰り返す
     // 実寸で貼る（樹種ごとの模様の大きさ）。細い枝は模様を少し縮めて、枝の太さに合わせる
@@ -190,7 +203,7 @@ function buildBranches(T, p){
       else { q.setFromUnitVectors(prevT, tan); N.applyQuaternion(q).normalize(); }
       prevT.copy(tan);
       B.crossVectors(tan, N);
-      if (i) { const dl = pts[i].distanceTo(pts[i-1]); vlen += dl; aJ += dl; }
+      if (i) { const dl = pts[i].distanceTo(pts[i-1]); vlen += dl; aJ += dl; if (KN) KN.al += dl; }
       { const nd = nodeOf.get(pts[i]); if (nd !== undefined) FRM[nd] = { N: N.clone(), B: B.clone(), T: tan.clone(), v: vlen, tile: tileL, nU, seg, r: rs[i] }; }
       // 親の模様の重み：付け根から L0 まで1、Lb で0。重みが0になった最初の輪まではUVを計算する（その先へ補間がにじまないように）
       // 包み込み：太い分かれ目の節から上 Lf の間は、親の表面を子の枝の断面の外形まで（親の節の太さを上限に）ふくらませる
@@ -213,6 +226,16 @@ function buildBranches(T, p){
       }) : null;
       const jw = J ? 1 - THREE.MathUtils.smoothstep(aJ, J.L0, J.Lb) : 0, jOn = J && (i === 0 || aJ - pts[i].distanceTo(pts[i-1]) < J.Lb);
       const sk = RG ? RG.ringSkin(s, pts[i].x, pts[i].y, pts[i].z, skH) : [0, 0, 0, 1]; skH = sk[3];
+      // 凸凹の量（付け根の輪・親の模様を混ぜる輪・分かれ目の包み込み・先端の閉じ口には付けない）
+      let kn = null;
+      if (KN && !(W && i < ringF.length) && !(J && jw > 0.05) && !wrF && i < pts.length - 1 && rs[i] > 0) {
+        const fade = Math.min(1, KN.al / (rs[0] * 2 + 0.05)) * Math.min(1, (pts.length - 2 - i) / 3 + 0.34);   // 付け根と先端の近くでは弱める
+        const u = KN.al / KN.lam, a = KN.a * fade;
+        const sw = 0.6 * vnoise1(KN.sd, u) + 0.4 * vnoise1(KN.sd + 7, u * 2.7);    // ふくらみとくびれ
+        kn = { off: 0.025 * a, m: 0.08 * a * sw, e2: 0.06 * a * (0.6 + 0.4 * vnoise1(KN.sd + 3, u * 0.7)), p2: Math.PI * vnoise1(KN.sd + 11, u * 0.5),
+          e3: 0.045 * a * vnoise1(KN.sd + 5, u * 1.3), p3: Math.PI * vnoise1(KN.sd + 13, u * 0.6) };
+        KN.rings.add(i);
+      }
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
         const nx = N.x*c + B.x*sn, ny = N.y*c + B.y*sn, nz = N.z*c + B.z*sn;
@@ -224,6 +247,7 @@ function buildBranches(T, p){
           rr = rr * (1 + 0.3 * FL.F * e2) + FL.R0 * FL.F * (2.4 * L - 0.4) * e;
           rr = Math.max(rs[i] * 0.85, rr);
         }
+        if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr *= 1 + Math.max(-0.03, v + kn.off); }
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz, cf = 1;
         if (W && i < ringF.length) {
@@ -267,10 +291,10 @@ function buildBranches(T, p){
         skI.push(sk[0], sk[1], 0, 0); skW.push(1 - sk[2], sk[2], 0, 0);
       }
     }
-    if (FL || wrRings.size) { // 断面が丸くないので、法線を隣の頂点から求め直す（ルートフレアと、分かれ目の包み込み）
+    if (FL || wrRings.size || (KN && KN.rings.size)) { // 断面が丸くないので、法線を隣の頂点から求め直す（ルートフレア、分かれ目の包み込み、凸凹）
       const P3 = (i, j) => { const o = (base + i*S1 + j) * 3; return new THREE.Vector3(pos[o], pos[o+1], pos[o+2]); };
       const nr = pts.length;
-      for (let i = 0; i < nr; i++) if (FL || wrRings.has(i)) for (let j = 0; j <= seg; j++) {
+      for (let i = 0; i < nr; i++) if (FL || wrRings.has(i) || (KN && KN.rings.has(i))) for (let j = 0; j <= seg; j++) {
         const jp = j === seg ? 1 : j + 1, jm = j === 0 ? seg - 1 : j - 1;
         const dT = P3(i, jp).sub(P3(i, jm)), dV = P3(Math.min(nr-1, i+1), j).sub(P3(Math.max(0, i-1), j));
         const n = dT.cross(dV).normalize(); // j が増える向き×上向き＝外向き（巻き順と合わせて確認）
