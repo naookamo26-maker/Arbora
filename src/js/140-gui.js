@@ -34,9 +34,12 @@ tcShow();
 // 根（055-roots.js）。値は樹種ごとの標準に掛ける倍率
 const gR = gui.addFolder('根'); gR.close();
 gR.add(P, 'roots').name('根を表示').onChange(re);
+gR.add(P, 'rootCount', 0, 16, 1).name('根の本数').onFinishChange(re);
 gR.add(P, 'rootExpose', 0, 3, 0.01).name('地表に見える範囲').onFinishChange(re);
 gR.add(P, 'rootRise', 0, 3, 0.01).name('根張りが幹を上る高さ').onFinishChange(re);
 gR.add(P, 'rootLift', 0, 2, 0.01).name('地面からの浮き上がり').onFinishChange(re);
+gR.add(P, 'rootDepth', 0, 3, 0.01).name('地中の根の深さ（倍率）').onFinishChange(re);
+gR.add(P, 'rootUnder', 0, 3, 0.01).name('地中の根の長さ（倍率）').onFinishChange(re);
 gR.add(P, 'rootSurface', { '平らな地面': 'ground', '岩の上（試作）': 'rock' }).name('根を這わせる地形').onChange(() => { rockShow(); re(); });
 const rockHCtl = gR.add(P, 'rockH', 0.3, 4, 0.05).name('岩の高さ（m）').onFinishChange(re);
 const rockWCtl = gR.add(P, 'rockW', 0.8, 6, 0.05).name('岩の半径（m）').onFinishChange(re);

@@ -86,93 +86,107 @@ function surfNormal(S, x, y, z){
   const l = Math.hypot(nx, ny, nz) || 1; return new THREE.Vector3(nx / l, ny / l, nz / l);
 }
 
-// 根の骨組みを育てる。戻り値は根ごとの点列 { pts, rs, nrm, depth, s0 }
+// 根の骨組みを育てる。戻り値は根ごとの点列 { pts, rs, nrm, depth, id, rise }
+//   地表に見える部分のあと、地中も「地中の根の深さ」まで少しずつ潜りながら「地中の根の長さ」だけ伸ばす（書き出しで地面を外しても根がある）
+//   根どうしは重なってよいが、めり込まないよう、近づいたら押し出す（地表ではほかの根の上へ乗り上げる向きに押す）
 function growRoots(T, p, FL){
   const SP = SPECIES[p.species] || {}, S = rootSurface(p);
   const R = rng(p.seed * 53 + 11), R0 = T.rad[0];
   const expose = (SP.rootExpose ?? 1) * (p.rootExpose ?? 1), rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1), lift = (SP.rootLift ?? 1) * (p.rootLift ?? 1);
   // 地表に根が見える長さ（m）。幹が太い（老木）ほど長い
   const Lexp = expose * (0.3 + 6 * R0);
-  // 樹冠の半径（根が伸びる長さの上限の目安）
-  let crownR = 1; for (let i = 0; i < T.n; i++) crownR = Math.max(crownR, Math.hypot(T.px[i], T.pz[i]));
+  // 地中の根：深さの上限（m）と、地表から潜ったあとに伸ばす長さ（m）。幹が細い若木では浅く短い
+  const ageK = Math.min(1, 0.25 + R0 / 0.3);
+  const Dmax = Math.max(0.05, (SP.rootDepth ?? 1) * (p.rootDepth ?? 1) * ageK);
+  const Lund = (p.rootUnder ?? 1) * (Lexp * 0.8 + Dmax * 2.5);
   const roots = [];
-  // ほかの根を避けるための格子（点を登録して近くを探す）
-  const cs = 0.25, grid = new Map(), key = (x, z) => Math.floor(x / cs) + ',' + Math.floor(z / cs);
-  const addPt = (v, r, id) => { const k = key(v.x, v.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ x: v.x, y: v.y, z: v.z, r, id }); };
-  const avoid = (v, r, id, fam) => {
-    const out = new THREE.Vector3(), cx = Math.floor(v.x / cs), cz = Math.floor(v.z / cs);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const L = grid.get((cx + a) + ',' + (cz + b)); if (!L) continue;
-      for (const q of L) {
-        if (q.id === id || fam.has(q.id)) continue;
-        const dx = v.x - q.x, dy = v.y - q.y, dz = v.z - q.z, d = Math.hypot(dx, dy, dz), lim = (r + q.r) * 1.8 + 0.08;
-        if (d < lim && d > 1e-4) out.add(new THREE.Vector3(dx, dy, dz).multiplyScalar((lim - d) / lim / d));
-      }
-    }
-    return out;
-  };
+  // 根どうしの距離を調べる格子（点と太さを登録して近くを探す）
+  const cs = 0.5, grid = new Map(), key = (x, z) => Math.floor(x / cs) + ',' + Math.floor(z / cs);
+  const addPt = (v, r, id, par, sPar) => { const k = key(v.x, v.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ x: v.x, y: v.y, z: v.z, r, id, par, sPar }); };
+  const near = (v, fn) => { const cx = Math.floor(v.x / cs), cz = Math.floor(v.z / cs);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = grid.get((cx + a) + ',' + (cz + b)); if (L) for (const q of L) fn(q); } };
+  // 近くの根から離れる向き（向きを決めるときの弱い力）
+  const skip = (q, me, par, sNow, grace) => q.id === me || (q.id === par && sNow < grace);   // 自分と、出てすぐの間の親
   const rMin = Math.max(0.006, p.twig * 1.2);
   const queue = [];
-  // 主根：フレアの張り出しごとに1本。太い張り出しほど太い根
-  const lob = FL ? FL.lob : Array.from({ length: SP.lobes || 5 }, (_, k) => ({ a: (k + (R() - 0.5) * 0.6) / (SP.lobes || 5) * Math.PI * 2, m: 0.55 + R() * 0.7 }));
-  const Fk = FL ? Math.min(1.2, FL.F) : 0.3;
-  for (const o of lob) {
-    const r0 = R0 * (0.2 + 0.22 * o.m) * (0.6 + 0.4 * Fk);
-    const c = Math.cos(o.a), s = Math.sin(o.a);
+  // 主根：本数は「根の本数」。方角はほぼ等間隔に少しずらし、太さも根ごとに変える
+  const N = Math.max(0, Math.round(p.rootCount ?? SP.rootN ?? 6)), ph = R() * Math.PI * 2;
+  for (let k = 0; k < N; k++) {
+    const a = ph + (k + (R() - 0.5) * 0.55) / N * Math.PI * 2, m = 0.6 + 0.6 * R();
+    // 写真のケヤキのように、主根は付け根で幹の半分ほどの太さ（本数が多いほど少し細く）
+    const r0 = R0 * (0.2 + 0.16 * m) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N)));
+    const c = Math.cos(a), sn = Math.sin(a);
     // 幹の中、根元の少し上から斜め下へ出す（rise が大きいほど高い所から立ち上がる）
     const y0 = R0 * (0.25 + 0.9 * rise);
-    queue.push({ p: new THREE.Vector3(c * R0 * 0.3, y0, s * R0 * 0.3), d: new THREE.Vector3(c, -0.45 * (0.6 + rise), s).normalize(), r: r0, depth: 0, s0: 0, fam: [], free: R0 * (0.9 + 1.2 * rise) });
+    queue.push({ p: new THREE.Vector3(c * R0 * 0.3, y0, sn * R0 * 0.3), d: new THREE.Vector3(c, -0.45 * (0.6 + rise), sn).normalize(), r: r0, depth: 0, s0: 0, sSoil: 0, par: -1, grace: 0, free: R0 * (0.9 + 1.2 * rise) });
   }
   let id = 0;
-  while (queue.length && roots.length < 120) {
-    const q = queue.shift(), me = id++, fam = new Set(q.fam);
+  while (queue.length && roots.length < 160) {
+    const q = queue.shift(), me = id++;
     const pts = [q.p.clone()], rs = [q.r], nrm = [surfNormal(S, q.p.x, q.p.y, q.p.z)];
-    // r は根そのものの太さ。幹の近くでは付け根がふくらむ（rb 倍。フレアへなめらかにつなぐ）
-    let v = q.p.clone(), d = q.d.clone(), r = q.r, s = 0, buried = 0, sSoil = q.sSoil || 0;
-    const swell = s => q.depth ? 1 + 0.6 * Math.exp(-s / Math.max(0.05, q.r * 3)) : 1 + 1.2 * Math.exp(-s / (R0 * 0.9));
+    let v = q.p.clone(), d = q.d.clone(), r = q.r, s = 0, sSoil = q.sSoil, hPrev = q.depth ? S.f(q.p.x, q.p.y, q.p.z) : Infinity;   // 子は親の深さから始める
+    // 付け根のふくらみ（主根は幹との接続を rootFillet がなめらかにするので控えめ）
+    const swell = s => q.depth ? 1 + 0.5 * Math.exp(-s / Math.max(0.05, q.r * 3)) : 1 + 0.5 * Math.exp(-s / (R0 * 0.9));
     rs[0] = r * swell(0);
     const wan = new THREE.Vector3(), sd = (p.seed * 131 + me * 17) % 9973;
-    const Ltap = Math.max(0.3, Lexp * (q.depth ? 1.2 : 2.5));
-    let nextBr = (0.35 + 0.5 * R()) * Math.max(0.4, Lexp * 0.35);
-    for (let st = 0; st < 300; st++) {
-      const ds = Math.min(0.3, Math.max(0.04, r * 1.6));
+    // 細り方：地表の部分はゆっくり（写真のように太いまま地中へ入る）、地中ではそれより早く
+    const LtapA = Math.max(0.3, Lexp * (q.depth ? 1.5 : 3)), LtapU = Math.max(0.2, Lund * (q.depth ? 0.5 : 0.7));
+    let nextBr = (0.6 + 0.8 * R()) * Math.max(0.6, Lexp * 0.5);
+    for (let st = 0; st < 400; st++) {
+      const ds = Math.min(0.3, Math.max(0.04, r * 1.4));
       const n = surfNormal(S, v.x, v.y, v.z);
       const soil = S.soil(v.x, v.y, v.z);
-      // 向き：今の向き + 外向き + ゆらぎ + 下り坂 + ほかの根を避ける
+      const under = Math.max(0, sSoil - Lexp) / Math.max(0.1, Lund);   // 地中を進んだ割合
+      // 向き：今の向き + 外向き + ゆらぎ + 下り坂 + ほかの根から離れる
       const out = new THREE.Vector3(v.x, 0, v.z); if (out.lengthSq() > 1e-6) out.normalize();
       const rnd = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5);
-      wan.multiplyScalar(0.9).addScaledVector(rnd, 0.12);
+      wan.multiplyScalar(0.9).addScaledVector(rnd, 0.1);
       const down = new THREE.Vector3(0, -1, 0).addScaledVector(n, n.y);
-      const av = avoid(v, r, me, fam);
-      const nd = d.clone().addScaledVector(out, 0.12).add(wan).addScaledVector(down, 0.15 + 0.8 * (1 - soil)).addScaledVector(av, 0.6);
+      const av = new THREE.Vector3();
+      if (s > q.free) near(v, o => { if (skip(o, me, q.par, s, q.grace)) return;
+        const dx = v.x - o.x, dz = v.z - o.z, dd = Math.hypot(dx, dz), lim = (r + o.r) * 2 + 0.1;
+        if (dd < lim && dd > 1e-4) { av.x += dx / dd * (lim - dd) / lim; av.z += dz / dd * (lim - dd) / lim; } });
+      const nd = d.clone().addScaledVector(out, 0.12).add(wan).addScaledVector(down, 0.15 + 0.8 * (1 - soil)).addScaledVector(av, 0.35);
       // 根元の部分（幹の中から地表へ降りる所）は地表へ引き戻さず、まっすぐ降ろす
       const wSurf = THREE.MathUtils.smoothstep(s, q.free * 0.35, q.free);
       if (wSurf > 0) nd.addScaledVector(n, -nd.dot(n) * wSurf);
       d.copy(nd.normalize());
       v.addScaledVector(d, ds); s += ds;
-      // 根の中心の高さ（地表からの距離 ÷ 太さ）。1 で根の底が地表に接し、−1 で根の上が地表に並ぶ（見えなくなる）
       const sAll = q.s0 + s;
       sSoil += ds * soil;   // 土の上を進んだ長さ（岩の上では潜らない）
-      const hump = (q.depth ? 0.15 : 0.35) * vnoise1(sd, sAll / 0.6) * soil;   // ところどころ地表へ盛り上がる
+      // 根の中心の高さ（地表からの距離）。e = 1 で根の底が地表に接し、−1 で根の上が地表に並ぶ（見えなくなる）
+      const hump = (q.depth ? 0.15 : 0.35) * vnoise1(sd, sAll / 0.6) * soil * (1 - Math.min(1, under * 3));   // ところどころ地表へ盛り上がる
       const bury = Math.pow(Math.max(0, sSoil) / Math.max(0.05, Lexp), 3) * 1.9;
       const thin = 1 - THREE.MathUtils.smoothstep(r, rMin * 1.5, rMin * 5);   // 細くなった根は地中へ潜らせる（先端の閉じ口を見せない）
       const e = (-0.35 + 0.65 * lift + hump - bury - 2 * thin) * soil + (0.8 - thin) * (1 - soil);   // 岩の上では表面に乗る
+      // 中心の高さの目標。地中では深さ Dmax まで。急に潜らないよう、1歩で下がる量を抑える（勾配 0.45 まで）
+      let h = soil > 0.5 ? Math.max(Math.min(e * r, -Dmax * Math.min(1, under * 2.5)), -Dmax) : e * r;   // 地中に入ったら深さ Dmax へ向かう
+      if (h < hPrev - 0.45 * ds) h = hPrev - 0.45 * ds;
       if (wSurf > 0) for (let it = 0; it < 3; it++) {
         const fv = S.f(v.x, v.y, v.z), g = surfNormal(S, v.x, v.y, v.z);
-        v.addScaledVector(g, -(fv - e * r) * wSurf);
+        v.addScaledVector(g, -(fv - h) * wSurf);
       }
-      // 細くなる。土の中に完全に潜った・細くなりすぎた・遠すぎるなら止める
-      r *= Math.exp(-ds / Ltap) * (e < -0.4 && soil > 0.5 ? 0.88 : 1);   // 潜り始めたら早く細くする（地表との境が太い切り口に見えないように）
-      pts.push(v.clone()); rs.push(r * swell(s)); nrm.push(surfNormal(S, v.x, v.y, v.z));
-      addPt(v, r, me);
-      buried = soil > 0.5 && wSurf >= 1 && e < -1.3 ? buried + 1 : 0;   // 土に潜った。先端の閉じ口が見えないよう、もう少し地中を進めてから止める
-      if (r < rMin || sAll > crownR * 1.3 || buried > 3 || v.y < -60) break;
-      // 枝分かれ（2段まで）
-      if (q.depth < 2 && s > nextBr && r > rMin * 2.5 && wSurf >= 1) {
-        nextBr = s + (0.35 + 0.6 * R()) * Math.max(0.4, Lexp * 0.35);
-        const rc = r * (0.4 + 0.3 * R()), ang = (R() < 0.5 ? -1 : 1) * (0.3 + 0.35 * R());
+      // めり込みを防ぐ：ほかの根の中に入ったら押し出す。地表の近くでは上へ押して、根の上に乗り上げさせる
+      const rE = r * swell(s);
+      if (s > q.free) for (let it = 0; it < 2; it++) near(v, o => { if (skip(o, me, q.par, s, q.grace)) return;
+        let dx = v.x - o.x, dy = v.y - o.y, dz = v.z - o.z; const dd = Math.hypot(dx, dy, dz), lim = (rE * 1.15 + o.r * 1.15);
+        if (dd >= lim) return;
+        if (h > -rE * 1.5) dy = Math.max(dy, 0) + lim * 0.3;   // 地表の近く：上へ
+        const l = Math.hypot(dx, dy, dz) || 1, push = Math.min(lim - dd, ds * 0.5);   // 1歩で動かす量を抑える（折れ曲がらないように。足りない分は次の歩で）
+        v.x += dx / l * push; v.y += dy / l * push; v.z += dz / l * push; });
+      hPrev = S.f(v.x, v.y, v.z);
+      // 細くなる。地表の部分はゆっくり、地中ではやや早く
+      r *= Math.exp(-ds / (under > 0 ? LtapU : LtapA));
+      pts.push(v.clone()); rs.push(rE); nrm.push(surfNormal(S, v.x, v.y, v.z));
+      addPt(v, rE, me, q.par, s);
+      if (r < rMin || under >= 1 || v.y < -60) break;
+      // 枝分かれ（2段まで）。地表では少なく、地中で増える
+      if (q.depth < 2 && s > nextBr && r > rMin * 3 && wSurf >= 1) {
+        nextBr = s + (0.6 + 0.8 * R()) * Math.max(0.6, Lexp * 0.5) * (under > 0 ? 0.5 : 1);
+        const rc = r * (0.35 + 0.3 * R()), ang = (R() < 0.5 ? -1 : 1) * (0.35 + 0.4 * R());
         const cd = d.clone().applyAxisAngle(n, ang);
-        queue.push({ p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil, fam: [...fam, me], free: 0 });
+        // 子は親の中から出るので、出てすぐの間は親とのめり込みを数えない
+        queue.push({ p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil, par: me, grace: (r + rc) * 4, free: 0 });
         r = Math.pow(Math.max(1e-9, Math.pow(r, 2.3) - Math.pow(rc, 2.3) * 0.5), 1 / 2.3);   // 分けた分だけ細く（半分ほど）
       }
     }
