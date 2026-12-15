@@ -156,8 +156,11 @@ function buildBranches(T, p){
       const cr = (a, b, c, d, t) => { const t2 = t * t, t3 = t2 * t; return 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3); };
       for (let i = i0; i < pts.length - 1; i++) {
         const L = pts[i].distanceTo(pts[i + 1]), r = Math.max(rs[i], 0.01);
-        const n = forkKids.has(nodeOf.get(pts[i])) ? 4 : Math.min(3, Math.max(1, Math.round(L / (r * 3))));
         const a = pts[Math.max(i0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(pts.length - 1, i + 2)];
+        // 曲がっている所（幹のカーブで曲げた所など）は、曲がりの角度に応じて細かく分ける（約2.3°ごと、最大8分割）
+        const ang = (p0, p1, p2) => { const u = p1.clone().sub(p0), w = p2.clone().sub(p1); return u.lengthSq() > 1e-10 && w.lengthSq() > 1e-10 ? u.angleTo(w) : 0; };
+        const bendA = Math.max(ang(a, b, c), ang(b, c, d));
+        const n = Math.max(forkKids.has(nodeOf.get(pts[i])) ? 4 : Math.min(3, Math.max(1, Math.round(L / (r * 3)))), Math.min(8, Math.ceil(bendA / 0.04)));
         for (let k = 1; k < n; k++) {
           const t = k / n;
           nP.push(new THREE.Vector3(cr(a.x, b.x, c.x, d.x, t), cr(a.y, b.y, c.y, d.y, t), cr(a.z, b.z, c.z, d.z, t)));

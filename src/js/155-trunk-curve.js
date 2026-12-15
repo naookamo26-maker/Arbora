@@ -17,7 +17,9 @@ const TC = (() => {
   const ptMat = new THREE.PointsMaterial({ size: 18, map: dot, alphaTest: 0.5, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, toneMapped: false });
   const line = new THREE.Line(lineGeo, lineMat), pts = new THREE.Points(ptGeo, ptMat);
   line.renderOrder = pts.renderOrder = 999; line.frustumCulled = pts.frustumCulled = false;
-  group.add(line, pts); scene.add(group);
+  const cageGeo = new THREE.BufferGeometry(), cage = new THREE.Line(cageGeo, new THREE.LineDashedMaterial({ color: 0xffb02e, dashSize: 0.3, gapSize: 0.25, depthTest: false, transparent: true, opacity: 0.6, toneMapped: false }));
+  cage.renderOrder = 998; cage.frustumCulled = false;
+  group.add(line, cage, pts); scene.add(group);
   const C_BASE = new THREE.Color(0x9a9a9a), C_PT = new THREE.Color(0xffb02e), C_ON = new THREE.Color(0xff5a2e);
   let open_ = false, drag = null, hover = -1;
   const msg = t => $('tcmsg').textContent = t;
@@ -60,8 +62,10 @@ const TC = (() => {
 
   function redraw(){
     const a = P.trunkCurve; if (!a) return;
-    const s = curveOf(a).getPoints(Math.max(32, a.length * 24));
-    lineGeo.setFromPoints(s);
+    // 木全体を曲げるときは、点に「引かれる」なめらかな線（B スプライン）。点どうしは細い線（制御の枠）で結ぶ
+    const bend = P.trunkCurveMode !== 'guide';
+    lineGeo.setFromPoints(bend ? bsplinePoints(a, Math.max(40, a.length * 30)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
+    cageGeo.setFromPoints(a.map(q => new THREE.Vector3(q[0], q[1], q[2]))); cage.computeLineDistances(); cage.visible = bend;
     const pos = new Float32Array(a.length * 3), col = new Float32Array(a.length * 3);
     a.forEach((q, i) => { pos.set(q, i * 3); (i === 0 ? C_BASE : (drag && drag.i === i) || hover === i ? C_ON : C_PT).toArray(col, i * 3); });
     ptGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ptGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -108,9 +112,9 @@ const TC = (() => {
     // いちばん長い区間の真ん中（カーブ上）に足す。形は変わらないので育て直さない
     const c = curveOf(a); let bi = 0, bl = -1;
     for (let i = 0; i < a.length - 1; i++) { const l = Math.hypot(a[i+1][0] - a[i][0], a[i+1][1] - a[i][1], a[i+1][2] - a[i][2]); if (l > bl) { bl = l; bi = i; } }
-    const u = (bi + 0.5) / (a.length - 1), m = c.getPoint(u); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]);
+    const u = (bi + 0.5) / (a.length - 1), m = P.trunkCurveMode !== 'guide' ? new THREE.Vector3(...a[bi]).lerp(new THREE.Vector3(...a[bi + 1]), 0.5) : c.getPoint(u); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]);
     // 基準の形（木全体を曲げるときの元の形）にも、同じ位置に点を足す
-    if (P.trunkCurveRest) { const r = curveOf(P.trunkCurveRest).getPoint(u); P.trunkCurveRest.splice(bi + 1, 0, [+r.x.toFixed(3), +r.y.toFixed(3), +r.z.toFixed(3)]); }
+    if (P.trunkCurveRest) { const R0 = P.trunkCurveRest, r = P.trunkCurveMode !== 'guide' ? new THREE.Vector3(...R0[bi]).lerp(new THREE.Vector3(...R0[bi + 1]), 0.5) : curveOf(R0).getPoint(u); P.trunkCurveRest.splice(bi + 1, 0, [+r.x.toFixed(3), +r.y.toFixed(3), +r.z.toFixed(3)]); }
     redraw(); msg('点を増やしました（' + a.length + '個）');
   };
   $('tcdel').onclick = () => {
