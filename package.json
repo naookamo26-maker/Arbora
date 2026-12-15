@@ -1,0 +1,14 @@
+{
+  "name": "arbora",
+  "private": true,
+  "description": "Arbora：ブラウザで動く樹木ジェネレーター",
+  "scripts": {
+    "build": "python3 tools/build.py",
+    "build:main": "python3 tools/build.py --main",
+    "serve": "python3 -m http.server 8766 --directory dist"
+  },
+  "devDependencies": {
+    "lil-gui": "0.20.0",
+    "three": "0.170.0"
+  }
+}

@@ -1,0 +1,66 @@
+
+function rebuild(){
+  try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
+  shadowDirty = true;
+  const t0 = performance.now();
+  const Q = derive(P);
+  tree = generate(Q);
+  const t1 = performance.now();
+  if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
+  clearLeafChunks();
+  if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
+  trunk = new THREE.Mesh(buildBranches(tree, Q), barkMat);
+  trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);
+  scene.add(trunk);
+  let lc = 0;
+  if (P.leaves) {
+    const ms = leafMatrices(tree, Q);
+    lc = ms.length;
+    if (lc) {
+      leafGeo = speciesLeafGeo(SPECIES[P.species]);
+      const lg = leafGeo.clone(), LA = new Float32Array(lc * 3), LB = new Float32Array(lc * 3), LP = new Float32Array(lc), PR = rng(P.seed * 7 + 1);
+      const CN = new Float32Array(lc * 3), CID = new Int32Array(lc);
+      ms.forEach((m, i) => { for (let c = 0; c < 3; c++) { LA[i*3+c] = tree.swA[m.node*3+c]; LB[i*3+c] = tree.swB[m.node*3+c]; CN[i*3+c] = m.cn[c]; } LP[i] = PR() * Math.PI * 2; CID[i] = m.cid; });
+      { const AC = new Float32Array(lc * 4); for (let i = 0; i < lc; i++) { AC[i*4] = 1; AC[i*4+1] = CN[i*3]; AC[i*4+2] = CN[i*3+1]; AC[i*4+3] = CN[i*3+2]; }
+        lg.setAttribute('aAO', new THREE.InstancedBufferAttribute(AC, 4)); }   // x: 自己遮蔽（あとで焼き込む）、yzw: 房の法線
+      lg.setAttribute('aA', new THREE.InstancedBufferAttribute(LA, 3)); lg.setAttribute('aB', new THREE.InstancedBufferAttribute(LB, 3)); lg.setAttribute('aPh', new THREE.InstancedBufferAttribute(LP, 1));
+      leaves = new THREE.InstancedMesh(lg, leafMat, lc); leaves.userData.cid = CID;
+      ms.forEach((m, i) => leaves.setMatrixAt(i, m));
+      leaves.castShadow = leaves.receiveShadow = true; leaves.customDepthMaterial = depthMat(true);
+      colorLeaves();
+      buildLeafChunks();
+    }
+  }
+  // 自己遮蔽を焼き込む
+  {
+    const ms = [];
+    if (leaves) for (let i = 0; i < leaves.count; i++) { const m = new THREE.Matrix4(); leaves.getMatrixAt(i, m); ms.push(m); }
+    const aoAt = bakeAO(tree, ms, leaves ? geoArea(leafGeo) : 0);
+    const tp = trunk.geometry.attributes.position, ta = new Float32Array(tp.count);
+    const tn = trunk.geometry.attributes.normal;
+    for (let i = 0; i < tp.count; i++) ta[i] = aoAt(tp.getX(i) + tn.getX(i) * 0.15, tp.getY(i) + tn.getY(i) * 0.15, tp.getZ(i) + tn.getZ(i) * 0.15);
+    trunk.geometry.setAttribute('aAO', new THREE.Float32BufferAttribute(ta, 1));
+    if (leaves) { const a = leaves.geometry.attributes.aAO; ms.forEach((m, i) => a.setX(i, aoAt(m.elements[12], m.elements[13], m.elements[14]))); a.needsUpdate = true; colorLeaves(); }
+  }
+  let top = 0; for (const y of tree.py) top = Math.max(top, y);
+  U.uH.value = Math.max(top, 1);
+  let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
+  w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
+  person.position.set(w * 0.5 + 1.2, 0, w * 0.15);
+  const tris = trunk.geometry.index.count / 3;
+  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['枝の三角形', tris], ['葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '）']];
+  $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
+  return top;
+}
+
+let pending = 0;
+function schedule(frame){
+  clearTimeout(pending);
+  $('busy').classList.add('on');
+  pending = setTimeout(() => requestAnimationFrame(() => {
+    const top = rebuild();
+    $('busy').classList.remove('on');
+    if (frame) { controls.target.set(0, top * 0.5, 0); const d = Math.max(top, tree.width) * 2.1; camera.position.set(d * 0.55, top * 0.35, d * 0.85); }
+  }), 30);
+}
+

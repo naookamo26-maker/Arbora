@@ -1,0 +1,136 @@
+--- /tmp/old.html	2026-12-15 00:23:50.839332642 +0000
++++ index.html	2026-12-15 00:18:09.508070491 +0000
+@@ -127,7 +127,7 @@
+   'ナラ':     { shadeIntol: 0.75, tipBias: 1.7, spurTips: 12, spurAge: 5, spur: 0.6, lamB: 0.5, smooth: 0.3, trunkWave: 0.5, dbh: 0.75, scaf: 8, flare: 0.8, lobes: 5, kind: 'sim', leafColor: '#4c7a32', barkColor: '#5a4f45', leafSize: 0.15, H: 1.05, lam: 0.49, lamL: 0.5, lead: 0.5, tropL: 0.3, trop: 0.08, beta: 60, gnarl: 0.42, shed: 0.0, clear: 0.2, grav: 0, vmax: 8, bark: { fx: 28, cs: 7, cw: .22, plates: .75, lent: 0, gm: 1.3, ns: 6 }, veins: 6, leafShape: 'lobed', cluster: 3, note: '枝がうねりながら横へ広がる、どっしりした丸い樹冠' },
+   'カエデ':   { shadeIntol: 0.6, tipBias: 1.1, spurTips: 30, spurAge: 8, spur: 2.5, wave: 0.6, lamB: 0.55, smooth: 0.65, forkH: 2.0, trunkWave: 0.3, dbh: 0.55, scaf: 7, flare: 0.6, lobes: 5, opp: true, kind: 'sim', leafColor: '#5f9a3a', barkColor: '#6e6a62', leafSize: 0.2, H: 0.85, lam: 0.48, lamL: 0.46, lead: 0.25, tropL: 0.3, trop: 0.16, beta: 42, gnarl: 0.05, shed: -0.05, clear: 0.18, grav: 0.01, vmax: 10, bark: { fx: 14, cs: 6, cw: .08, plates: .2, lent: .1, gm: 1, ns: 2.5 }, veins: 5, leafShape: 'palmate', cluster: 3, note: '低い位置から幹が分かれ、横に広がる傘形の樹冠。枝と葉は対生（左右に対で出る）、手のひら形の葉' },
+   'ブナ':     { shadeIntol: 0.6, tipBias: 1.0, spurTips: 20, spurAge: 12, spur: 2, wave: 0.5, lamB: 0.56, smooth: 0.75, trunkWave: 0.25, dbh: 0.8, scaf: 14, flare: 0.9, lobes: 5, kind: 'sim', leafColor: '#5b9a3c', barkColor: '#8d8c86', leafSize: 0.14, H: 1.2, lam: 0.5, lamL: 0.58, lead: 0.8, tropL: 0.4, trop: 0.08, beta: 45, gnarl: 0.0, shed: -0.1, clear: 0.22, grav: 0.01, vmax: 8, bark: { fx: 10, cs: 4, cw: .05, plates: .05, lent: .1, gm: .8, ns: 1.5 }, veins: 9, leafShape: 'ovate', cluster: 3, note: '日陰に強く、内側や下の枝も残って葉が密。灰色のなめらかな幹' },
+-  'マツ':     { dbh: 0.6, scaf: 10, flare: 0.6, lobes: 5, leafYears: 2, kind: 'sim', leafColor: '#3d6b3a', barkColor: '#6b4a3a', leafSize: 0.3, leafMul: 2, H: 0.95, lam: 0.47, lamL: 0.5, lead: 0.5, tropL: 0.35, trop: 0.0, beta: 65, gnarl: 0.4, shed: 0.2, clear: 0.5, grav: 0, vmax: 6, needle: true, bark: { fx: 12, cs: 5, cw: .2, plates: .85, lent: 0, gm: 1.2, ns: 6 }, veins: 1, leafShape: 'pine', cluster: 1, note: '日を好み枝がまばら。うねる幹と枝が水平に広がり、針葉は枝先だけに房状につく' },
++  'マツ':     { smooth: 0.85, trunkWave: 3, dbh: 0.6, scaf: 10, flare: 0.6, lobes: 5, leafYears: 2, kind: 'sim', leafColor: '#3d6b3a', barkColor: '#6b4a3a', leafSize: 0.3, leafMul: 2, H: 0.95, lam: 0.47, lamL: 0.5, lead: 0.5, tropL: 0.35, trop: 0.0, beta: 65, gnarl: 0.4, shed: 0.2, clear: 0.5, grav: 0, vmax: 6, needle: true, bark: { fx: 12, cs: 5, cw: .2, plates: .85, lent: 0, gm: 1.2, ns: 6 }, veins: 1, leafShape: 'pine', cluster: 1, note: '日を好み枝がまばら。うねる幹と枝が水平に広がり、針葉は枝先だけに房状につく' },
+   'スギ':     { flare: 0.85, lobes: 7, cone: { perYear: 3, nb: [2, 3], pw: 0.6, eTop: 0.95, eSlope: 0.95, droop: 0.6, flat: 0.8 }, kind: 'conifer', leafColor: '#2f5a35', barkColor: '#6a4a3a', leafSize: 0.42, H: 1.1, aspect: 2.6, bark: { fx: 40, cs: 4, cw: .05, plates: .1, lent: 0, gm: 1.4, ns: 5 }, veins: 1, leafShape: 'cedar', cluster: 1, note: 'まっすぐな主幹。段が目立たず、上まで葉が詰まった細長い円錐形で、枝先はやや垂れる' },
+   'モミ':     { flare: 0.65, lobes: 6, cone: { perYear: 1, nb: [4, 6], pw: 0.95, eTop: 0.4, eSlope: 0.6, droop: 0.2 }, kind: 'conifer', leafColor: '#2b4f3a', barkColor: '#5b524b', leafSize: 0.42, H: 0.95, aspect: 1.8, bark: { fx: 14, cs: 6, cw: .1, plates: .3, lent: .2, gm: 1, ns: 3 }, veins: 1, leafShape: 'fir', cluster: 1, note: '段になった枝が水平に広がる、幅のある円錐形' },
+ };
+@@ -807,7 +807,9 @@
+ 
+ /* ---------- 枝メッシュ（平行移動フレームでチューブ化） ---------- */
+ function buildBranches(T, p){
+-  const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], col = [];
++  const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], col = [], uv2 = [];
++  // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
++  const FRM = new Array(T.n);
+   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
+   let trunkSeg = 8;
+   const maxR = T.rad[0];
+@@ -818,10 +820,10 @@
+   for (let s = 0; s < T.n; s++) {
+     const parent = T.par[s];
+     if (parent >= 0 && T.cont[parent] === s) continue; // 親の続きは同じ鎖
+-    const pts = [], rs = [];
++    const pts = [], rs = [], nodeOf = new Map();
+     if (parent >= 0) { pts.push(V(parent)); rs.push(T.rad[s]); }
+     let k = s;
+-    while (k >= 0) { pts.push(V(k)); rs.push(T.rad[k]); k = T.cont[k]; }
++    while (k >= 0) { const v = V(k); nodeOf.set(v, k); pts.push(v); rs.push(T.rad[k]); k = T.cont[k]; }
+     if (pts.length < 2) continue;
+     // 先端を閉じる
+     const last = pts[pts.length-1], dirEnd = last.clone().sub(pts[pts.length-2]).normalize();
+@@ -867,20 +869,22 @@
+     { let kk = s, i = parent >= 0 ? 1 : 0;
+       while (kk >= 0) { for (let c = 0; c < 3; c++) { T.swA[kk*3+c] = PA[i][c]; T.swB[kk*3+c] = PB[i][c]; } kk = T.cont[kk]; i++; } }
+ 
+-    // 枝の付け根：主幹から出る枝は幹の表面に沿わせる（溶接）。それ以外は付け根を太らせて親へ沈める
++    // 枝の付け根：親の表面に沿わせる（溶接）。主幹からの枝は細くても、それ以外は太さ2cm以上で親が十分に丸い（6角以上）ときに溶接する。
++    // 溶接しない細い枝は付け根を太らせて親へ沈める
+     let W = null, ringF = null;
+     if (parent >= 0) {
+-      const Rt = T.rad[parent], rb = T.rad[s];
+-      if (onTrunk[parent] && rb > 0.012 && pts.length > 2) {
++      const Rt = T.rad[parent], rb = T.rad[s], PF = FRM[parent];
++      const canW = PF && pts.length > 2 && (onTrunk[parent] ? rb > 0.012 : rb > 0.02 && PF.seg >= 6 && rb < Rt * 0.85);
++      if (canW) {
+         const nx = T.cont[parent] >= 0 ? T.cont[parent] : parent, pv = T.par[parent] >= 0 ? T.par[parent] : parent;
+         const ax = V(nx).sub(V(pv)).normalize();
+         const d = pts[1].clone().sub(pts[0]).normalize();
+         const dp = d.clone().addScaledVector(ax, -ax.dot(d)), A = dp.lengthSq();
+         if (A > 0.08) {
+-          const Re = Rt * Math.cos(Math.PI / trunkSeg) * 0.985;   // 多角形の幹の内接円の少し内側
++          const Re = Rt * Math.cos(Math.PI / PF.seg) * 0.985;   // 多角形の親の内接円の少し内側
+           const t0 = Re / Math.sqrt(A), L01 = pts[0].distanceTo(pts[1]);
+           const rbase = Math.min(rb * 1.55, Re * 0.8);
+-          W = { c: pts[0].clone(), ax, d, Re, rbase };
++          W = { c: pts[0].clone(), ax, d, Re, rbase, PF, thC: Math.atan2(d.dot(PF.B), d.dot(PF.N)), main: !!onTrunk[parent] };
+           // 付け根の襟（ブランチカラー）：幹の表面のすぐ外に、少し太い輪を2つ入れる
+           const ins = [[t0 + rb * 0.45, 1.28], [t0 + rb * 1.5, 1.08]].filter(([t]) => t < L01 * 0.8);
+           const nP = [pts[0]], nR = [rbase], nA = [PA[0]], nB = [PB[0]];
+@@ -923,7 +927,7 @@
+     // 軽量化(2)：断面の角数を太さで変える。細い枝は3〜4角形、太い枝ほど滑らかに
+     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
+     const segThick = Math.min(p.radial * 2, Math.max(5, Math.round(2 * Math.PI * r0 / 0.08)));
+-    const seg = FL ? Math.max(24, p.radial * 3) : W ? Math.max(8, segThick) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
++    const seg = FL ? Math.max(24, p.radial * 3) : W ? Math.max(W.main ? 8 : 6, segThick) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
+     if (parent < 0) trunkSeg = seg;
+     const base = pos.length / 3, S1 = seg + 1;
+     // 樹皮のUV：周方向は整数回で一周（継ぎ目が出ない）、長さ方向は太さに応じた大きさで繰り返す
+@@ -939,6 +943,7 @@
+       prevT.copy(tan);
+       B.crossVectors(tan, N);
+       if (i) vlen += pts[i].distanceTo(pts[i-1]);
++      { const nd = nodeOf.get(pts[i]); if (nd !== undefined) FRM[nd] = { N: N.clone(), B: B.clone(), T: tan.clone(), v: vlen, tile: tileL, nU, seg }; }
+       for (let j = 0; j <= seg; j++) {
+         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+         const nx = N.x*c + B.x*sn, ny = N.y*c + B.y*sn, nz = N.z*c + B.z*sn;
+@@ -971,6 +976,15 @@
+         nor.push(qx, qy, qz); col.push(cf, cf, cf);
+         swa.push(...PA[i]); swb.push(...PB[i]);
+         uvs.push(j / seg * nU, vlen / tileL);
++        // 付け根の数個の輪には、親の樹皮のUV（その点を親の円柱へ写した位置）も持たせ、シェーダーで親の模様から枝の模様へ溶かす
++        if (W && i < ringF.length) {
++          const F = W.PF, wx = px - W.c.x, wy = py - W.c.y, wz = pz - W.c.z;
++          const h = wx * F.T.x + wy * F.T.y + wz * F.T.z;
++          const rx = wx - F.T.x * h, ry = wy - F.T.y * h, rz = wz - F.T.z * h;
++          let th = Math.atan2(rx * F.B.x + ry * F.B.y + rz * F.B.z, rx * F.N.x + ry * F.N.y + rz * F.N.z) - W.thC;
++          th = W.thC + Math.atan2(Math.sin(th), Math.cos(th));   // 枝の向きを中心に連続させる（継ぎ目をまたがない）
++          uv2.push(th / (Math.PI * 2) * F.nU, (F.v + h) / F.tile, i === 0 ? 1 : i === 1 ? 0.7 : 0.3);
++        } else uv2.push(0, 0, 0);
+       }
+     }
+     if (FL) { // 断面が丸くないので、法線を隣の頂点から求め直す
+@@ -997,6 +1011,7 @@
+   g.setAttribute('aB', new THREE.Float32BufferAttribute(swb, 3));
+   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
++  g.setAttribute('aUV2', new THREE.Float32BufferAttribute(uv2, 3));
+   g.setIndex(idx);
+   return g;
+ }
+@@ -1305,8 +1320,9 @@
+ function windPatch(mat, leaf, trans){
+   mat.onBeforeCompile = sh => {
+     Object.assign(sh.uniforms, U);
+-    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uH; uniform float uBranch; uniform float uLeaf; uniform vec3 uDir; uniform float uTrunk;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute float aPh;\n' : '') + sh.vertexShader.replace('#include <project_vertex>', `
++    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uH; uniform float uBranch; uniform float uLeaf; uniform vec3 uDir; uniform float uTrunk;\nattribute vec3 aA; attribute vec3 aB;\n' + (leaf ? '' : 'attribute vec3 aUV2; varying vec3 vUV2;\n') + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute float aPh;\n' : '') + sh.vertexShader.replace('#include <project_vertex>', `
+       ${trans ? '// 葉：自己遮蔽(x)と房の法線(yzw)を1つの属性・1つのvaryingにまとめて渡す（GPUごとの上限に余裕を残す）\n      vec3 cnW = aAO.yzw; vAC = vec4(aAO.x, dot(cnW, cnW) > 1e-6 ? normalize(normalMatrix * cnW) : vec3(0.0));' : 'vAO = aAO;'}
++      ${leaf ? '' : 'vUV2 = aUV2;'}
+       vec4 wp = vec4(transformed, 1.0);
+       #ifdef USE_INSTANCING
+         wp = instanceMatrix * wp;
+@@ -1351,6 +1367,20 @@
+       float occ = mix(1.0, vAO, uAOs);
+       reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= occ * occ;
+       ${trans ? '// 空の光が葉を透けてくる分（逆光側でも葉が真っ黒にならない）\n      reflectedLight.indirectDiffuse += uTrans * 0.35 * occ * material.diffuseColor * vec3(0.75, 0.95, 0.55);' : ''}`);
++    if (!leaf) {
++      // 枝の付け根：親の樹皮UV（vUV2.xy）で引いた模様を、重み vUV2.z で混ぜる（色・凹凸・粗さ・AOすべて）
++      const C = THREE.ShaderChunk, mixT = (tex, uv) => `mix(texture2D( ${tex}, ${uv} ), texture2D( ${tex}, vUV2.xy ), vUV2.z)`;
++      sh.fragmentShader = 'varying vec3 vUV2;\n' + sh.fragmentShader
++        .replace('#include <map_fragment>', C.map_fragment.replace('texture2D( map, vMapUv )', mixT('map', 'vMapUv')))
++        .replace('#include <roughnessmap_fragment>', C.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )', mixT('roughnessMap', 'vRoughnessMapUv')))
++        .replace('#include <aomap_fragment>', C.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )', mixT('aoMap', 'vAoMapUv')))
++        .replace('#include <normal_fragment_maps>', C.normal_fragment_maps.replace('normal = normalize( tbn * mapN );', `normal = normalize( tbn * mapN );
++          #ifndef USE_TANGENT
++          { mat3 tbnP = getTangentFrame( - vViewPosition, nonPerturbedNormal, vUV2.xy );
++            vec3 mapP = texture2D( normalMap, vUV2.xy ).xyz * 2.0 - 1.0; mapP.xy *= normalScale;
++            normal = normalize( mix( normal, normalize( tbnP * mapP ), vUV2.z ) ); }
++          #endif`));
++    }
+     if (sh.fragmentShader.includes('uAOs') || trans) sh.fragmentShader = 'uniform float uAOs;\n' + (trans ? 'varying vec4 vAC;\n#define vAO vAC.x\n' : 'varying float vAO;\n') + sh.fragmentShader;
+   };
+   mat.customProgramCacheKey = () => (leaf ? 'wind-leaf' : 'wind') + (trans ? '-trans' : '');

@@ -1,0 +1,44 @@
+/* VOICE: 静かな作業台。木そのものが主役で、UIは控えめ。
+   IDEA: 植物標本の観察台。空気の中に一本の木が立っている。
+   PICTURE: 画面いっぱいの3Dビューポートに生成した木と影。
+   COLOUR and TYPE: 朝の空の淡い青から地面の苔色へ。Zen Kaku Gothic New。
+   LAYOUT: 全面キャンバス、左上に題と統計、右にパラメータパネル。 */
+:root{color-scheme:light dark;--ink:light-dark(#1d2a1f,#e8efe6);--card:light-dark(rgba(255,255,255,.82),rgba(18,26,22,.78));--muted:light-dark(#53625a,#a9b8ae);--accent:light-dark(#2f6b3a,#8fd19a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden}
+body{color:var(--ink);font:15px/1.5 "Zen Kaku Gothic New",system-ui,sans-serif;background:light-dark(#dfe9ef,#0f1714)}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.info{position:fixed;left:14px;top:14px;max-width:min(340px,calc(100vw - 28px));background:var(--card);backdrop-filter:blur(8px);border-radius:12px;padding:14px 16px;box-shadow:0 4px 20px rgba(0,0,0,.08)}
+.info h1{margin:0;font-size:20px;line-height:1.2}
+.head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.info.folded{padding:6px 8px 6px 14px}.info.folded .head{margin:0}.info.folded #infobody{display:none}
+button.fold{min-height:36px;width:36px;padding:0;flex:none;border-color:transparent;font-size:12px;color:var(--muted)}
+.info p{margin:0;color:var(--muted);font-size:13px}
+.stats{display:grid;grid-template-columns:auto auto;gap:2px 14px;margin-top:10px;font-size:13px}
+.stats dt{color:var(--muted)}.stats dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);background:transparent;color:var(--ink);cursor:pointer}
+button.main{background:var(--accent);color:light-dark(#fff,#0f1714);border-color:transparent;font-weight:700}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+#msg{margin-top:8px;font-size:13px;color:var(--muted);min-height:1.2em}
+#busy{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--card);padding:8px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#busy.on{opacity:1}
+.lil-gui.root{position:fixed;right:10px;top:10px;max-height:calc(100vh - 20px);overflow-y:auto;--width:300px;--font-family:"Zen Kaku Gothic New",system-ui,sans-serif;--font-size:12px;--widget-height:24px}
+@media(max-width:600px){.info{padding:10px 12px}.info h1{font-size:17px}.info p.hint{display:none}.info h1{font-size:16px}.lil-gui.root{--width:min(300px,calc(100vw - 20px));top:auto;bottom:10px;max-height:45vh}}
+@media(prefers-reduced-motion:reduce){#busy{transition:none}}
+#matdlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;z-index:30;padding:16px}
+#matdlg>div{background:var(--card);color:var(--ink);border-radius:12px;padding:16px;width:min(620px,100%);display:grid;gap:10px}
+#matdlg textarea{width:100%;height:260px;font:13px/1.4 ui-monospace,monospace;padding:8px;border-radius:8px;border:1px solid color-mix(in srgb,var(--ink) 25%,transparent);background:transparent;color:inherit}
+#matdlg .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#matdlg p{margin:0;font-size:14px}
+#sketch{position:fixed;left:14px;bottom:14px;z-index:20;background:var(--card);backdrop-filter:blur(8px);border-radius:12px;padding:12px;box-shadow:0 4px 20px rgba(0,0,0,.12);display:none;gap:8px;width:300px}
+#sketch.on{display:grid}
+#sketch b{font-size:15px}
+#sketch p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
+#skcv{width:276px;height:230px;border-radius:8px;background:color-mix(in srgb,var(--ink) 4%,transparent);touch-action:none;cursor:crosshair;display:block}
+#sketch .row{display:flex;gap:6px;flex-wrap:wrap}
+#sketch .row button{min-height:34px;padding:0 10px;font-size:13px}
+#sketch .row button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+@media(max-width:600px){#sketch{left:50%;transform:translateX(-50%);top:10px;bottom:auto}}
