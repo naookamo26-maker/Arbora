@@ -187,7 +187,7 @@ function buildBranches(T, p){
     // 量は樹種の knob ×「幹の凸凹」。太さ2cm未満の枝には付けず、8cmで最大にする。親の表面が凹むと、溶接した子の付け根が
     // 浮いて見えるので、凹む側は小さく（−2%まで）、ふくらむ側を大きくする。付け根の輪（溶接・埋め込み）には付けない
     const KNb = (SPECIES[p.species]?.knob ?? 1) * (p.knobby ?? 1) * THREE.MathUtils.smoothstep(r0, 0.02, 0.08);
-    const KN = KNb > 0.01 ? { a: KNb, sd: (p.seed * 977 + s * 131) % 100003, lam: Math.min(3, Math.max(0.6, r0 * 9)), al: 0, rings: new Set() } : null;
+    const KN = KNb > 0.01 ? { a: KNb, sd: (p.seed * 977 + s * 131 + speciesHash(p.species) * 61) % 100003, lam: Math.min(3, Math.max(0.6, r0 * 9)), al: 0, rings: new Set() } : null;
     const base = pos.length / 3, S1 = seg + 1;
     // 樹皮のUV：周方向は整数回で一周（継ぎ目が出ない）、長さ方向は太さに応じた大きさで繰り返す
     // 実寸で貼る（樹種ごとの模様の大きさ）。細い枝は模様を少し縮めて、枝の太さに合わせる
@@ -234,7 +234,7 @@ function buildBranches(T, p){
         const sw = 0.6 * vnoise1(KN.sd, u) + 0.4 * vnoise1(KN.sd + 7, u * 2.7);    // ふくらみとくびれ
         kn = { off: 0.025 * a, m: 0.08 * a * sw, e2: 0.06 * a * (0.6 + 0.4 * vnoise1(KN.sd + 3, u * 0.7)), p2: Math.PI * vnoise1(KN.sd + 11, u * 0.5),
           e3: 0.045 * a * vnoise1(KN.sd + 5, u * 1.3), p3: Math.PI * vnoise1(KN.sd + 13, u * 0.6) };
-        KN.rings.add(i);
+        KN.rings.add(i); if (!KN.base) KN.base = rs[i];   // 根元側の太さ。凸凹でこれより太くはしない（「幹の凸凹」を上げても、上が根元より太くならないように）
       }
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
@@ -247,7 +247,7 @@ function buildBranches(T, p){
           rr = rr * (1 + 0.3 * FL.F * e2) + FL.R0 * FL.F * (2.4 * L - 0.4) * e;
           rr = Math.max(rs[i] * 0.85, rr);
         }
-        if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr *= 1 + Math.max(-0.03, v + kn.off); }
+        if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz, cf = 1;
         if (W && i < ringF.length) {
