@@ -65,7 +65,7 @@ function simYear(st, p){
   for (let b = NY - 2; b >= 0; b--) {
     const up = (b + 1) * layer, cur = b * layer;
     // 上の層の影を 3x3 でぼかして少し薄め、上の層の葉の分を足す。
-    // 太陽が斜めにあるので、影は太陽と反対側へずれながら下へ落ちる（太陽側の枝ほど明るく、よく伸びる）
+    // 太陽が斜めのときは、影は太陽と反対側へずれながら下へ落ちる（太陽側の枝ほど明るく、よく伸びる）。真上（sunX=sunZ=0）なら真下へ均等に落ちる
     for (let c = 0; c < NZ; c++) for (let a = 0; a < NX; a++) {
       const k = c * NX + a;
       tmp[k] = (0.25 - p.sunX) * S[up + k - (a > 0 ? 1 : 0)] + 0.5 * S[up + k] + (0.25 + p.sunX) * S[up + k + (a < NX - 1 ? 1 : 0)];
