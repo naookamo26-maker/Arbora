@@ -7,7 +7,11 @@ const TC = (() => {
   const group = new THREE.Group(); group.visible = false; group.renderOrder = 999;
   const lineGeo = new THREE.BufferGeometry(), ptGeo = new THREE.BufferGeometry();
   const lineMat = new THREE.LineBasicMaterial({ color: 0xffb02e, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false });
-  const ptMat = new THREE.PointsMaterial({ size: 16, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, toneMapped: false });
+  // 点は丸く描く（白い円のテクスチャを頂点色で塗る）
+  const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill(); x.lineWidth = 6; x.strokeStyle = 'rgba(40,30,20,0.9)'; x.stroke();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const ptMat = new THREE.PointsMaterial({ size: 18, map: dot, alphaTest: 0.5, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, toneMapped: false });
   const line = new THREE.Line(lineGeo, lineMat), pts = new THREE.Points(ptGeo, ptMat);
   line.renderOrder = pts.renderOrder = 999; line.frustumCulled = pts.frustumCulled = false;
   group.add(line, pts); scene.add(group);
@@ -18,11 +22,15 @@ const TC = (() => {
 
   // いまの木の幹（主軸）をたどって、なめらかな制御点を作る。広葉樹はシミュレーションの主軸（ord 0）、針葉樹は太い子をたどった筋
   function fromTree(){
-    const path = [];
+    // 形は描画中の木（幹のゆるい曲がりを含む）の、太い子をたどる筋から取る。広葉樹は、その筋のうち
+    // シミュレーションの主軸（ord 0）の長さまで（ケヤキなどは、その先は主枝なので含めない）
+    let Lmax = Infinity;
     const st = simCache && simCache.st && SPECIES[P.species].kind !== 'conifer' ? simCache.st : null;
-    if (st) { const T = st.T, on = i => T.born[i] <= P.age && T.dead[i] > P.age;
-      for (let i = 0; i >= 0 && on(i);) { path.push([T.px[i], T.py[i], T.pz[i]]); const nx = T.next[i]; i = nx >= 0 && T.ord[nx] === 0 ? nx : -1; } }
-    else if (tree) for (let i = 0; i >= 0;) { path.push([tree.px[i], tree.py[i], tree.pz[i]]); let b = -1; for (const c of tree.kids[i]) if (b < 0 || tree.tips[c] > tree.tips[b]) b = c; i = b; }
+    if (st) { const T = st.T, on = i => T.born[i] <= P.age && T.dead[i] > P.age; Lmax = 0;
+      for (let i = 0; i >= 0 && on(i);) { const nx = T.next[i]; if (!(nx >= 0 && T.ord[nx] === 0 && on(nx))) break; Lmax += Math.hypot(T.px[nx] - T.px[i], T.py[nx] - T.py[i], T.pz[nx] - T.pz[i]); i = nx; } }
+    const path = [];
+    if (tree) for (let i = 0, l = 0; i >= 0;) { path.push([tree.px[i], tree.py[i], tree.pz[i]]); const c = tree.cont[i]; if (c < 0) break;
+      l += Math.hypot(tree.px[c] - tree.px[i], tree.py[c] - tree.py[i], tree.pz[c] - tree.pz[i]); if (l > Lmax + 0.01) break; i = c; }
     let L = 0; const acc = [0]; for (let i = 1; i < path.length; i++) acc.push(L += Math.hypot(path[i][0] - path[i-1][0], path[i][1] - path[i-1][1], path[i][2] - path[i-1][2]));
     if (L < 1) return straight(Math.max(3, rebuildTop() * 0.6));
     const N = 5, out = [[0, 0, 0]];
