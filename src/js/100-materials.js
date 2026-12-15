@@ -1,4 +1,4 @@
-const barkMat = windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }), false);
+const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }), false));
 const leafMat = windPatch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), true, true);
 // 樹皮と葉のテクスチャ：樹種の標準グラフ、または Tessera から貼り付けたグラフで生成する
 const MAT = { custom: { bark: null, leaf: null }, key: '' };
