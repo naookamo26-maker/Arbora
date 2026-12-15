@@ -2,9 +2,6 @@
 
 ブラウザで動く樹木ジェネレーター（試作）。芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作り、three.js で描画します。
 
-- 本体：https://claude.ai/artifact/NGaHvSt3Ymotq35Dqhys8F
-- オフライン版（単体 HTML のダウンロード）：https://claude.ai/artifact/6Ae7sCCCVr1zWGyMQuKzcs
-
 ## ビルド
 
 ```sh
