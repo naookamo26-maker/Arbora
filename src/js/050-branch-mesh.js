@@ -11,7 +11,7 @@ function buildBranches(T, p){
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
   const FRM = new Array(T.n);
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
-  let trunkSeg = 8;
+  let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
   // 枝ごとの揺れ：sin(ωt+φ) の重ね合わせを A·sin(ωt) + B·cos(ωt) にまとめ、親の揺れを子へ受け継ぐ
   const SR = rng(p.seed * 13 + 7);
@@ -47,7 +47,8 @@ function buildBranches(T, p){
       const ageF = Math.pow(Math.min(1, Math.max(0, (p.age - 4) / 70)), 0.8);
       const F = (SP.flare ?? 0.6) * p.flare * ageF;
       if (F > 0.01) {
-        const h = R0 * (2.2 + 2.0 * F);               // 張り出しが届く高さ
+        const rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1);
+        const h = R0 * (2.2 + 2.0 * F) * (0.5 + 0.5 * rise);   // 張り出しが届く高さ（根張りが幹を上る高さで変わる）
         const out = [pts[0].clone().setY(pts[0].y - 0.3)], ro = [rs[0]];
         for (let i = 0; i < pts.length - 1; i++) {
           out.push(pts[i]); ro.push(rs[i]);
@@ -60,7 +61,7 @@ function buildBranches(T, p){
         pts.length = 0; pts.push(...out); rs.length = 0; rs.push(...ro);
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
-        FL = { F, h, R0, lob };
+        FL = { F, h, R0, lob }; FL0 = FL;
       }
     }
 
@@ -311,6 +312,9 @@ function buildBranches(T, p){
       idx.push(a, b, c, b, d, c); // 外向きが表になる巻き順
     }
   }
+  // 根（055-roots.js）
+  T.rootInfo = null;
+  if (p.roots) appendRoots(T, p, FL0, FRM[0], { pos, nor, idx, swa, swb, uvs, col, uv2, skI, skW }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));

@@ -48,6 +48,7 @@ function rebuild(){
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
   person.position.set(w * 0.5 + 1.2, 0, w * 0.15);
+  syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
   const tris = trunk.geometry.index.count / 3;
   const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['枝の三角形', tris], ['葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '）']];
   $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');

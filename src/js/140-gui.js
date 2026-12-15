@@ -31,6 +31,17 @@ const tcModeCtl = gui.add(P, 'trunkCurveMode', { '木全体を曲げる': 'bend'
 const tcFollowCtl = gui.add(P, 'trunkFollow', 0, 1, 0.01).name('カーブに沿う強さ（幹の育ち方）').onFinishChange(re);
 const tcShow = () => { const on = !!P.trunkCurve; tcCtl.show(on); tcModeCtl.show(on); tcFollowCtl.show(on && P.trunkCurveMode === 'guide'); };
 tcShow();
+// 根（055-roots.js）。値は樹種ごとの標準に掛ける倍率
+const gR = gui.addFolder('根'); gR.close();
+gR.add(P, 'roots').name('根を表示').onChange(re);
+gR.add(P, 'rootExpose', 0, 3, 0.01).name('地表に見える範囲').onFinishChange(re);
+gR.add(P, 'rootRise', 0, 3, 0.01).name('根張りが幹を上る高さ').onFinishChange(re);
+gR.add(P, 'rootLift', 0, 2, 0.01).name('地面からの浮き上がり').onFinishChange(re);
+gR.add(P, 'rootSurface', { '平らな地面': 'ground', '岩の上（試作）': 'rock' }).name('根を這わせる地形').onChange(() => { rockShow(); re(); });
+const rockHCtl = gR.add(P, 'rockH', 0.3, 4, 0.05).name('岩の高さ（m）').onFinishChange(re);
+const rockWCtl = gR.add(P, 'rockW', 0.8, 6, 0.05).name('岩の半径（m）').onFinishChange(re);
+const rockShow = () => { rockHCtl.show(P.rootSurface === 'rock'); rockWCtl.show(P.rootSurface === 'rock'); };
+rockShow();
 const g3 = gui.addFolder('色と光');
 g3.addColor(P, 'barkColor').name('枝の色').onChange(() => barkMat.color.copy(barkTint()));
 g3.addColor(P, 'leafColor').name('葉の色').onChange(colorLeaves);
