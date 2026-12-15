@@ -120,6 +120,15 @@ function growRoots(T, p, FL){
     const y0 = R0 * (0.25 + 0.9 * rise);
     queue.push({ p: new THREE.Vector3(c * R0 * 0.3, y0, sn * R0 * 0.3), d: new THREE.Vector3(c, -0.45 * (0.6 + rise), sn).normalize(), r: r0, depth: 0, s0: 0, sSoil: 0, par: -1, grace: 0, free: R0 * (0.9 + 1.2 * rise) });
   }
+  // 下へ向かう根（沈下根・直根）：幹の真下から斜め下へ。幹は横へ這う主根とこれらへ枝分かれして終わる（ユーザーの参考図）。
+  // 地表には出ないので、地表への引き戻しはせず、ゆらぎと重力で地中を進む。本数は主根の rootDown 倍（深根性ほど多い）
+  const ND = Math.round(N * (SP.rootDown ?? 0.5) * (p.rootDownMul ?? 1));
+  for (let k = 0; k < ND; k++) {
+    const a = ph + (k + 0.5 + (R() - 0.5) * 0.5) / ND * Math.PI * 2, tilt = 0.9 + 0.5 * R();   // 下向きの角度（水平から 52〜80°）
+    const r0 = R0 * (0.17 + 0.12 * R()) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N + ND)));
+    const c = Math.cos(a), sn = Math.sin(a);
+    queue.push({ p: new THREE.Vector3(c * R0 * 0.2, R0 * 0.2, sn * R0 * 0.2), d: new THREE.Vector3(c * Math.cos(tilt), -Math.sin(tilt), sn * Math.cos(tilt)).normalize(), r: r0, depth: 0, s0: 0, sSoil: Lexp, par: -1, grace: 0, free: R0 * 0.8, deep: true });
+  }
   let id = 0;
   while (queue.length && roots.length < 160) {
     const q = queue.shift(), me = id++;
@@ -146,9 +155,10 @@ function growRoots(T, p, FL){
       if (s > q.free) near(v, o => { if (skip(o, me, q.par, s, q.grace)) return;
         const dx = v.x - o.x, dz = v.z - o.z, dd = Math.hypot(dx, dz), lim = (r + o.r) * 2 + 0.1;
         if (dd < lim && dd > 1e-4) { av.x += dx / dd * (lim - dd) / lim; av.z += dz / dd * (lim - dd) / lim; } });
-      const nd = d.clone().addScaledVector(out, 0.12).add(wan).addScaledVector(down, 0.15 + 0.8 * (1 - soil)).addScaledVector(av, 0.35);
+      const nd = q.deep ? d.clone().addScaledVector(out, 0.05).add(wan).addScaledVector(av, 0.35).add(new THREE.Vector3(0, -0.04, 0))   // 下へ向かう根：重力で少しずつ下へ
+        : d.clone().addScaledVector(out, 0.12).add(wan).addScaledVector(down, 0.15 + 0.8 * (1 - soil)).addScaledVector(av, 0.35);
       // 根元の部分（幹の中から地表へ降りる所）は地表へ引き戻さず、まっすぐ降ろす
-      const wSurf = THREE.MathUtils.smoothstep(s, q.free * 0.35, q.free);
+      const wSurf = q.deep ? 0 : THREE.MathUtils.smoothstep(s, q.free * 0.35, q.free);
       if (wSurf > 0) nd.addScaledVector(n, -nd.dot(n) * wSurf);
       d.copy(nd.normalize());
       v.addScaledVector(d, ds); s += ds;
@@ -179,14 +189,14 @@ function growRoots(T, p, FL){
       r *= Math.exp(-ds / (under > 0 ? LtapU : LtapA));
       pts.push(v.clone()); rs.push(rE); nrm.push(surfNormal(S, v.x, v.y, v.z));
       addPt(v, rE, me, q.par, s);
-      if (r < rMin || under >= 1 || v.y < -60) break;
+      if (r < rMin || under >= 1 || v.y < -60 || (q.deep && S.f(v.x, v.y, v.z) < -Dmax * 1.8)) break;
       // 枝分かれ（2段まで）。地表では少なく、地中で増える
-      if (q.depth < 2 && s > nextBr && r > rMin * 3 && wSurf >= 1) {
+      if (q.depth < 2 && s > nextBr && r > rMin * 3 && (wSurf >= 1 || (q.deep && s > q.free))) {
         nextBr = s + (0.6 + 0.8 * R()) * Math.max(0.6, Lexp * 0.5) * (under > 0 ? 0.5 : 1);
         const rc = r * (0.35 + 0.3 * R()), ang = (R() < 0.5 ? -1 : 1) * (0.35 + 0.4 * R());
         const cd = d.clone().applyAxisAngle(n, ang);
         // 子は親の中から出るので、出てすぐの間は親とのめり込みを数えない
-        queue.push({ p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil, par: me, grace: (r + rc) * 4, free: 0 });
+        queue.push({ p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil, par: me, grace: (r + rc) * 4, free: 0, deep: q.deep });
         r = Math.pow(Math.max(1e-9, Math.pow(r, 2.3) - Math.pow(rc, 2.3) * 0.5), 1 / 2.3);   // 分けた分だけ細く（半分ほど）
       }
     }
