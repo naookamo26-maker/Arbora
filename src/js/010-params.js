@@ -6,6 +6,8 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 const P = {
   species: 'ケヤキ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, crown: null, useCrown: true, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
   tropism: 0.0, jitter: 0.12,
+  // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。成長の道しるべにする。trunkFollow はカーブに沿う強さ
+  trunkCurve: null, useTrunkCurve: true, trunkFollow: 0.9,
   twig: 0.005, exponent: 2.3, flare: 1.0, radial: 8,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
   barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
@@ -47,6 +49,8 @@ function crownMargin(C, x, y, z){
   return w - r;
 }
 const crownTop = C => { if (C.top) return C.top; let t = 0; for (let i = 0; i < C.n; i++) if (C.L[i] + C.R[i] > 0.05) t = (i + 1) / C.n * C.H; return t; };
+// 幹のカーブを成長シミュレーションへ渡す形にする（使わないときは null）
+const trunkCurveParam = p => p.useTrunkCurve && p.trunkCurve && p.trunkCurve.length >= 2 ? { pts: p.trunkCurve, w: p.trunkFollow } : null;
 function derive(p){
   const S = SPECIES[p.species], conifer = S.kind === 'conifer';
   if (conifer) {
@@ -55,7 +59,7 @@ function derive(p){
     return { ...p, conifer: true, crown: null, g, H, Hc,
       clear: H * (0.12 + 0.25 * g * g),          // 下枝が落ちて幹が見える高さ
       Rb: H * (1 - 0.12 - 0.25 * g * g) / (2 * aspect),   // 樹冠の根元の半径
-      seg: 0.2, needle: true,
+      seg: 0.2, needle: true, tc: trunkCurveParam(p),
       leafZone: p.leafZone + 6, leafPer: 3 * p.leafAmount, leafTilt: 70 };
   }
   const g = growth(p.age, 40), o = p.open || 0;
@@ -74,6 +78,7 @@ function derive(p){
       alpha: 2, shadeK: 0.6, xi: 0.3,
       // 成長に使う太陽の向き。sunTop（既定）は真上で、どの向きに回して置いても偏りのない木に育つ。
       // オフにすると画面の太陽（SUN_DIR）と同じ斜めの向きになり、太陽側へ茂る
+      tc: trunkCurveParam(p),
       sunX: p.sunTop ? 0 : 0.16, sunZ: p.sunTop ? 0 : 0.12,
       lam: S.lam - 0.04 * o, lamB: (S.lamB ?? S.lam) - 0.04 * o, lamLeader: S.lamL + 0.3 * (p.leader - 0.5),
       trop: S.trop + 0.25 * (p.upright - 0.5) - 0.06 * o, tropLeader: S.tropL + 0.6 * (p.leader - 0.5) - 0.1 * o, grav: S.grav,

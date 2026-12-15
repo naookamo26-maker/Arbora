@@ -101,7 +101,7 @@ const SK = (() => {
   };
   $('skoff').onclick = () => { P.useCrown = false; refresh(); schedule(true); $('skmsg').textContent = '輪郭を使わずに育てています。描いた輪郭は残っています'; };
   $('skclose').onclick = () => close();
-  function open(){ fr = frame(); mx.clearRect(0, 0, CW, CH); if (P.crown) fromCrown(P.crown); $('sketch').classList.add('on'); $('skmsg').textContent = ''; draw(); }
+  function open(){ TC.close(); fr = frame(); mx.clearRect(0, 0, CW, CH); if (P.crown) fromCrown(P.crown); $('sketch').classList.add('on'); $('skmsg').textContent = ''; draw(); }
   function close(){ $('sketch').classList.remove('on'); }
   return { open, close };
 })();

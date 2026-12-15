@@ -1,0 +1,116 @@
+/* ---------- 幹のカーブ（3Dビューで制御点をドラッグして編集） ----------
+   P.trunkCurve は制御点 [x,y,z]（m）の配列。1点目は根元（0,0,0）で動かさない。
+   カーブは成長の「道しるべ」で、主軸がこのカーブに沿って伸びる（020・030 の trunkSteer / trunkCurveAt）。
+   編集中は、カーブの線と制御点を木の手前に重ねて表示する（奥行きで隠れない）。点のドラッグは、
+   カメラに向いた平面の上で動かす（正面・横からの視点に切り替えると、奥行き方向にも動かせる） */
+const TC = (() => {
+  const group = new THREE.Group(); group.visible = false; group.renderOrder = 999;
+  const lineGeo = new THREE.BufferGeometry(), ptGeo = new THREE.BufferGeometry();
+  const lineMat = new THREE.LineBasicMaterial({ color: 0xffb02e, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false });
+  const ptMat = new THREE.PointsMaterial({ size: 16, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, toneMapped: false });
+  const line = new THREE.Line(lineGeo, lineMat), pts = new THREE.Points(ptGeo, ptMat);
+  line.renderOrder = pts.renderOrder = 999; line.frustumCulled = pts.frustumCulled = false;
+  group.add(line, pts); scene.add(group);
+  const C_BASE = new THREE.Color(0x9a9a9a), C_PT = new THREE.Color(0xffb02e), C_ON = new THREE.Color(0xff5a2e);
+  let open_ = false, drag = null, hover = -1;
+  const msg = t => $('tcmsg').textContent = t;
+  const curveOf = a => new THREE.CatmullRomCurve3(a.map(q => new THREE.Vector3(q[0], q[1], q[2])), false, 'centripetal');
+
+  // いまの木の幹（主軸）をたどって、なめらかな制御点を作る。広葉樹はシミュレーションの主軸（ord 0）、針葉樹は太い子をたどった筋
+  function fromTree(){
+    const path = [];
+    const st = simCache && simCache.st && SPECIES[P.species].kind !== 'conifer' ? simCache.st : null;
+    if (st) { const T = st.T, on = i => T.born[i] <= P.age && T.dead[i] > P.age;
+      for (let i = 0; i >= 0 && on(i);) { path.push([T.px[i], T.py[i], T.pz[i]]); const nx = T.next[i]; i = nx >= 0 && T.ord[nx] === 0 ? nx : -1; } }
+    else if (tree) for (let i = 0; i >= 0;) { path.push([tree.px[i], tree.py[i], tree.pz[i]]); let b = -1; for (const c of tree.kids[i]) if (b < 0 || tree.tips[c] > tree.tips[b]) b = c; i = b; }
+    let L = 0; const acc = [0]; for (let i = 1; i < path.length; i++) acc.push(L += Math.hypot(path[i][0] - path[i-1][0], path[i][1] - path[i-1][1], path[i][2] - path[i-1][2]));
+    if (L < 1) return straight(Math.max(3, rebuildTop() * 0.6));
+    const N = 5, out = [[0, 0, 0]];
+    for (let k = 1; k < N; k++) { const s = L * k / (N - 1); let i = 1; while (i < acc.length - 1 && acc[i] < s) i++;
+      const t = (s - acc[i-1]) / Math.max(1e-6, acc[i] - acc[i-1]), a = path[i-1], b = path[i];
+      out.push([0, 1, 2].map(c => +(a[c] + (b[c] - a[c]) * t).toFixed(3))); }
+    return out;
+  }
+  const rebuildTop = () => { let t = 0; if (tree) for (const y of tree.py) t = Math.max(t, y); return t; };
+  const straight = (h, n = 5) => Array.from({ length: n }, (_, k) => [0, +(h * k / (n - 1)).toFixed(3), 0]);
+
+  function redraw(){
+    const a = P.trunkCurve; if (!a) return;
+    const s = curveOf(a).getPoints(Math.max(32, a.length * 24));
+    lineGeo.setFromPoints(s);
+    const pos = new Float32Array(a.length * 3), col = new Float32Array(a.length * 3);
+    a.forEach((q, i) => { pos.set(q, i * 3); (i === 0 ? C_BASE : (drag && drag.i === i) || hover === i ? C_ON : C_PT).toArray(col, i * 3); });
+    ptGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ptGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    ptGeo.computeBoundingSphere(); lineGeo.computeBoundingSphere();
+  }
+  // 編集したら、カーブに沿って育て直す（カメラはそのまま）
+  const regrow = () => { P.useTrunkCurve = true; tcCtl.show(true); tcFollowCtl.show(true); refresh(); schedule(false); };
+
+  // 画面上でいちばん近い制御点（根元を除く。CSS px で 18 以内）
+  const v3 = new THREE.Vector3();
+  function pick(e){
+    const r = canvas.getBoundingClientRect(); let best = -1, bd = 18 * 18;
+    P.trunkCurve.forEach((q, i) => { if (!i) return; v3.set(q[0], q[1], q[2]).project(camera); if (v3.z > 1) return;
+      const sx = (v3.x + 1) / 2 * r.width + r.left, sy = (1 - v3.y) / 2 * r.height + r.top, d = (sx - e.clientX) ** 2 + (sy - e.clientY) ** 2;
+      if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3();
+  const onRay = (e, plane) => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, camera); return ray.ray.intersectPlane(plane, hit); };
+  // OrbitControls より先に受け取る（capture）。点をつかんだときだけ、視点の回転を止める
+  canvas.addEventListener('pointerdown', e => {
+    if (!open_ || !P.trunkCurve || e.button !== 0) return;
+    const i = pick(e); if (i < 0) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    const q = P.trunkCurve[i], n = camera.getWorldDirection(new THREE.Vector3());
+    drag = { i, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(q[0], q[1], q[2])), moved: false };
+    controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; redraw();
+  }, true);
+  canvas.addEventListener('pointermove', e => {
+    if (!open_ || !P.trunkCurve) return;
+    if (!drag) { const h = pick(e); if (h !== hover) { hover = h; canvas.style.cursor = h > 0 ? 'grab' : ''; redraw(); } return; }
+    if (!onRay(e, drag.plane)) return;
+    P.trunkCurve[drag.i] = [+hit.x.toFixed(3), +Math.max(0.1, hit.y).toFixed(3), +hit.z.toFixed(3)]; drag.moved = true; redraw();
+  }, true);
+  const end = () => {
+    if (!drag) return;
+    const moved = drag.moved; drag = null; controls.enabled = true; canvas.style.cursor = hover > 0 ? 'grab' : ''; redraw();
+    if (moved) { regrow(); msg('カーブに沿って育て直しました'); }
+  };
+  canvas.addEventListener('pointerup', end, true); canvas.addEventListener('pointercancel', end, true);
+
+  // 視点：カーブ全体が入る距離で、正面（+z）・横（+x）から見る
+  function view(side){
+    const a = P.trunkCurve; let top = rebuildTop(), w = tree ? tree.width || 10 : 10; for (const q of a) top = Math.max(top, q[1]);
+    const d = Math.max(top, w) * 1.6, cy = top * 0.5;
+    controls.target.set(0, cy, 0); camera.position.set(side ? d : 0, cy, side ? 0 : d); controls.update();
+  }
+  $('tcfront').onclick = () => view(false); $('tcside').onclick = () => view(true);
+  $('tcadd').onclick = () => {
+    const a = P.trunkCurve; if (a.length >= 10) { msg('点は10個までです'); return; }
+    // いちばん長い区間の真ん中（カーブ上）に足す。形は変わらないので育て直さない
+    const c = curveOf(a); let bi = 0, bl = -1;
+    for (let i = 0; i < a.length - 1; i++) { const l = Math.hypot(a[i+1][0] - a[i][0], a[i+1][1] - a[i][1], a[i+1][2] - a[i][2]); if (l > bl) { bl = l; bi = i; } }
+    const m = c.getPoint((bi + 0.5) / (a.length - 1)); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]); redraw(); msg('点を増やしました（' + a.length + '個）');
+  };
+  $('tcdel').onclick = () => {
+    const a = P.trunkCurve; if (a.length <= 2) { msg('これ以上は減らせません'); return; }
+    // 先端の点を残し、両隣を結ぶ線からのずれがいちばん小さい途中の点を消す
+    let bi = a.length - 1, bd = Infinity;
+    for (let i = 1; i < a.length - 1; i++) { const p0 = a[i-1], p1 = a[i+1], q = a[i], m = [0, 1, 2].map(k => (p0[k] + p1[k]) / 2), d = Math.hypot(q[0] - m[0], q[1] - m[1], q[2] - m[2]); if (d < bd) { bd = d; bi = i; } }
+    a.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
+  };
+  $('tcstraight').onclick = () => { const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
+  $('tcnow').onclick = () => { P.trunkCurve = fromTree(); redraw(); msg('今の幹の形からカーブを作り直しました'); };
+  $('tcoff').onclick = () => { P.useTrunkCurve = false; refresh(); schedule(false); close(); $('msg').textContent = '幹のカーブを使わずに育てています。描いたカーブは残っています'; };
+  $('tcclose').onclick = () => close();
+
+  function open(){
+    SK.close();
+    if (!P.trunkCurve) { P.trunkCurve = fromTree(); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
+    else msg(P.useTrunkCurve ? '' : 'いまはカーブを使っていません。点を動かすと、カーブに沿って育て直します');
+    open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcCtl.show(true); tcFollowCtl.show(true); redraw();
+  }
+  function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').classList.remove('on'); }
+  return { open, close, redraw };
+})();

@@ -22,6 +22,11 @@ const bendCtl = gui.add(P, 'bend', 0, 1.5, 0.01).name('枝のしなり（重さ�
 const crownBtn = gui.add({ f: () => SK.open() }, 'f').name('樹冠の輪郭を描く…');
 const crownCtl = gui.add(P, 'useCrown').name('描いた輪郭に合わせて育てる').onChange(reF);
 crownBtn.show(SPECIES[P.species].kind !== 'conifer'); crownCtl.show(SPECIES[P.species].kind !== 'conifer' && !!P.crown);
+// 幹のカーブ（155-trunk-curve.js）。針葉樹でも使える
+gui.add({ f: () => TC.open() }, 'f').name('幹をカーブで調整する…');
+const tcCtl = gui.add(P, 'useTrunkCurve').name('幹のカーブに沿って育てる').onChange(re);
+const tcFollowCtl = gui.add(P, 'trunkFollow', 0, 1, 0.01).name('カーブに沿う強さ').onFinishChange(re);
+tcCtl.show(!!P.trunkCurve); tcFollowCtl.show(!!P.trunkCurve);
 const g3 = gui.addFolder('色と光');
 g3.addColor(P, 'barkColor').name('枝の色').onChange(() => barkMat.color.copy(barkTint()));
 g3.addColor(P, 'leafColor').name('葉の色').onChange(colorLeaves);

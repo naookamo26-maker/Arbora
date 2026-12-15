@@ -37,6 +37,14 @@
   <div class="row"><button class="main" id="skapply">この輪郭で育てる</button><button id="skoff">輪郭を使わない</button><button id="skclose">閉じる</button></div>
   <p id="skmsg" role="status"></p>
 </div>
+<div id="tcpanel" role="dialog" aria-label="幹のカーブ">
+  <b>幹のカーブ</b>
+  <p>木の上に出ている点をドラッグすると、幹の通り道が変わり、そのカーブに沿って育て直します。根元の点は動きません。ドラッグは画面に平行に動くので、「正面から」「横から」で向きを変えると前後にも動かせます。枝は曲がった幹に合わせて、日当たりで自然に生えます。</p>
+  <div class="row"><button id="tcfront">正面から見る</button><button id="tcside">横から見る</button></div>
+  <div class="row"><button id="tcadd">点を増やす</button><button id="tcdel">点を減らす</button><button id="tcstraight">まっすぐに戻す</button><button id="tcnow">今の幹から作り直す</button></div>
+  <div class="row"><button id="tcoff">カーブを使わない</button><button class="main" id="tcclose">閉じる</button></div>
+  <p id="tcmsg" role="status"></p>
+</div>
 <div id="matdlg" role="dialog" aria-modal="true" aria-label="マテリアルのノードグラフ"><div>
   <b id="matttl">ノードグラフ</b>
   <p>Tessera マテリアルラボの「JSON」と同じ形式です。コピーして Tessera に貼り付けると編集でき、編集した JSON をここに貼って「適用」すると木に反映されます。樹皮はグラフの色がそのまま使われ、「枝の色」は色味の調整になります。葉はグラフの明暗と凹凸だけを使い、色は「葉の色」で決まります。</p>
