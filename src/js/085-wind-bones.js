@@ -71,7 +71,8 @@ function windRigOf(T){
   for (let i = 1; i < n; i++) if (!on[i]) { const q = par[i]; nA[i] = nA[q]; nB[i] = nB[q]; nW[i] = nW[q]; }   // 親は子より番号が小さい
   // 揺れ方：骨の通る枝ごとに位相と固有の速さを決める（長い枝ほどゆっくり）
   const R = rng(((T.px.length * 7919) ^ 0x5bd1) >>> 0);
-  for (const c of chains) { c.ph = R() * Math.PI * 2; c.ph2 = R() * Math.PI * 2; c.w = c.kind === 'trunk' ? 0.9 : Math.min(2.2, Math.max(0.9, 1.3 * Math.sqrt(6 / Math.max(1, c.L)))); c.flex = c.kind === 'trunk' ? 1 : Math.min(1.6, Math.max(0.6, 0.3 * R0 / Math.max(1e-3, c.rad))); }
+  //    位相は枝の場所で決める（風下へ流れる波。隣り合う主枝はほぼ同じ向きに揺れる）。乱数は ±0.5 rad だけ足す
+  for (const c of chains) { c.ph = (R() - 0.5); c.ph2 = R() * Math.PI * 2; c.ctr = [0, 1, 2].map(k => c.Q.reduce((a, q) => a + q[k], 0) / c.Q.length); c.w = c.kind === 'trunk' ? 0.9 : Math.min(1.5, Math.max(1.0, 1.25 * Math.sqrt(6 / Math.max(1, c.L)))); c.flex = c.kind === 'trunk' ? 1 : Math.min(1.6, Math.max(0.6, 0.3 * R0 / Math.max(1e-3, c.rad))); }
   // 枝メッシュの1つの輪（枝 s 上の点）の骨。骨の通る枝なら折れ線に投影した位置、そうでなければ付け根の節の骨
   const ringSkin = (s, x, y, z, hint) => {
     const ci = chainOf.get(s);
@@ -163,18 +164,19 @@ function windUpdate(t){
   if (!on) { if (!windSk.rest) { for (const b of bones) b.quaternion.identity(); windSk.rest = true; } return; }
   windSk.rest = false;
   const D = U.uDir.value, s = P.wind * (0.5 + 0.5 * P.wind);   // 風の力は風速の2乗に近い増え方（強さ 0.5 で 0.375、1 で 1、2 で 3）
-  const gust = 0.7 + 0.3 * Math.sin(t * 0.31) * Math.sin(t * 0.17 + 1.0);   // シェーダーと同じ突風の強弱
   const ax = _wa, Y = _wY;
   for (let i = 0; i < bones.length; i++) {
     const b = rig.bones[i], o = bones[i];
     const Wp = i ? _wp[b.parent] : null;
     if (b.kind === 'root') { o.quaternion.identity(); _wp[i] = (_wp[i] || new THREE.Quaternion()).identity(); continue; }
-    const c = rig.chains[b.chain], ph = c.ph - 0.35 * b.k, w = c.w;
+    const c = rig.chains[b.chain], xw = c.ctr[0] * D.x + c.ctr[2] * D.z, w = c.w;
+    const gust = windGustJS(t - xw / 7);                    // シェーダーと同じ突風（風下へ流れる）
+    const ph = c.ph - 0.35 * xw - 0.3 * b.k;                // 風下ほど遅れて揺れる。先の骨ほど少し遅れる
     let rx, ry, rz;
     if (b.kind === 'trunk') {
       // 幹：風下へ押されて傾き、その位置を中心にゆっくり揺れ戻る。上の骨ほど少し遅れて動く
       const a = 0.016 * s * P.trunkSway * gust * (0.6 + 0.3 * Math.sin(t * w + ph) + 0.1 * Math.sin(t * w * 2.3 + c.ph2));
-      const sd = 0.016 * s * P.trunkSway * 0.25 * Math.sin(t * w * 0.7 + c.ph2 - 0.35 * b.k);
+      const sd = 0.016 * s * P.trunkSway * gust * 0.12 * Math.sin(t * w + ph - 1.6);   // 横揺れは同じ速さで少しずらすだけ（違う速さにすると円を描いてねじれて見える）
       ax.set(Y.y * D.z - Y.z * D.y, Y.z * D.x - Y.x * D.z, Y.x * D.y - Y.y * D.x).normalize();   // Y×D：上向きを風下へ倒す軸
       rx = ax.x * a + D.x * sd; ry = ax.y * a + D.y * sd; rz = ax.z * a + D.z * sd;
     } else {
@@ -182,7 +184,7 @@ function windUpdate(t){
       const d = _wv.set(b.dir[0], b.dir[1], b.dir[2]);
       const f = 0.017 * s * P.limbSway * c.flex * gust;
       const a = f * (0.5 + 0.4 * Math.sin(t * w + ph) + 0.1 * Math.sin(t * w * 2.1 + c.ph2));
-      const v = f * 0.45 * Math.sin(t * w * 0.8 + c.ph2 - 0.35 * b.k);
+      const v = f * 0.25 * Math.sin(t * w + ph - 1.2);      // 上下の弾みも同じ速さ（別の速さだと楕円を描いてねじれて見える）
       const c1 = _wc1.crossVectors(d, D), c2 = _wc2.crossVectors(d, Y);
       if (c2.lengthSq() > 1e-6) c2.normalize();
       rx = c1.x * a + c2.x * v; ry = c1.y * a + c2.y * v; rz = c1.z * a + c2.z * v;

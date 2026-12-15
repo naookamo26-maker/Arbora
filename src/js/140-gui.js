@@ -39,6 +39,7 @@ const g4 = gui.addFolder('風');
 g4.add(P, 'windOn').name('風を吹かせる').onChange(v => { U.uWind.value = v ? P.wind : 0; shadowDirty = true; });
 g4.add(P, 'wind', 0, 2, 0.01).name('風の強さ').onChange(v => { U.uWind.value = P.windOn ? v : 0; shadowDirty = true; });
 g4.add(P, 'windSpeed', 0, 3, 0.01).name('風の速さ');
+g4.add(P, 'gust', 0, 1, 0.01).name('突風の強弱').onChange(v => U.uGust.value = v);
 g4.add(P, 'windDir', 0, 360, 1).name('風向き (°)').onChange(setDir);
 g4.add(P, 'trunkSway', 0, 3, 0.01).name('幹のしなり（骨）');
 g4.add(P, 'limbSway', 0, 3, 0.01).name('主枝の揺れ（骨）');
