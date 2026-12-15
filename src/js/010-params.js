@@ -11,7 +11,7 @@ const P = {
   trunkCurve: null, trunkCurveRest: null, trunkCurveMode: 'bend', useTrunkCurve: true, trunkFollow: 0.9,
   twig: 0.005, exponent: 2.3, flare: 1.0,
   // 根（055-roots.js）：表示、地表に見える範囲・幹を上る高さ・浮き上がり（樹種の値への倍率）、地表の形
-  roots: true, rootCount: 6, rootDepth: 1.0, rootUnder: 1.0, rootDownMul: 1.0, rootThick: 1.0, rootExpose: 1.0, rootRise: 1.0, rootLift: 1.0, rootSurface: 'ground', rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, knobby: 1.0,
+  roots: true, rootCount: 6, rootDepth: 1.0, rootUnder: 1.0, rootDownMul: 1.0, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, rootLift: 1.0, rootSurface: 'ground', rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, knobby: 1.0,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
   barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
   windOn: true, wind: 0.5, windSpeed: 1.0, gust: 0.6, limbSway: 1.0, showBones: false, exportBones: true, branchSway: 1.0, leafFlutter: 0.1, windDir: 30, trunkSway: 1.0, translucency: 0.9, hdri: '晴れ時々くもりの空', hdriBg: true, envLight: 0.85, selfAO: 0.5,
@@ -21,7 +21,7 @@ const P = {
 //  trop: 枝の上向き傾向 / beta: 枝の出る角度 / gnarl: 枝のうねり / shed: 日陰での枯れやすさ / clear: 枝下高 / grav: 枝の垂れ
 //  rootDown: 下へ向かう根の本数（主根の本数への比）。深根性ほど多い
 //  rootN: 主根の本数の標準 / rootDepth: 地中の根の深さ（m）。深根性（ナラ・マツ・スギ・ケヤキ）は深く、浅根性は浅く
-//  rootExpose / rootRise / rootLift: 根の地表での見え方（055-roots.js）。地表に根が見える範囲・根張りが幹を上る高さ・地面からの浮き上がり。1 が標準
+//  rootExpose / rootRise / rootLift: 根の地表での見え方（055-roots.js）。地表に根が見える範囲・根張りが幹を上る高さ・地面からの浮き上がり。標準は 0.3・2.6・1（ユーザーが選んだ値）
 //    浅根性で根が地表に出やすい（サクラ・ブナ・カエデ）は大きく、深根性（スギ・ナラ）や細身の木（シラカバ）は小さく
 //  bow: 幹のゆるい曲がり（040 の trunkBow）/ knob: 幹と太い枝の凸凹（050 の表面のゆらぎ）。どちらも 1 が標準
 const SPECIES = {
