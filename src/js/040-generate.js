@@ -113,7 +113,7 @@ function generate(p){
     }
     for (let i = 1; i < n; i++) rad[i] = Math.min(rad[i], rad[par[i]]); }
   trunkBow({ n, px, py, pz, par, dx, dy, dz, cont }, p);
-  trunkBend({ n, px, py, pz, dx, dy, dz, par, cont }, p);
+  trunkBend({ n, px, py, pz, dx, dy, dz, par, cont, rad }, p);
   return { n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
 }
 
@@ -192,10 +192,13 @@ function trunkBow(T, p){
 function trunkBend(T, p){
   if (!p.useTrunkCurve || p.trunkCurveMode === 'guide' || !p.trunkCurve || !p.trunkCurveRest || p.trunkCurve.length !== p.trunkCurveRest.length) return;
   const V = q => new THREE.Vector3(q[0], q[1], q[2]);
-  const cR = new THREE.CatmullRomCurve3(p.trunkCurveRest.map(V), false, 'centripetal'), cC = new THREE.CatmullRomCurve3(p.trunkCurve.map(V), false, 'centripetal');
-  const LR = cR.getLength(); if (LR < 0.1) return;
-  const N = Math.max(16, Math.min(800, Math.ceil(LR / 0.05)));
-  const sR = cR.getSpacedPoints(N), sC = cC.getSpacedPoints(N);
+  // 幹の太さ（高さごと）。太い所ほど急には曲がらない
+  const tY = [], tR = []; for (let i = 0; i >= 0; i = T.cont[i]) { tY.push(T.py[i]); tR.push(T.rad[i]); }
+  const rAt = y => { let k = 0; while (k < tY.length - 1 && tY[k + 1] < y) k++; return Math.max(0.06, tR[k]); };
+  const LR0 = trunkCurveLen(p.trunkCurveRest); if (LR0 < 0.1) return;
+  const N = Math.max(16, Math.min(800, Math.ceil(LR0 / 0.05)));
+  const sR = trunkBendPath(p.trunkCurveRest, N, rAt), sC = trunkBendPath(p.trunkCurve, N, rAt);
+  const LR = pathLen(sR), cC = { getLength: () => pathLen(sC) };
   const frames = s => { const Ts = [], Ns = []; for (let i = 0; i <= N; i++) { const a = s[Math.max(0, i - 1)], b = s[Math.min(N, i + 1)]; Ts.push(b.clone().sub(a).normalize()); }
     let n0 = new THREE.Vector3(1, 0, 0); n0.addScaledVector(Ts[0], -n0.dot(Ts[0])).normalize(); if (n0.lengthSq() < 0.5) n0.set(0, 0, 1);
     Ns.push(n0); const q = new THREE.Quaternion();
@@ -247,4 +250,52 @@ function trunkBend(T, p){
     T.px[i] = nx[i]; T.py[i] = ny[i]; T.pz[i] = nz[i];
     v.set(T.dx[i], T.dy[i], T.dz[i]).applyQuaternion(Q[i]); T.dx[i] = v.x; T.dy[i] = v.y; T.dz[i] = v.z;
   }
+}
+
+/* ---------- 幹のカーブの線（木全体を曲げるとき） ----------
+   制御点を「通る」線（Catmull-Rom）だと、点を大きく動かしたときに行き過ぎてうねり、ゴムのような幹になった（ユーザーの指摘）。
+   そこで制御点に「引かれる」なめらかな線（両端を固定した3次 B スプライン）にし、さらに幹の太さに応じて曲がりの急さを抑える。
+   実際の幹は太いほど曲がりにくく、曲がる所も大きな半径でゆるく曲がる。最小の曲げ半径は幹の半径の BEND_K 倍 */
+const BEND_K = 12;
+function bsplinePoints(pts, M){
+  const n = pts.length, deg = Math.min(3, n - 1), span = n - deg, kn = [];
+  for (let i = 0; i < n + deg + 1; i++) kn.push(i <= deg ? 0 : i >= n ? span : i - deg);
+  const out = [];
+  for (let s = 0; s <= M; s++) {
+    const u = Math.min(span - 1e-9, s / M * span);
+    let k = deg; while (k < n - 1 && kn[k + 1] <= u) k++;
+    // de Boor
+    const d = []; for (let j = 0; j <= deg; j++) { const q = pts[k - deg + j]; d.push([q[0], q[1], q[2]]); }
+    for (let r = 1; r <= deg; r++) for (let j = deg; j >= r; j--) {
+      const i = k - deg + j, a = (u - kn[i]) / ((kn[i + deg - r + 1] - kn[i]) || 1);
+      for (let c = 0; c < 3; c++) d[j][c] = (1 - a) * d[j - 1][c] + a * d[j][c];
+    }
+    out.push(new THREE.Vector3(d[deg][0], d[deg][1], d[deg][2]));
+  }
+  return out;
+}
+const pathLen = S => { let L = 0; for (let i = 1; i < S.length; i++) L += S[i].distanceTo(S[i - 1]); return L; };
+function resamplePath(S, N){
+  const acc = [0]; for (let i = 1; i < S.length; i++) acc.push(acc[i - 1] + S[i].distanceTo(S[i - 1]));
+  const L = acc[acc.length - 1], out = []; let j = 1;
+  for (let k = 0; k <= N; k++) { const s = L * k / N; while (j < S.length - 1 && acc[j] < s) j++;
+    const t = (s - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1); out.push(S[j - 1].clone().lerp(S[j], Math.min(1, Math.max(0, t)))); }
+  return out;
+}
+const trunkCurveLen = pts => pathLen(bsplinePoints(pts, Math.max(40, pts.length * 30)));
+// 曲がりを抑えた幹の線：線の少し先（約1m）を目指して進み、1歩ごとの向きの変化を 歩幅 ÷ (BEND_K × 幹の半径) までにする
+function trunkBendPath(pts, N, rAt){
+  const S = resamplePath(bsplinePoints(pts, Math.max(40, pts.length * 30)), N);
+  if (!rAt) return S;
+  const ds = pathLen(S) / N, look = Math.max(1, Math.round(1.0 / Math.max(1e-3, ds)));
+  const out = [S[0].clone()], q = new THREE.Quaternion();
+  let dir = S[Math.min(N, look)].clone().sub(S[0]).normalize();
+  for (let i = 1; i <= N; i++) {
+    const p0 = out[i - 1], want = S[Math.min(N, i + look - 1)].clone().sub(p0);
+    if (want.lengthSq() > 1e-8) { want.normalize();
+      const ang = Math.acos(Math.min(1, Math.max(-1, dir.dot(want)))), maxA = ds / (BEND_K * rAt(p0.y));
+      if (ang > maxA) { q.setFromUnitVectors(dir, want); dir.applyQuaternion(new THREE.Quaternion().slerp(q, maxA / ang)).normalize(); } else dir.copy(want); }
+    out.push(p0.clone().addScaledVector(dir, ds));
+  }
+  return out;
 }
