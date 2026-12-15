@@ -1,0 +1,242 @@
+/* ---------- 根（地表に見える根張り） ----------
+   幹の根元のルートフレア（050 の FL）の張り出しの向きから、太い根（側根）を外へ伸ばし、地表の形に沿わせて這わせる。
+   根は「地表の形」（ROOT_SURFACES）だけを見て育つので、平らな地面のほかに、岩などの形に差し替えられる。
+
+   地表の形は次の2つの関数で表す（距離は m）。
+     f(x, y, z)    ：地表からの符号付き距離（地上が正、地中が負）。正確な距離でなくてよいが、地表の近くでは距離に近いこと
+     soil(x, y, z) ：その所の地表が土か（1）、岩か（0）。土なら根は先へ行くほど地中へ潜り、岩なら潜れずに表面を這って下へ流れる
+   岩を足すときは、地面と岩の距離をなめらかに合わせ（smin）、soil を岩の近くで 0 にすればよい。
+
+   地表での見え方は3つの値で決める（樹種ごとの値 × スライダー）。
+     rootExpose：地表に根が見える範囲（幹から何 m 先まで根が見えるか）
+     rootRise  ：根張りが幹を上る高さ（板根のように、根の付け根が幹の高い所から立ち上がる）
+     rootLift  ：地面からの浮き上がり（根の断面のどれだけが地上に出るか）
+   根の通り道：
+     1. 主根の向きはフレアの張り出し（lob）に合わせる。太い張り出しほど太い根になる
+     2. 毎歩、外向き・ゆらぎ（1次の自己回帰）・下り坂（岩の側面を流れ落ちる）・ほかの根を避ける向きを、地表の接平面で合わせる
+     3. 進んだ先を地表へ引き戻す。根の中心の高さは「浮き上がり」と、幹からの距離で深くなる「潜り」で決める
+     4. 途中で細い根を分ける（2段まで）。分けた分だけ親の根は細くなる
+     5. 土の中に完全に潜ったら、そこで止める（見えない部分は作らない） */
+
+// 地表の形を作る関数。p（パラメータ）を受け取り、{ f, soil, groundY, rock } を返す。
+//   groundY：まわりの地面の高さ（地面のメッシュと人をこの高さへ置く）
+//   rock   ：岩の形（表示用のメッシュを作るための距離関数。無ければ null）
+const ROOT_SURFACES = {
+  // 平らな地面（y = 0）
+  ground: () => ({ f: (x, y, z) => y, soil: () => 1, groundY: 0, rock: null }),
+  // 岩の上（試作）：木の根元（原点）が岩のてっぺんに乗る。まわりの地面は岩の高さ rockH だけ下
+  rock: p => {
+    const H = p.rockH ?? 1.2, a = p.rockW ?? 2.2, b = H * 0.9, gY = -H, sd = (p.seed % 97) * 0.37;
+    // でこぼこした楕円体。上は少し平ら（木が乗る）
+    const rockRaw = (x, y, z) => {
+      const qx = x / a, qy = y / b, qz = z / a, k = Math.hypot(qx, qy, qz) || 1e-6, nx = qx / k, ny = qy / k, nz = qz / k;
+      const lump = 0.09 * (Math.sin(4.1 * nx + sd) * Math.sin(3.7 * nz + 1.3 * sd) + 0.6 * Math.sin(6.3 * ny + 5.1 * nx + sd) + 0.35 * Math.sin(9.7 * nz - 7.3 * ny));
+      return (k - 1 - lump) * Math.min(a, b) * 0.9;
+    };
+    // てっぺん（x = z = 0 で距離 0 の高さ）を y = 0 にそろえる
+    let lo = -b * 2, hi = b * 2; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (rockRaw(0, m, 0) > 0) hi = m; else lo = m; }
+    const cy = lo, rock = (x, y, z) => rockRaw(x, y + cy, z);   // 中心は y = −cy
+    const k = 0.35;   // 岩と地面の境のなめらかさ（m）
+    const f = (x, y, z) => { const d1 = rock(x, y, z), d2 = y - gY, h = Math.max(k - Math.abs(d1 - d2), 0) / k; return Math.min(d1, d2) - h * h * k * 0.25; };
+    const soil = (x, y, z) => THREE.MathUtils.smoothstep(rock(x, y, z) - (y - gY), -0.05, 0.15);
+    return { f, soil, groundY: gY, rock, center: -cy };
+  },
+};
+let surfCache = null;
+const rootSurface = p => {
+  const key = [p.rootSurface, p.rockH, p.rockW, p.seed].join(',');
+  if (!surfCache || surfCache.key !== key) surfCache = { key, S: (ROOT_SURFACES[p.rootSurface] || ROOT_SURFACES.ground)(p) };
+  return surfCache.S;
+};
+
+// 地表の形に合わせて、地面・岩・人の表示を置き直す（rebuild から呼ぶ）
+let rockMesh = null;
+function syncSurfaceScene(p){
+  const S = rootSurface(p);
+  ground.position.y = S.groundY;
+  if (rockMesh && rockMesh.userData.key !== surfCache.key) { scene.remove(rockMesh); rockMesh.geometry.dispose(); rockMesh = null; }
+  if (S.rock && !rockMesh) {
+    // 球を岩の距離0の面へ引き寄せて形を作る
+    const g = new THREE.IcosahedronGeometry(1, 6), pos = g.attributes.position, v = new THREE.Vector3(), col = new Float32Array(pos.count * 3), c = new THREE.Color();
+    const a = p.rockW ?? 2.2, b = (p.rockH ?? 1.2) * 0.9;
+    for (let i = 0; i < pos.count; i++) {
+      v.set(pos.getX(i) * a, pos.getY(i) * b, pos.getZ(i) * a);
+      const dir = v.clone().normalize();
+      let lo = 0, hi = Math.max(a, b) * 3;   // 中心からの向きに沿って面を探す
+      const cY = S.center;   // 岩の中心（てっぺんが y = 0）
+      for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (S.rock(dir.x * m, cY + dir.y * m, dir.z * m) < 0) lo = m; else hi = m; }
+      pos.setXYZ(i, dir.x * lo, cY + dir.y * lo, dir.z * lo);
+      const n = 0.5 + 0.5 * Math.sin(dir.x * 13 + dir.z * 7) * Math.sin(dir.y * 11);
+      c.setHSL(0.09, 0.05, 0.16 + 0.07 * n); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    rockMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
+    rockMesh.castShadow = rockMesh.receiveShadow = true; rockMesh.userData.key = surfCache.key;
+    // 地面と同じく、環境光を控えめに（白く飛ばないように）
+    rockMesh.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse *= 0.5;'); };
+    scene.add(rockMesh);
+  }
+  person.position.y = S.groundY;
+}
+
+// 地表の法線（距離の勾配）
+function surfNormal(S, x, y, z){
+  const e = 0.01, nx = S.f(x + e, y, z) - S.f(x - e, y, z), ny = S.f(x, y + e, z) - S.f(x, y - e, z), nz = S.f(x, y, z + e) - S.f(x, y, z - e);
+  const l = Math.hypot(nx, ny, nz) || 1; return new THREE.Vector3(nx / l, ny / l, nz / l);
+}
+
+// 根の骨組みを育てる。戻り値は根ごとの点列 { pts, rs, nrm, depth, s0 }
+function growRoots(T, p, FL){
+  const SP = SPECIES[p.species] || {}, S = rootSurface(p);
+  const R = rng(p.seed * 53 + 11), R0 = T.rad[0];
+  const expose = (SP.rootExpose ?? 1) * (p.rootExpose ?? 1), rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1), lift = (SP.rootLift ?? 1) * (p.rootLift ?? 1);
+  // 地表に根が見える長さ（m）。幹が太い（老木）ほど長い
+  const Lexp = expose * (0.3 + 6 * R0);
+  // 樹冠の半径（根が伸びる長さの上限の目安）
+  let crownR = 1; for (let i = 0; i < T.n; i++) crownR = Math.max(crownR, Math.hypot(T.px[i], T.pz[i]));
+  const roots = [];
+  // ほかの根を避けるための格子（点を登録して近くを探す）
+  const cs = 0.25, grid = new Map(), key = (x, z) => Math.floor(x / cs) + ',' + Math.floor(z / cs);
+  const addPt = (v, r, id) => { const k = key(v.x, v.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ x: v.x, y: v.y, z: v.z, r, id }); };
+  const avoid = (v, r, id, fam) => {
+    const out = new THREE.Vector3(), cx = Math.floor(v.x / cs), cz = Math.floor(v.z / cs);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const L = grid.get((cx + a) + ',' + (cz + b)); if (!L) continue;
+      for (const q of L) {
+        if (q.id === id || fam.has(q.id)) continue;
+        const dx = v.x - q.x, dy = v.y - q.y, dz = v.z - q.z, d = Math.hypot(dx, dy, dz), lim = (r + q.r) * 1.8 + 0.08;
+        if (d < lim && d > 1e-4) out.add(new THREE.Vector3(dx, dy, dz).multiplyScalar((lim - d) / lim / d));
+      }
+    }
+    return out;
+  };
+  const rMin = Math.max(0.006, p.twig * 1.2);
+  const queue = [];
+  // 主根：フレアの張り出しごとに1本。太い張り出しほど太い根
+  const lob = FL ? FL.lob : Array.from({ length: SP.lobes || 5 }, (_, k) => ({ a: (k + (R() - 0.5) * 0.6) / (SP.lobes || 5) * Math.PI * 2, m: 0.55 + R() * 0.7 }));
+  const Fk = FL ? Math.min(1.2, FL.F) : 0.3;
+  for (const o of lob) {
+    const r0 = R0 * (0.2 + 0.22 * o.m) * (0.6 + 0.4 * Fk);
+    const c = Math.cos(o.a), s = Math.sin(o.a);
+    // 幹の中、根元の少し上から斜め下へ出す（rise が大きいほど高い所から立ち上がる）
+    const y0 = R0 * (0.25 + 0.9 * rise);
+    queue.push({ p: new THREE.Vector3(c * R0 * 0.3, y0, s * R0 * 0.3), d: new THREE.Vector3(c, -0.45 * (0.6 + rise), s).normalize(), r: r0, depth: 0, s0: 0, fam: [], free: R0 * (0.9 + 1.2 * rise) });
+  }
+  let id = 0;
+  while (queue.length && roots.length < 120) {
+    const q = queue.shift(), me = id++, fam = new Set(q.fam);
+    const pts = [q.p.clone()], rs = [q.r], nrm = [surfNormal(S, q.p.x, q.p.y, q.p.z)];
+    // r は根そのものの太さ。幹の近くでは付け根がふくらむ（rb 倍。フレアへなめらかにつなぐ）
+    let v = q.p.clone(), d = q.d.clone(), r = q.r, s = 0, buried = 0, sSoil = q.sSoil || 0;
+    const swell = s => q.depth ? 1 + 0.6 * Math.exp(-s / Math.max(0.05, q.r * 3)) : 1 + 1.2 * Math.exp(-s / (R0 * 0.9));
+    rs[0] = r * swell(0);
+    const wan = new THREE.Vector3(), sd = (p.seed * 131 + me * 17) % 9973;
+    const Ltap = Math.max(0.3, Lexp * (q.depth ? 1.2 : 2.5));
+    let nextBr = (0.35 + 0.5 * R()) * Math.max(0.4, Lexp * 0.35);
+    for (let st = 0; st < 300; st++) {
+      const ds = Math.min(0.3, Math.max(0.04, r * 1.6));
+      const n = surfNormal(S, v.x, v.y, v.z);
+      const soil = S.soil(v.x, v.y, v.z);
+      // 向き：今の向き + 外向き + ゆらぎ + 下り坂 + ほかの根を避ける
+      const out = new THREE.Vector3(v.x, 0, v.z); if (out.lengthSq() > 1e-6) out.normalize();
+      const rnd = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5);
+      wan.multiplyScalar(0.9).addScaledVector(rnd, 0.12);
+      const down = new THREE.Vector3(0, -1, 0).addScaledVector(n, n.y);
+      const av = avoid(v, r, me, fam);
+      const nd = d.clone().addScaledVector(out, 0.12).add(wan).addScaledVector(down, 0.15 + 0.8 * (1 - soil)).addScaledVector(av, 0.6);
+      // 根元の部分（幹の中から地表へ降りる所）は地表へ引き戻さず、まっすぐ降ろす
+      const wSurf = THREE.MathUtils.smoothstep(s, q.free * 0.35, q.free);
+      if (wSurf > 0) nd.addScaledVector(n, -nd.dot(n) * wSurf);
+      d.copy(nd.normalize());
+      v.addScaledVector(d, ds); s += ds;
+      // 根の中心の高さ（地表からの距離 ÷ 太さ）。1 で根の底が地表に接し、−1 で根の上が地表に並ぶ（見えなくなる）
+      const sAll = q.s0 + s;
+      sSoil += ds * soil;   // 土の上を進んだ長さ（岩の上では潜らない）
+      const hump = (q.depth ? 0.15 : 0.35) * vnoise1(sd, sAll / 0.6) * soil;   // ところどころ地表へ盛り上がる
+      const bury = Math.pow(Math.max(0, sSoil) / Math.max(0.05, Lexp), 3) * 1.9;
+      const thin = 1 - THREE.MathUtils.smoothstep(r, rMin * 1.5, rMin * 5);   // 細くなった根は地中へ潜らせる（先端の閉じ口を見せない）
+      const e = (-0.35 + 0.65 * lift + hump - bury - 2 * thin) * soil + (0.8 - thin) * (1 - soil);   // 岩の上では表面に乗る
+      if (wSurf > 0) for (let it = 0; it < 3; it++) {
+        const fv = S.f(v.x, v.y, v.z), g = surfNormal(S, v.x, v.y, v.z);
+        v.addScaledVector(g, -(fv - e * r) * wSurf);
+      }
+      // 細くなる。土の中に完全に潜った・細くなりすぎた・遠すぎるなら止める
+      r *= Math.exp(-ds / Ltap) * (e < -0.4 && soil > 0.5 ? 0.88 : 1);   // 潜り始めたら早く細くする（地表との境が太い切り口に見えないように）
+      pts.push(v.clone()); rs.push(r * swell(s)); nrm.push(surfNormal(S, v.x, v.y, v.z));
+      addPt(v, r, me);
+      buried = soil > 0.5 && wSurf >= 1 && e < -1.3 ? buried + 1 : 0;   // 土に潜った。先端の閉じ口が見えないよう、もう少し地中を進めてから止める
+      if (r < rMin || sAll > crownR * 1.3 || buried > 3 || v.y < -60) break;
+      // 枝分かれ（2段まで）
+      if (q.depth < 2 && s > nextBr && r > rMin * 2.5 && wSurf >= 1) {
+        nextBr = s + (0.35 + 0.6 * R()) * Math.max(0.4, Lexp * 0.35);
+        const rc = r * (0.4 + 0.3 * R()), ang = (R() < 0.5 ? -1 : 1) * (0.3 + 0.35 * R());
+        const cd = d.clone().applyAxisAngle(n, ang);
+        queue.push({ p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil, fam: [...fam, me], free: 0 });
+        r = Math.pow(Math.max(1e-9, Math.pow(r, 2.3) - Math.pow(rc, 2.3) * 0.5), 1 / 2.3);   // 分けた分だけ細く（半分ほど）
+      }
+    }
+    if (pts.length >= 3) roots.push({ pts, rs, nrm, depth: q.depth, id: me, rise });
+  }
+  return roots;
+}
+
+// 根のチューブを、枝メッシュの配列（A）へ足す。F0 は幹の根元の断面（樹皮の模様を幹から根へ続けるため）
+function appendRoots(T, p, FL, F0, A, sk){
+  const roots = growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
+  const c0 = new THREE.Vector3(T.px[0], T.py[0], T.pz[0]);
+  let tris = 0;
+  for (const rt of roots) {
+    const { pts, rs, nrm } = rt;
+    // 先端を閉じる
+    const L = pts.length, dEnd = pts[L - 1].clone().sub(pts[L - 2]).normalize();
+    pts.push(pts[L - 1].clone().addScaledVector(dEnd, rs[L - 1] * 2)); rs.push(0); nrm.push(nrm[L - 1]);
+    const r0 = rs[0], seg = Math.min(16, Math.max(5, Math.round(2 * Math.PI * r0 / 0.05)));
+    const tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, r0 * 4)), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
+    const base = A.pos.length / 3, S1 = seg + 1;
+    const tan = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
+    const main = rt.depth === 0;
+    const d0 = pts[1].clone().sub(pts[0]), thC = F0 ? Math.atan2(d0.dot(F0.B), d0.dot(F0.N)) : 0;
+    let along = 0;
+    for (let i = 0; i < pts.length; i++) {
+      tan.subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
+      // 断面の向き：N は地表の法線（上）に近い向き。根の断面を縦長にする（幹の近くの板根）ため
+      N.copy(nrm[i]).addScaledVector(tan, -tan.dot(nrm[i])); if (N.lengthSq() < 1e-6) N.set(0, 1, 0); N.normalize();
+      B.crossVectors(tan, N);
+      if (i) along += pts[i].distanceTo(pts[i - 1]);
+      // 幹の近くの主根は縦に高い（板根状）。高さは rise で変わり、幹から離れると丸くなる
+      // 幹から離れた所は、上が平たく横に広い断面（土に押されて広がる）
+      const kT = main ? Math.exp(-along / (R0 * (0.8 + 1.2 * rt.rise))) : 0;
+      const sy = 0.8 + (0.45 + 0.9 * rt.rise) * kT, sx = 1.2 - 0.3 * kT;
+      // 幹の模様からの混ぜ具合（主根の付け根だけ）
+      const jw = main && F0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 0.4, R0 * 1.6) : 0;
+      for (let j = 0; j <= seg; j++) {
+        const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+        // 地中側（下半分）は縦に伸ばさない：地面の下に余計な肉を作らない
+        const syj = c >= 0 ? sy : 1;
+        const rr = rs[i];
+        const px = pts[i].x + (N.x * c * syj + B.x * sn * sx) * rr, py = pts[i].y + (N.y * c * syj + B.y * sn * sx) * rr, pz = pts[i].z + (N.z * c * syj + B.z * sn * sx) * rr;
+        let nx = N.x * c / syj + B.x * sn / sx, ny = N.y * c / syj + B.y * sn / sx, nz = N.z * c / syj + B.z * sn / sx; const nl = Math.hypot(nx, ny, nz) || 1;
+        A.pos.push(px, py, pz); A.nor.push(nx / nl, ny / nl, nz / nl);
+        // 地面に接する所は土で暗く
+        const fv = S.f(px, py, pz), cf = 0.62 + 0.38 * THREE.MathUtils.smoothstep(fv, 0, Math.max(0.03, rr * 0.8));
+        A.col.push(cf, cf, cf);
+        A.swa.push(0, 0, 0); A.swb.push(0, 0, 0);
+        A.uvs.push(j / seg * nU, along / tileL);
+        if (jw > 0 && F0) { // 幹の樹皮UV：その点を幹の円柱へ写した位置
+          const wx = px - c0.x, wy = py - c0.y, wz = pz - c0.z, h = wx * F0.T.x + wy * F0.T.y + wz * F0.T.z;
+          const rx = wx - F0.T.x * h, ry = wy - F0.T.y * h, rz = wz - F0.T.z * h;
+          let a = Math.atan2(rx * F0.B.x + ry * F0.B.y + rz * F0.B.z, rx * F0.N.x + ry * F0.N.y + rz * F0.N.z) - thC;
+          a = thC + Math.atan2(Math.sin(a), Math.cos(a));
+          A.uv2.push(a / (Math.PI * 2) * F0.nU, (F0.v + h) / F0.tile, jw);
+        } else A.uv2.push(0, 0, 0);
+        A.skI.push(sk[0], sk[1], 0, 0); A.skW.push(1 - sk[2], sk[2], 0, 0);
+      }
+    }
+    for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {
+      const a = base + i * S1 + j, b = a + 1, c = a + S1, d = b + S1;
+      A.idx.push(a, b, c, b, d, c); tris += 2;
+    }
+  }
+  T.rootInfo = { n: roots.length, tris };
+}
