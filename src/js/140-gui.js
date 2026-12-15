@@ -35,7 +35,7 @@ tcShow();
 const gR = gui.addFolder('根'); gR.close();
 gR.add(P, 'roots').name('根を表示').onChange(re);
 gR.add(P, 'rootCount', 0, 16, 1).name('根の本数').onFinishChange(re);
-gR.add(P, 'rootThick', 0.3, 2, 0.01).name('根の太さ（倍率）').onFinishChange(re);
+gR.add(P, 'rootThick', 0.2, 3, 0.01).name('根の太さ（倍率）').onFinishChange(re);
 gR.add(P, 'rootDownMul', 0, 3, 0.01).name('下へ向かう根の量（倍率）').onFinishChange(re);
 gR.add(P, 'rootExpose', 0, 3, 0.01).name('地表に見える範囲').onFinishChange(re);
 gR.add(P, 'rootRise', 0, 3, 0.01).name('根張りが幹を上る高さ').onFinishChange(re);

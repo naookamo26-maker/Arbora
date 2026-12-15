@@ -114,11 +114,11 @@ function growRoots(T, p, FL){
   for (let k = 0; k < N; k++) {
     const a = ph + (k + (R() - 0.5) * 0.55) / N * Math.PI * 2, m = 0.6 + 0.6 * R();
     // 写真のケヤキのように、主根は付け根で幹の半分ほどの太さ（本数が多いほど少し細く）
-    const r0 = R0 * (0.2 + 0.16 * m) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N))) * thick;
+    const r0 = R0 * (0.24 + 0.19 * m) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N))) * thick;   // 以前の1.2倍（ユーザーの指示。幹とつながる所は swell でさらに太く）
     const c = Math.cos(a), sn = Math.sin(a);
     // 幹の表面のすぐ内側、根元の少し上から出す（rise が大きいほど高い所から立ち上がる）。
     // 降りる間は幹に沿って曲がる：高い所ほど急に（真下に近く）、地面に近づくと水平へ寝る（板根の凹んだ曲線）
-    const y0 = R0 * (0.25 + 0.9 * rise) + r0 * 1.5, xs = Math.max(R0 * 0.25, R0 * 0.8 - r0 * 0.5);
+    const y0 = R0 * (0.25 + 0.9 * rise) + r0 * 1.5, xs = R0 * 0.05;
     queue.push({ p: new THREE.Vector3(c * xs, y0, sn * xs), d: new THREE.Vector3(c, -1.5, sn).normalize(), r: r0, depth: 0, s0: 0, sSoil: 0, par: -1, grace: 0, free: y0 * 1.6 + R0 * 0.4, y0 });
   }
   // 下へ向かう根（沈下根・直根）：幹の真下から斜め下へ。幹は横へ這う主根とこれらへ枝分かれして終わる（ユーザーの参考図）。
@@ -126,7 +126,7 @@ function growRoots(T, p, FL){
   const ND = Math.round(N * (SP.rootDown ?? 0.5) * (p.rootDownMul ?? 1));
   for (let k = 0; k < ND; k++) {
     const a = ph + (k + 0.5 + (R() - 0.5) * 0.5) / ND * Math.PI * 2, tilt = 1.1 + 0.45 * R();   // 下向きの角度（水平から 63〜89°。直根に近いものはほぼ真下）
-    const r0 = R0 * (0.17 + 0.12 * R()) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N + ND))) * thick;
+    const r0 = R0 * (0.2 + 0.14 * R()) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N + ND))) * thick;
     const c = Math.cos(a), sn = Math.sin(a);
     queue.push({ p: new THREE.Vector3(c * R0 * 0.2, R0 * 0.2, sn * R0 * 0.2), d: new THREE.Vector3(c * Math.cos(tilt), -Math.sin(tilt), sn * Math.cos(tilt)).normalize(), r: r0, depth: 0, s0: 0, sSoil: Lexp, par: -1, grace: 0, free: R0 * 0.8, deep: true });
   }
@@ -136,12 +136,11 @@ function growRoots(T, p, FL){
     const pts = [q.p.clone()], rs = [q.r], nrm = [surfNormal(S, q.p.x, q.p.y, q.p.z)];
     let v = q.p.clone(), d = q.d.clone(), r = q.r, s = 0, sSoil = q.sSoil, hPrev = q.depth ? S.f(q.p.x, q.p.y, q.p.z) : Infinity;   // 子は親の深さから始める
     // 付け根のふくらみ（主根は幹との接続を rootFillet がなめらかにするので控えめ）
-    // 横に這う主根の出だしは細く始めて太らせる（幹の表面から筋のように盛り上がって出る。始まりの切り口を幹の外に見せない）
-    const ramp = s => q.y0 ? 0.2 + 0.8 * THREE.MathUtils.smoothstep(s, 0, q.r * (3 + 2 * Math.min(rise, 2))) : 1;
+    const ramp = () => 1;
     // 根張りが高いほど、幹との接続部を太くする（ユーザーの提案。高く立ち上がる根が細い筋に見えないように）
-    const sw0 = 0.5 + 0.6 * Math.max(0, rise - 0.6), swL = R0 * (0.9 + 0.5 * Math.max(0, rise - 0.6));
+    const sw0 = 0.8 + 0.6 * Math.max(0, rise - 0.6), swL = R0 * (1.8 + 0.5 * Math.max(0, rise - 0.6));   // 根元は太く（付け根で約1.8倍、幹の半径の1.8倍ほどの長さで細る）
     const swell = s => ramp(s) * (q.depth ? 1 + 0.5 * Math.exp(-s / Math.max(0.05, q.r * 3)) : 1 + (q.y0 ? sw0 : 0.5) * Math.exp(-s / swL));
-    rs[0] = r * swell(0);
+    rs[0] = q.y0 ? Math.min(r * swell(0), R0 * 0.85) : r * swell(0);
     const wan = new THREE.Vector3(), sd = (p.seed * 131 + me * 17) % 9973;
     const Dr = Dmax * (0.45 + 0.75 * R()), Ddeep = Dmax * (1.4 + 1.2 * R());   // この根の地中の深さ / 下へ向かう根が届く深さ
     // 細り方：地表の部分はゆっくり（写真のように太いまま地中へ入る）、地中ではそれより早く
@@ -191,7 +190,8 @@ function growRoots(T, p, FL){
         v.addScaledVector(g, -(fv - h) * wSurf);
       }
       // めり込みを防ぐ：ほかの根の中に入ったら押し出す。地表の近くでは上へ押して、根の上に乗り上げさせる
-      const rE = r * swell(s);
+      // 主根は幹の中心近くから出る。幹の中にいる間は太さを「幹の半径 + 中心からの水平距離」までに抑え、切り口や尖った出だしを幹の外に見せない
+      const rE = q.y0 ? Math.min(r * swell(s), R0 * 0.85 + Math.hypot(v.x, v.z)) : r * swell(s);
       if (s > q.free) for (let it = 0; it < 2; it++) near(v, o => { if (skip(o, me, q.par, s, q.grace)) return;
         let dx = v.x - o.x, dy = v.y - o.y, dz = v.z - o.z; const dd = Math.hypot(dx, dy, dz), lim = (rE * 1.15 + o.r * 1.15);
         if (dd >= lim) return;
@@ -236,19 +236,19 @@ function rootSection(rt, along, R0){
    幹の根元の各頂点で、幹の中心から外向きにその合わせた形の表面を探し、そこまで幹の表面を広げる。
    根の向き（外）へは、根の中に入ったまま抜けない。そのときは幹の半径 + 0.3×R0 で止める（根のチューブの中に隠れる）。
    根のチューブの付け根は幹の樹皮UVを混ぜているので、隠れた所との境で模様は切り替わらない。 */
-function rootFillet(roots, R0){
+function rootFillet(roots, R0, S){
   const segs = [];
   for (const rt of roots) {
     if (rt.depth) continue;
     let along = 0;
-    for (let i = 0; i < rt.pts.length - 1 && along < R0 * 3.5; i++) {
+    for (let i = 0; i < rt.pts.length - 1 && along < R0 * 5; i++) {
       const a = rt.pts[i], b = rt.pts[i + 1], [sy, sx] = rootSection(rt, along, R0);
-      segs.push({ a, b, ra: rt.rs[i], rb: rt.rs[i + 1], sy, sx });
+      segs.push({ a, b, ra: rt.rs[i], rb: rt.rs[i + 1], sy, sx, env: rootEnv(rt, R0) });
       along += a.distanceTo(b);
     }
   }
   if (!segs.length) return null;
-  const rise = roots.length ? roots[0].rise : 1, k = R0 * (0.4 + 0.15 * Math.min(rise, 2)), tMaxAdd = R0 * 1.4, dt = R0 * 0.04;
+  const rise = roots.length ? roots[0].rise : 1, k = R0 * (0.35 + 0.1 * Math.min(rise, 2)), tMaxAdd = R0 * 2, dt = R0 * 0.04;
   const smin = (a, b) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
   const dRoots = (x, y, z) => {
     let d = Infinity;
@@ -258,7 +258,9 @@ function rootFillet(roots, R0){
       const qx = x - g.a.x - ux * t, qz = z - g.a.z - uz * t; let qy = y - g.a.y - uy * t;
       qy /= qy > 0 ? g.sy : 1;   // 上側は縦に高い断面
       const r = g.ra + (g.rb - g.ra) * t;
-      d = Math.min(d, Math.hypot(qx / g.sx, qy, qz / g.sx) * Math.min(1, g.sx) - r);
+      let di = Math.hypot(qx / g.sx, qy, qz / g.sx) * Math.min(1, g.sx) - r;
+      if (g.env && di < d) di = Math.max(di, S.f(x, y, z) - g.env(Math.hypot(x, z)));   // 根のチューブと同じく、板根の上の縁より上は根ではない
+      d = Math.min(d, di);
     }
     return d;
   };
@@ -266,11 +268,26 @@ function rootFillet(roots, R0){
     const F = t => smin(t - rr0, dRoots(c.x + nx * t, c.y + ny * t, c.z + nz * t));
     const tMax = rr0 + tMaxAdd;
     let lo = rr0, hi = -1;
-    for (let t = rr0 + dt; t <= tMax; t += dt) { if (F(t) > 0) { hi = t; break; } lo = t; }
-    if (hi < 0) return rr0 + R0 * 0.3;   // 根の中から抜けない向き：幹の表面のすぐ外で止める（根のチューブの中に隠れる。遠くで止めると根の外へ尖って出た）
+    let tIn = -1;
+    for (let t = rr0 + dt; t <= tMax; t += dt) {
+      if (F(t) > 0) { hi = t; break; } lo = t;
+      if (tIn < 0 && dRoots(c.x + nx * t, c.y + ny * t, c.z + nz * t) < -dt) tIn = t;
+    }
+    // 根の中から抜けない向き：根の表面のすぐ内側（根に入った所）で止める。根のチューブの中に隠れ、隣の頂点ともなめらかにつながる。
+    // 遠くで止めると、隣の頂点との間の面が根の外へ尖って出た
+    if (hi < 0) return tIn > 0 ? tIn : rr0;
     for (let it = 0; it < 8; it++) { const m = (lo + hi) / 2; if (F(m) > 0) hi = m; else lo = m; }
     return (lo + hi) / 2;
   };
+}
+
+// 板根の上の縁で押し下げるか（試したが、太い根の上が平らな棚になったので使っていない）
+const ROOT_ENV = false;
+// 板根の上の縁の高さ（地表から、幹の中心からの水平距離 hd の関数）。幹の表面で Hb、離れると指数で下がる。主根だけ
+function rootEnv(rt, R0){
+  if (!rt.y0 || !ROOT_ENV) return null;
+  const Hb = R0 * (0.3 + 0.9 * Math.min(rt.rise, 3)), Lb = R0 * (0.8 + 0.8 * Math.min(rt.rise, 3)), add = rt.rs[0] * 0.25;
+  return hd => Hb * Math.exp(-Math.max(0, hd - R0 * 0.9) / Lb) + add;
 }
 
 // 根のチューブを、枝メッシュの配列（A）へ足す。F0 は幹の根元の断面（樹皮の模様を幹から根へ続けるため）
@@ -287,6 +304,9 @@ function appendRoots(T, p, FL, F0, A, sk){
     const tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, r0 * 4)), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
     const base = A.pos.length / 3, S1 = seg + 1;
     const tan = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
+    const fC = pts.map(v => S.f(v.x, v.y, v.z));   // 根の中心の地表からの高さ
+    // 板根の上の縁の高さ（地表から）。幹の表面で Hb、離れると指数で下がる
+    const env = rootEnv(rt, R0), envK = R0 * 0.15;
     const main = rt.depth === 0, Htop = rt.y0 ? Infinity : R0 * (0.5 + 1.0 * Math.min(rt.rise, 1));   // 主根は出だしを細くしてあるので、上側を切らない（切ると棚のような平らな面が出た）
     const d0 = pts[1].clone().sub(pts[0]), thC = F0 ? Math.atan2(d0.dot(F0.B), d0.dot(F0.N)) : 0;
     let along = 0;
@@ -299,6 +319,12 @@ function appendRoots(T, p, FL, F0, A, sk){
       // 幹の近くの主根は縦に高い（板根状）。高さは rise で変わり、幹から離れると丸くなる
       // 幹から離れた所は、上が平たく横に広い断面（土に押されて広がる）
       const [sy, sx] = rootSection(rt, along, R0);
+      // 縦に高い断面は、出だし（細く始まる所）では効かせない（細い根が縦に伸びて、幹から薄い板のように飛び出していた）
+      // 根が急に降りている所（幹に沿う所）では、断面を縦に伸ばさない。そこでは「縦」が水平に近い向きになり、
+      // 伸ばすと幹のまわりに棚や刃のような面が出た
+      const flat = Math.pow(1 - Math.min(1, Math.abs(tan.y)), 2);
+      const syE = rt.y0 ? 1 + (sy - 1) * THREE.MathUtils.smoothstep(along, 0, R0 * 1.2) * flat : sy;
+      const wB = main && rt.y0 ? Math.exp(-along / (R0 * (2 + 1.5 * Math.min(rt.rise, 2)))) : 0;
       // 幹の模様からの混ぜ具合（主根の付け根だけ）
       const jw = main && F0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 0.4, R0 * 1.6) : 0;
       for (let j = 0; j <= seg; j++) {
@@ -306,8 +332,15 @@ function appendRoots(T, p, FL, F0, A, sk){
         // 地中側（下半分）は縦に伸ばさない：地面の下に余計な肉を作らない
         const rr = rs[i];
         // 根の上側の高さは「幹を上る高さ」までに抑える（付け根の縦長の断面が幹から尖って突き出さないように）
-        const syj = c >= 0 ? Math.max(0.8, Math.min(sy, (Htop - pts[i].y) / Math.max(1e-3, rr))) : 1;
-        const px = pts[i].x + (N.x * c * syj + B.x * sn * sx) * rr, py = pts[i].y + (N.y * c * syj + B.y * sn * sx) * rr, pz = pts[i].z + (N.z * c * syj + B.z * sn * sx) * rr;
+        // 下側：幹の近くで地面より上を通る主根は、断面の下側を地面まで伸ばす（板根。根の下にすき間を作らない。ユーザーの指摘）
+        const syj = c >= 0 ? Math.max(0.8, Math.min(syE, (Htop - pts[i].y) / Math.max(1e-3, rr))) : Math.max(1, 1 + (fC[i] / Math.max(1e-3, rr) + 0.2 - 1) * wB * flat);
+        let px = pts[i].x + (N.x * c * syj + B.x * sn * sx) * rr, py = pts[i].y + (N.y * c * syj + B.y * sn * sx) * rr, pz = pts[i].z + (N.z * c * syj + B.z * sn * sx) * rr;
+        // 板根の上の縁：幹から離れるほど低くなる曲線（Henv）より上には出さない（なめらかに押し下げる）。
+        // 幹の近くで太い根が幹より外へはみ出して、棚や刃のような面ができていた
+        if (env && c > -0.3) {
+          const hd = Math.hypot(px, pz), He = env(hd), fv = S.f(px, py, pz);
+          if (fv > He - envK) { const t = fv - He, nf = t >= envK ? He : fv - (t + envK) * (t + envK) / (4 * envK); px -= N.x * (fv - nf); py -= N.y * (fv - nf); pz -= N.z * (fv - nf); }
+        }
         let nx = N.x * c / syj + B.x * sn / sx, ny = N.y * c / syj + B.y * sn / sx, nz = N.z * c / syj + B.z * sn / sx; const nl = Math.hypot(nx, ny, nz) || 1;
         A.pos.push(px, py, pz); A.nor.push(nx / nl, ny / nl, nz / nl);
         // 地面に接する所は土で暗く
@@ -323,6 +356,15 @@ function appendRoots(T, p, FL, F0, A, sk){
           A.uv2.push(a / (Math.PI * 2) * F0.nU, (F0.v + h) / F0.tile, jw);
         } else A.uv2.push(0, 0, 0);
         A.skI.push(sk[0], sk[1], 0, 0); A.skW.push(1 - sk[2], sk[2], 0, 0);
+      }
+    }
+    if (env) { // 押し下げた所があるので、法線を隣の頂点から求め直す
+      const P3 = (i, j) => { const o = (base + i * S1 + j) * 3; return new THREE.Vector3(A.pos[o], A.pos[o + 1], A.pos[o + 2]); }, nr = pts.length;
+      for (let i = 0; i < nr; i++) for (let j = 0; j <= seg; j++) {
+        const jp = j === seg ? 1 : j + 1, jm = j === 0 ? seg - 1 : j - 1;
+        const n = P3(i, jp).sub(P3(i, jm)).cross(P3(Math.min(nr - 1, i + 1), j).sub(P3(Math.max(0, i - 1), j))).normalize();
+        if (n.dot(P3(i, j).sub(pts[i])) < 0) n.negate();
+        if (n.lengthSq() > 0.5) { const o = (base + i * S1 + j) * 3; A.nor[o] = n.x; A.nor[o + 1] = n.y; A.nor[o + 2] = n.z; }
       }
     }
     for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {

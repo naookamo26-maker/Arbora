@@ -52,7 +52,7 @@ function buildBranches(T, p){
         // 地中へ少し伸ばして地面との継ぎ目を隠す。根を表示するときは、幹は根へ枝分かれして終わる（下の FL.yF〜FL.yB で細って消える）。
         // そのための輪を下端（FL.yB）から根元まで細かく入れる
         const out = [], ro = [];
-        const yB = pts[0].y - R0 * 0.35, yF = pts[0].y + R0 * (0.35 + 0.45 * rise);
+        const yB = pts[0].y - R0 * 0.6, yF = pts[0].y + R0 * 0.1;   // 細らせるのは地面より下だけ（地上で細らせると、根の間に棚のような面が出た）
         if (p.roots) { for (let j = 0; j < 6; j++) { out.push(pts[0].clone().setY(yB + (pts[0].y - yB) * j / 6)); ro.push(rs[0]); } }
         else { out.push(pts[0].clone().setY(pts[0].y - 0.3)); ro.push(rs[0]); }
         for (let i = 0; i < pts.length - 1; i++) {
@@ -68,7 +68,7 @@ function buildBranches(T, p){
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
         FL = { F, h, R0, lob, yB, yF }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
-        if (p.roots) { FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0); }
+        if (p.roots) { FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0, rootSurface(p)); }
       }
     }
 
