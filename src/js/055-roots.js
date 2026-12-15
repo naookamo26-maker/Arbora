@@ -124,7 +124,7 @@ function growRoots(T, p, FL){
   // 地表には出ないので、地表への引き戻しはせず、ゆらぎと重力で地中を進む。本数は主根の rootDown 倍（深根性ほど多い）
   const ND = Math.round(N * (SP.rootDown ?? 0.5) * (p.rootDownMul ?? 1));
   for (let k = 0; k < ND; k++) {
-    const a = ph + (k + 0.5 + (R() - 0.5) * 0.5) / ND * Math.PI * 2, tilt = 0.9 + 0.5 * R();   // 下向きの角度（水平から 52〜80°）
+    const a = ph + (k + 0.5 + (R() - 0.5) * 0.5) / ND * Math.PI * 2, tilt = 1.1 + 0.45 * R();   // 下向きの角度（水平から 63〜89°。直根に近いものはほぼ真下）
     const r0 = R0 * (0.17 + 0.12 * R()) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N + ND)));
     const c = Math.cos(a), sn = Math.sin(a);
     queue.push({ p: new THREE.Vector3(c * R0 * 0.2, R0 * 0.2, sn * R0 * 0.2), d: new THREE.Vector3(c * Math.cos(tilt), -Math.sin(tilt), sn * Math.cos(tilt)).normalize(), r: r0, depth: 0, s0: 0, sSoil: Lexp, par: -1, grace: 0, free: R0 * 0.8, deep: true });
@@ -138,9 +138,10 @@ function growRoots(T, p, FL){
     const swell = s => q.depth ? 1 + 0.5 * Math.exp(-s / Math.max(0.05, q.r * 3)) : 1 + 0.5 * Math.exp(-s / (R0 * 0.9));
     rs[0] = r * swell(0);
     const wan = new THREE.Vector3(), sd = (p.seed * 131 + me * 17) % 9973;
+    const Dr = Dmax * (0.45 + 0.75 * R()), Ddeep = Dmax * (1.4 + 1.2 * R());   // この根の地中の深さ / 下へ向かう根が届く深さ
     // 細り方：地表の部分はゆっくり（写真のように太いまま地中へ入る）、地中ではそれより早く
     const LtapA = Math.max(0.3, Lexp * (q.depth ? 1.5 : 3)), LtapU = Math.max(0.2, Lund * (q.depth ? 0.5 : 0.7));
-    let nextBr = (0.6 + 0.8 * R()) * Math.max(0.6, Lexp * 0.5);
+    let nextBr = (0.6 + 0.8 * R()) * Math.max(0.6, Lexp * 0.5), nextSink = 0;
     for (let st = 0; st < 400; st++) {
       const ds = Math.min(0.3, Math.max(0.04, r * 1.4));
       const n = surfNormal(S, v.x, v.y, v.z);
@@ -155,7 +156,7 @@ function growRoots(T, p, FL){
       if (s > q.free) near(v, o => { if (skip(o, me, q.par, s, q.grace)) return;
         const dx = v.x - o.x, dz = v.z - o.z, dd = Math.hypot(dx, dz), lim = (r + o.r) * 2 + 0.1;
         if (dd < lim && dd > 1e-4) { av.x += dx / dd * (lim - dd) / lim; av.z += dz / dd * (lim - dd) / lim; } });
-      const nd = q.deep ? d.clone().addScaledVector(out, 0.05).add(wan).addScaledVector(av, 0.35).add(new THREE.Vector3(0, -0.04, 0))   // 下へ向かう根：重力で少しずつ下へ
+      const nd = q.deep ? d.clone().addScaledVector(out, 0.05).add(wan).addScaledVector(av, 0.35).add(new THREE.Vector3(0, -0.12, 0))   // 下へ向かう根：重力で下へ（垂直に近づく）
         : d.clone().addScaledVector(out, 0.12).add(wan).addScaledVector(down, 0.15 + 0.8 * (1 - soil)).addScaledVector(av, 0.35);
       // 根元の部分（幹の中から地表へ降りる所）は地表へ引き戻さず、まっすぐ降ろす
       const wSurf = q.deep ? 0 : THREE.MathUtils.smoothstep(s, q.free * 0.35, q.free);
@@ -170,8 +171,11 @@ function growRoots(T, p, FL){
       const thin = 1 - THREE.MathUtils.smoothstep(r, rMin * 1.5, rMin * 5);   // 細くなった根は地中へ潜らせる（先端の閉じ口を見せない）
       const e = (-0.35 + 0.65 * lift + hump - bury - 2 * thin) * soil + (0.8 - thin) * (1 - soil);   // 岩の上では表面に乗る
       // 中心の高さの目標。地中では深さ Dmax まで。急に潜らないよう、1歩で下がる量を抑える（勾配 0.45 まで）
-      let h = soil > 0.5 ? Math.max(Math.min(e * r, -Dmax * Math.min(1, under * 2.5)), -Dmax) : e * r;   // 地中に入ったら深さ Dmax へ向かう
+      // 地中の深さの目標：根ごとに違う深さ Dr へ向かい、その後もゆっくり深くなる。上下にうねる（同じ深さで平らに揃わないように）
+      const und = Math.min(1, under * 2.5), wav = Dr * 0.3 * vnoise1(sd + 3, sAll / 1.3) * und;
+      let h = soil > 0.5 ? Math.min(e * r, -Dr * und - Dmax * 0.5 * under + wav) : e * r;
       if (h < hPrev - 0.45 * ds) h = hPrev - 0.45 * ds;
+      if (h > hPrev + 0.3 * ds && und > 0) h = hPrev + 0.3 * ds;
       if (wSurf > 0) for (let it = 0; it < 3; it++) {
         const fv = S.f(v.x, v.y, v.z), g = surfNormal(S, v.x, v.y, v.z);
         v.addScaledVector(g, -(fv - h) * wSurf);
@@ -189,8 +193,14 @@ function growRoots(T, p, FL){
       r *= Math.exp(-ds / (under > 0 ? LtapU : LtapA));
       pts.push(v.clone()); rs.push(rE); nrm.push(surfNormal(S, v.x, v.y, v.z));
       addPt(v, rE, me, q.par, s);
-      if (r < rMin || under >= 1 || v.y < -60 || (q.deep && S.f(v.x, v.y, v.z) < -Dmax * 1.8)) break;
+      if (r < rMin || under >= 1 || v.y < -60 || (q.deep && S.f(v.x, v.y, v.z) < -Ddeep)) break;
       // 枝分かれ（2段まで）。地表では少なく、地中で増える
+      // 沈下根：地中に入った横に這う根から、ほぼ真下へ伸びる根を出す（根の深い樹種ほど多い）
+      if (!q.deep && under > 0 && q.depth < 2 && s > nextSink && r > rMin * 3) {
+        nextSink = s + (0.8 + 1.2 * R()) * Math.max(0.5, Lund * 0.25) / Math.max(0.2, (SP.rootDown ?? 0.5) * (p.rootDownMul ?? 1) * 2);
+        const rc = r * (0.35 + 0.25 * R()), cd = new THREE.Vector3((R() - 0.5) * 0.3, -1, (R() - 0.5) * 0.3).addScaledVector(d, 0.2).normalize();
+        queue.push({ p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil: Lexp, par: me, grace: (r + rc) * 4, free: 0, deep: true });
+      }
       if (q.depth < 2 && s > nextBr && r > rMin * 3 && (wSurf >= 1 || (q.deep && s > q.free))) {
         nextBr = s + (0.6 + 0.8 * R()) * Math.max(0.6, Lexp * 0.5) * (under > 0 ? 0.5 : 1);
         const rc = r * (0.35 + 0.3 * R()), ang = (R() < 0.5 ? -1 : 1) * (0.35 + 0.4 * R());
