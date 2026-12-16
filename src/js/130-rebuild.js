@@ -51,6 +51,7 @@ function rebuild(){
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
   const tris = trunk.geometry.index.count / 3;
   const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['枝の三角形', tris], ['葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '）']];
+  if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
   $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
   return top;
 }

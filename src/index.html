@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Arbora 樹木ジェネレーター</title>
 <meta name="claude:search" content="ブラウザで動く手続き型の樹木生成ツールの試作。Space Colonization法で枝の骨格を伸ばし、パイプモデルで太さを決め、黄金角で葉を並べた3Dの木をその場で生成する。スライダーで樹冠の形や枝ぶり、葉の量、風の揺れを調整でき、回転・ズームで確認してglbで書き出せる。three.jsのプロシージャルツリー、植生ジェネレーター。">
@@ -44,13 +45,6 @@
   <div class="row"><button id="tcoff">カーブを使わない</button><button class="main" id="tcclose">閉じる</button></div>
   <p id="tcmsg" role="status"></p>
 </div>
-<div id="matdlg" role="dialog" aria-modal="true" aria-label="マテリアルのノードグラフ"><div>
-  <b id="matttl">ノードグラフ</b>
-  <p>Tessera マテリアルラボの「JSON」と同じ形式です。コピーして Tessera に貼り付けると編集でき、編集した JSON をここに貼って「適用」すると木に反映されます。樹皮はグラフの色がそのまま使われ、「枝の色」は色味の調整になります。葉はグラフの明暗と凹凸だけを使い、色は「葉の色」で決まります。</p>
-  <textarea id="mattext" spellcheck="false"></textarea>
-  <div class="acts"><button id="matcopy">コピー</button><button id="matreset">樹種の標準に戻す</button><button class="main" id="matapply">適用</button><button id="matclose">閉じる</button></div>
-  <p id="matmsg" role="status"></p>
-</div></div>
 
 <script type="importmap">
 {"imports":{

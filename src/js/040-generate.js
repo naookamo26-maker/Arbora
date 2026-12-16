@@ -54,9 +54,11 @@ function lightPrune(T, p){
   // 生き残った節点だけで木を組み直す
   const map = new Int32Array(n).fill(-1), U2 = newTree();
   U2.light = [];
+  U2.storm=new Map();
   for (let i = 0; i < n; i++) {
     if (dead[i]) continue;
     map[i] = U2.add(px[i], py[i], pz[i], i ? map[par[i]] : -1, T.dx[i], T.dy[i], T.dz[i]);
+    if(T.storm?.has(i)) U2.storm.set(map[i],T.storm.get(i));
     U2.light.push(cnt[i] ? sumE[i] / cnt[i] : 1);
   }
   return U2;
@@ -66,7 +68,7 @@ let simCache = null;
 const S0 = p => SPECIES[p.species];
 function generate(p){
   let T;
-  if (p.conifer) { T = growConifer(p, rng(p.seed)); if (p.prune > 0) T = lightPrune(T, p); }
+  if (p.conifer) { T = growConifer(p, rng(p.seed)); if (p.prune > 0) T = lightPrune(T, p); if(p.breakage) T=breakCedar(T,p); }
   else {
     // シミュレーション結果は使い回す。樹齢を上げたときは続きの年だけ計算する
     const key = JSON.stringify(p.sim, (k, v) => typeof v === 'function' ? String(v) : v) + p.upright + p.leader + p.density;
@@ -77,18 +79,21 @@ function generate(p){
   const light = T.light || null;
   const { px, py, pz, par, dx, dy, dz, kids } = T;
   // パイプモデル：親の断面積は子の和（r^e = Σ r_child^e）
+  // 後段の対数補正で指数は相殺される。主軸を選ぶときの重みは従来値に固定。
+  const pipeExponent = 2.3;
   const n = px.length;
   const rad = new Float32Array(n), tips = new Int32Array(n), cont = new Int32Array(n).fill(-1);
   for (let i = n - 1; i >= 0; i--) {
-    if (!kids[i].length) { rad[i] = p.twig; tips[i] = 1; continue; }
+    if (!kids[i].length) { const wound=T.broken?.get(i);
+      rad[i]=p.twig*(wound ? Math.min(9,Math.sqrt(wound.load)) : 1); tips[i] = 1; continue; }
     let s = 0, t = 0, best = -1, br = -1;
     // 続きの枝：太い子を選ぶ。ただし太さが近いときは、親の向きに近い（まっすぐ続く）子を選ぶ。
     // 太さだけで選ぶと、ほぼ同じ太さの分かれ目ごとに左右へ乗り移り、枝が節ごとにジグザグに見えるため
     const pq = par[i], ax = pq >= 0 ? px[i] - px[pq] : 0, ay = pq >= 0 ? py[i] - py[pq] : 1, az = pq >= 0 ? pz[i] - pz[pq] : 0, al = Math.hypot(ax, ay, az) || 1;
-    for (const c of kids[i]) { s += Math.pow(rad[c], p.exponent); t += tips[c];
+    for (const c of kids[i]) { s += Math.pow(rad[c], pipeExponent); t += tips[c];
       const cx = px[c] - px[i], cy = py[c] - py[i], cz = pz[c] - pz[i], cl = Math.hypot(cx, cy, cz) || 1, al2 = (ax * cx + ay * cy + az * cz) / (al * cl);
       const sc = rad[c] * (0.8 + 0.2 * al2); if (sc > br) { br = sc; best = c; } }
-    rad[i] = Math.pow(s, 1 / p.exponent); tips[i] = t; cont[i] = best;
+    rad[i] = Math.pow(s, 1 / pipeExponent); tips[i] = t; cont[i] = best;
   }
   // 樹齢に応じた幹の太さに合わせる。太い部分ほど大きく、枝先はそのままになるように対数で補間する
   const target = p.conifer ? 0.85 * (0.05 + 0.42 * Math.pow(p.g, 1.5)) * (S0(p).trunk ?? 1) : (0.03 + 0.5 * Math.pow(p.g, 1.3)) / 0.39 * (S0(p).dbh ?? 0.78) / 2;   // dbh：樹齢60年の胸高直径（m）。実測・資料の値（HANDOFF.md 参照）
@@ -116,9 +121,15 @@ function generate(p){
   // 幹の太さの目標だけに掛けると、対数の補間で幹ばかり太くなり、枝が細く見えた（ユーザーの指摘）
   { const m = p.trunkThick ?? 1;
     if (Math.abs(m - 1) > 1e-3) for (let i = 0; i < n; i++) rad[i] *= 1 + (m - 1) * THREE.MathUtils.smoothstep(rad[i], p.twig * 1.5, p.twig * 6); }
-  trunkBow({ n, px, py, pz, par, dx, dy, dz, cont }, p);
+  if(p.species==="ケヤキ") balanceLimbArea(rad,kids);
+  trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   trunkBend({ n, px, py, pz, dx, dy, dz, par, cont, rad }, p);
-  return { n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
+  spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
+  const tree = { broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
+  // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。
+  tree.growth = growthProfile(tree,p);
+  if(p.species==="ケヤキ") spreadZelkova(tree,p);
+  return tree;
 }
 
 /* ---------- 幹のゆるい曲がり ----------
@@ -144,6 +155,15 @@ function trunkBow(T, p){
   const L1 = Math.max(2.5, top * 0.55), L2 = Math.max(1.2, top * 0.21);
   const th1 = 0.075 * amt, th2 = 0.035 * amt;   // 向きの振れ幅（rad）。曲率 = 振れ幅 × 2π/波長
   const ph = [0, 1, 2, 3].map(i => hs(i) * Math.PI * 2), dir1 = hs(4) * Math.PI * 2, dir2 = dir1 + (0.4 + hs(5)) * Math.PI;
+  // ケヤキの下幹は根元と分岐を動かさず、中腹で緩く向きを変える。
+  const sweep = p.species==='ケヤキ' && !(p.useTrunkCurve && p.trunkCurve) ? amt*Math.min(0.18,top*0.009) : 0;
+  const arcHeight = Math.min(4.5,top*0.24);
+  // 受光の偏りで下幹を弓なりにし、分岐前で元の軸へ戻す。
+  const lean = T.lean;
+  const offset = s => s < arcHeight*0.62 ? 0.5*sweep*Math.sin(Math.PI*s/(arcHeight*0.62))**2 : 0;
+  function drift(s){
+    return s<arcHeight ? sweep*Math.sin(Math.PI*s/arcHeight)**2 : 0;
+  }
   const kap = sAlong => {
     const a = th1 * 2 * Math.PI / L1 * Math.sin(2 * Math.PI * sAlong / L1 + ph[0]), b = th2 * 2 * Math.PI / L2 * Math.sin(2 * Math.PI * sAlong / L2 + ph[1]);
     const c = 0.5 * th1 * 2 * Math.PI / L1 * Math.sin(2 * Math.PI * sAlong / (L1 * 1.3) + ph[2]);   // 直交する向きにも少し（平面の中だけで曲がらないように）
@@ -171,7 +191,12 @@ function trunkBow(T, p){
       } else A.copyWithin(i * 9, q * 9, q * 9 + 9);
       // 節の回転はその節から先に効かせる（節 i 自身の位置は親の回転で決まる）
       const [ex, ey, ez] = app(q * 9, ddx, ddy, ddz);
-      px[i] = px[q] + ex; py[i] = py[q] + ey; pz[i] = pz[q] + ez;
+      const shift=drift(along[i])-drift(along[q]);
+      px[i] = px[q] + ex+shift*Math.cos(dir1+0.95); py[i] = py[q] + ey; pz[i] = pz[q] + ez+shift*Math.sin(dir1+0.95);
+      if(lean && sweep){
+        const delta=offset(along[i])-offset(along[q]);
+        px[i]+=delta*lean.x; pz[i]+=delta*lean.z;
+      }
       const d = app(i * 9, dx[i], dy[i], dz[i]), dl = Math.hypot(d[0], d[1], d[2]) || 1;
       dx[i] = d[0] / dl; dy[i] = d[1] / dl; dz[i] = d[2] / dl;
     } else {

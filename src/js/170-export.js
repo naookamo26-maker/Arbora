@@ -12,6 +12,26 @@ function zipOne(name, data){
   v.setUint32(o, 0x06054b50, true); v.setUint16(o+8, 1, true); v.setUint16(o+10, 1, true); v.setUint32(o+12, C, true); v.setUint32(o+16, L + data.length, true);
   return out;
 }
+function woodPart(source, from, to){
+  const result=new THREE.BufferGeometry(), remap=new Int32Array(source.attributes.position.count).fill(-1);
+  const indices=source.index.array.slice(from,to);
+  let count=0;
+  for(let i=0;i<indices.length;i++){
+    const old=indices[i];
+    if(remap[old]<0) remap[old]=count++;
+    indices[i]=remap[old];
+  }
+  for(const [key,attr] of Object.entries(source.attributes)){
+    const size=attr.itemSize, data=new attr.array.constructor(count*size);
+    for(let i=0;i<remap.length;i++) if(remap[i]>=0){
+      for(let j=0;j<size;j++) data[remap[i]*size+j]=attr.array[i*size+j];
+    }
+    result.setAttribute(key,new THREE.BufferAttribute(data,size,attr.normalized));
+  }
+  result.setIndex(new THREE.BufferAttribute(indices,1));
+  return result;
+}
+
 function exportScene(){
   const g = new THREE.Group();
   // 風の骨（幹と主枝）を skin として書き出す。骨は静止した姿勢で作り直す（画面で揺れている骨は使わない）
@@ -28,7 +48,15 @@ function exportScene(){
     for (let i = 0; i < tc.count; i++) { const k = 0.35 + 0.65 * (ta ? ta.getX(i) : 1); vc[i*3] = tc.getX(i) * k; vc[i*3+1] = tc.getY(i) * k; vc[i*3+2] = tc.getZ(i) * k; }
     bg.setAttribute('color', new THREE.Float32BufferAttribute(vc, 3)); }
   const copyMaps = (src, dst) => { for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (src[k]) dst[k] = src[k]; dst.roughness = src.roughness; if (src.normalMap) dst.normalScale.copy(src.normalScale); return dst; };
-  const tm = asMesh(bg, copyMaps(barkMat, new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }))); tm.name = 'branches'; g.add(tm);
+  // 本体だけを選択できるよう、細枝と頂点配列も分離する。
+  const split = trunk.geometry.userData.junctions?.start ?? 0;
+  const woodMat = copyMaps(barkMat, new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }));
+  for (const [name,from,to] of [['trunk_main_roots',split,bg.index.count], ['branches',0,split]]) {
+    if (from===to) continue;
+    const mesh = asMesh(woodPart(bg,from,to),woodMat);
+    mesh.name=name;
+    g.add(mesh);
+  }
   if (leaves) {
     const src = leafGeo.index ? leafGeo.toNonIndexed() : leafGeo, sp = src.attributes.position, sn = src.attributes.normal, vc = sp.count;
     const pos = new Float32Array(vc * leaves.count * 3), nor = new Float32Array(pos.length), col = new Float32Array(pos.length), uvA = new Float32Array(vc * leaves.count * 2), su = src.attributes.uv;

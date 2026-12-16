@@ -1,25 +1,57 @@
-/* ---------- 枝の付け根：親の樹皮の模様を枝へ溶かす ---------- */
-// buildBranches が付け根の頂点に持たせた aUV2（xy＝親の樹皮UV、z＝重み）で、親の模様から枝の模様へ混ぜる。
-// 色・凹凸（法線）・粗さ・AOすべてを混ぜるので、付け根で模様が切り替わって見えない。
-// 風のシェーダー（windPatch）の onBeforeCompile を包む形にして、風の処理とは別のファイルに置く。
+// 木の静止座標を使い、幹・根・枝で同じ樹皮を共有する。溶接した断面の
+// UVの折り返しを避け、風で変形しても模様が表面を滑らないようにする。
 function jointPatch(mat){
-  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
-  mat.onBeforeCompile = (sh, r) => {
-    if (prev) prev(sh, r);
-    const C = THREE.ShaderChunk, mixT = (tex, uv) => `mix( texture2D( ${tex}, ${uv} ), texture2D( ${tex}, vUV2.xy ), vUV2.z )`;
-    sh.vertexShader = 'attribute vec3 aUV2; varying vec3 vUV2;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vUV2 = aUV2;');
-    sh.fragmentShader = 'varying vec3 vUV2;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', C.map_fragment.replace('texture2D( map, vMapUv )', mixT('map', 'vMapUv')))
-      .replace('#include <roughnessmap_fragment>', C.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )', mixT('roughnessMap', 'vRoughnessMapUv')))
-      .replace('#include <aomap_fragment>', C.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )', mixT('aoMap', 'vAoMapUv')))
-      .replace('#include <normal_fragment_maps>', C.normal_fragment_maps.replace('normal = normalize( tbn * mapN );', `normal = normalize( tbn * mapN );
-        #ifndef USE_TANGENT
-        { // 親の模様の法線：親のUVの向きから接空間を作り直して求め、重みで混ぜる
-          mat3 tbnP = getTangentFrame( - vViewPosition, nonPerturbedNormal, vUV2.xy );
-          vec3 mapP = texture2D( normalMap, vUV2.xy ).xyz * 2.0 - 1.0; mapP.xy *= normalScale;
-          normal = normalize( mix( normal, normalize( tbnP * mapP ), vUV2.z ) ); }
-        #endif`));
+  const prev=mat.onBeforeCompile, prevKey=mat.customProgramCacheKey;
+  const tile={value:0.45};
+  mat.userData.barkTile=tile;
+  mat.onBeforeCompile=(sh,r)=>{
+    prev.call(mat,sh,r);
+    sh.uniforms.barkTile=tile;
+    const vary='varying vec3 woodP; varying vec3 woodN; varying vec3 fracture;\n';
+    sh.vertexShader='attribute vec3 aUV2; '+vary+sh.vertexShader.replace('#include <uv_vertex>',
+      '#include <uv_vertex>\n woodP=position; woodN=normal; fracture=vec3(aUV2.xy,max(0.0,-aUV2.z));');
+    const C=THREE.ShaderChunk;
+    sh.fragmentShader=vary+`
+      uniform float barkTile;
+      vec3 barkCoord(){
+        vec3 p=woodP/barkTile;
+        // 大きなうねりで同じ剥離模様の縦並びを崩す。
+        return p+0.14*sin(p.yzx*1.5+p.zxy)+0.055*sin(p.zxy*3.4);
+      }
+      vec3 barkWeights(){
+        vec3 w=woodN*woodN; w*=w;
+        return w/max(0.00001,w.x+w.y+w.z);
+      }
+      vec4 barkSample(sampler2D tex){
+        vec3 p=barkCoord(), w=barkWeights();
+        return w.x*texture2D(tex,p.zy)+w.y*texture2D(tex,p.xz)+w.z*texture2D(tex,p.xy);
+      }
+      vec4 woodColor(sampler2D tex){
+        vec4 base=barkSample(tex);
+        if(fracture.z<0.01) return base;
+        vec2 q=fracture.xy;
+        float r=length(q+vec2(0.08,0.04));
+        float grain=sin(41.0*r+1.2*sin(q.y*9.0)+0.5*sin(q.x*27.0));
+        float fibres=sin(98.0*q.x+7.0*q.y)*sin(51.0*q.x);
+        vec3 cut=vec3(0.49,0.36,0.25)*(0.89+0.12*grain+0.09*fibres);
+        return mix(base,vec4(cut,1.0),smoothstep(0.60,0.94,fracture.z));
+      }
+    `+sh.fragmentShader
+      .replace('#include <map_fragment>',C.map_fragment.replace('texture2D( map, vMapUv )','woodColor(map)'))
+      .replace('#include <roughnessmap_fragment>',C.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )','barkSample(roughnessMap)'))
+      .replace('#include <aomap_fragment>',C.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )','barkSample(aoMap)'))
+      .replace('#include <normal_fragment_maps>', `
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          vec3 pWood=barkCoord(), wWood=barkWeights();
+          vec3 nWood=vec3(0.);
+          ${['zy','xz','xy'].map((uv,i)=>`{
+            vec3 sampleN=texture2D(normalMap,pWood.${uv}).xyz*2.0-1.0;
+            sampleN.xy*=normalScale;
+            nWood+=wWood[${i}]*(getTangentFrame(-vViewPosition,nonPerturbedNormal,pWood.${uv})*sampleN);
+          }`).join('\n')}
+          normal=normalize(nWood+0.01*nonPerturbedNormal);
+        #endif`);
   };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '-joint';
+  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-wood';
   return mat;
 }
