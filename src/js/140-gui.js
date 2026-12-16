@@ -18,6 +18,7 @@ gui.add({ resetShape(){
   Object.assign(P, shapeDefaults(P.species));
   refresh(); reF();
 } }, 'resetShape').name('樹形の数値を標準に戻す');
+const blossomCtl=gui.add(P,'blossom').name('サクラの開花').onChange(()=>{syncOptions(); re();});
 const growthUI = gui.addFolder('樹形と成長');
 growthUI.add(P, 'upright', 0, 1, 0.01).name('枝の立ち上がり（縦長さ）').onFinishChange(reF);
 growthUI.add(P, 'open', 0, 1, 0.01).name('孤立木（周りの開け具合）').onFinishChange(reF);
@@ -86,19 +87,21 @@ foliage.add(P, 'leafDroop', 0, 1, 0.01).name('葉の垂れ下がり').onFinishCh
 
 function syncOptions(){
   const S = SPECIES[P.species], cone = S.kind === 'conifer';
+  blossomCtl.show(P.species==='サクラ' && P.leaves);
+  const blooming=P.species==='サクラ' && P.blossom;
   const needle = cone || S.needle;
   const visible = {
     leader: !cone, open: !cone, sunTop: !cone, bend: !cone, tipDensity: !cone,
     tropism: cone, growthRelief: P.species === 'ケヤキ',
-    leafZone: cone, leafTilt: !needle, twigs: !needle,
-    photoLeaf: P.textures && PHOTO_SHAPES.includes(S.leafShape)
+    leafSize: !blooming, leafZone: cone, leafTilt: !needle, twigs: !needle && !blooming,
+    photoLeaf: !blooming && P.textures && PHOTO_SHAPES.includes(S.leafShape)
   };
   for (const c of [...growthUI.controllers, ...woodUI.controllers, ...foliage.controllers]) {
     c.show((c.parent !== foliage || c.property === 'leaves' || P.leaves) && (visible[c.property] ?? true));
   }
   for (const c of gR.controllers) c.show(P.roots || ['roots','rootRise','rootSurface'].includes(c.property));
   for (const c of g3.controllers) {
-    if (['leafColor','leafVar','sunTint','clump','translucency'].includes(c.property)) c.show(P.leaves);
+    if (['leafColor','leafVar','sunTint','clump','translucency'].includes(c.property)) c.show(P.leaves && !(blooming && ['leafColor','leafVar','sunTint'].includes(c.property)));
   }
   crownBtn.show(!cone); crownCtl.show(!cone && !!P.crown);
   tcShow(); rockShow();

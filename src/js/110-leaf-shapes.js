@@ -57,6 +57,30 @@ function bladeGeo(blades){
   g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
+// クロマツの短枝。二本の針葉が同じ基部から開き、枝先の周りを螺旋状に巡る。
+function pineShootGeo(){
+  const pos=[],uv=[],R=rng(841);
+  const tri=(a,b,c)=>{pos.push(...a,...b,...c);uv.push(0.3,0,0.7,0,0.5,1);};
+  for(let i=0;i<9;i++){
+    const t=i/9, y=t*0.88, az=i*2.39996;
+    const pitch=1.14-0.74*t+0.14*R(), length=0.6+0.28*R();
+    for(const sign of [-1,1]){
+      const a=az+sign*0.115, x=Math.cos(a), z=Math.sin(a);
+      const w=0.013, reach=Math.sin(pitch)*length;
+      tri([-z*w,y,x*w],[z*w,y,-x*w],[x*reach,y+length*Math.cos(pitch),z*reach]);
+    }
+  }
+  for(let i=0;i<2;i++){
+    const a=0.017*i,b=0.017*(1-i);
+    tri([a,0,b],[-a,0,-b],[a,0.82,b]);
+    tri([-a,0,-b],[-a,0.82,-b],[a,0.82,b]);
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.computeVertexNormals();
+  return geo;
+}
 const LEAF_SHAPES = {
   // 楕円形で先がとがる（ケヤキ・ブナ）
   ovate:    () => shapeGeo(symLeaf(y => 0.2 * Math.pow(Math.sin(Math.PI * Math.pow(y, 0.85)), 0.8), 4)),
@@ -76,7 +100,7 @@ const LEAF_SHAPES = {
     const o2 = out.map(([x, y]) => [x, y, Math.atan2(y - 0.45, x)]).sort((p, q) => p[2] - q[2]).map(([x, y]) => [x, y]);
     return shapeGeo(o2, 0.45, 0.06); },
   // 2〜3本ずつ束になった長い針葉（マツ）
-  pine:     () => bladeGeo([[0, 0, -0.18, 1, 0.022], [0, 0, 0, 1.05, 0.022], [0, 0, 0.18, 1, 0.022]]),
+  pine: pineShootGeo,
   // 小枝のまわりに短い針葉がらせん状につく（スギ）
   cedar:    () => bladeGeo([[0, 0, 0, 1, 0.025], ...Array.from({ length: 8 }, (_, i) => [0, 0.1 + i * 0.1, (i % 2 ? 1 : -1) * 0.7, 0.22 - i * 0.012, 0.022])]),
   // 平たい小枝の両側に針葉が櫛の歯のように並ぶ（モミ）
@@ -173,9 +197,48 @@ function twigGeo(srcs, opp, seed){
   return g;
 }
 // 樹種の葉の房。複雑な形ほど1房の枚数を減らして三角形の数をそろえる
-function speciesLeafGeo(S){
+// 一つの短枝から三輪。花柄の先で向きと開き方を変える。
+function cherryBlossoms(){
+  const pos=[], colors=[], uv=[];
+  const base=new THREE.Color('#b44769'), edge=new THREE.Color('#fff4f7');
+  const gold=new THREE.Color('#eabb69'), stem=new THREE.Color('#884659');
+  function tri(a,b,c,x,y,z){
+    for(const v of [a,b,c]) pos.push(v.x,v.y,v.z);
+    for(const col of [x,y,z]) colors.push(col.r,col.g,col.b);
+    uv.push(0.5,0,0,1,1,1);
+  }
+  const V=THREE.Vector3;
+  for(let k=0;k<3;k++){
+    const angle=k*2.39996;
+    const axis=new V(Math.cos(angle),1.25+0.35*k,Math.sin(angle)).normalize();
+    const center=axis.clone().multiplyScalar(0.46+k*0.08);
+    const x=new V(-Math.sin(angle),0,Math.cos(angle));
+    const z=new V().crossVectors(x,axis);
+    const origin=new V();
+    for(const v of [x,z]) tri(origin.clone().addScaledVector(v,-0.012),origin.clone().addScaledVector(v,0.012),center,stem,stem,base);
+    const point=(a,r,h)=>center.clone().addScaledVector(x,r*Math.cos(a)).addScaledVector(z,r*Math.sin(a)).addScaledVector(axis,h);
+    for(let j=0;j<5;j++){
+      const a=2*Math.PI*j/5+angle;
+      const ring=[[-0.59,0.20,0.035],[-0.46,0.31,0.09],[-0.17,0.36,0.105],
+                  [0,0.307,0.085],[0.17,0.36,0.11],[0.46,0.31,0.08],[0.59,0.20,0.048]]
+        .map(([delta,r,h])=>point(a+delta,r,h*(0.85+k*0.2)));
+      for(let i=1;i<ring.length;i++) tri(center,ring[i],ring[i-1],base,edge,edge);
+      tri(point(a,0.01,0.015),point(a+0.25,0.096,0.09),point(a-0.25,0.096,0.09),base,gold,gold);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.computeVertexNormals();
+  return g;
+}
+
+function speciesLeafGeo(S,p=P){
+  if(p.species==='サクラ' && p.blossom) return leafGeoCache.blossom ??= cherryBlossoms();
   const photo = photoLeafOn(S), tw = twigOn(S), k = S.leafShape + ':' + S.cluster + (photo ? ':photo' : '') + (tw ? ':twig' + !!S.opp : '');
   if (leafGeoCache[k]) return leafGeoCache[k];
+  if(S.leafShape==='pine') return (leafGeoCache[k]=pineShootGeo());
   if (tw) {
     const src = photo ? [0, 4, 2, 1, 5, 3, 6, 7, 8].map(i => photoLeafGeo(LEAFSET[i], S.leafShape === 'ovate' ? 0.72 : 0.9)) : [LEAF_SHAPES[S.leafShape]()];
     return (leafGeoCache[k] = twigGeo(src, !!S.opp, 11));
@@ -250,6 +313,7 @@ function colorLeaves(){
     c.setHSL(hsl.h - 0.035 * Math.max(t, 0) + 0.012 * Math.max(-t, 0) + (q[0] + wl * (R()-0.5)) * P.leafVar * 0.6,
       THREE.MathUtils.clamp(hsl.s + 0.06 * t + (q[1] + wl * (R()-0.5)) * P.leafVar, 0, 1),
       THREE.MathUtils.clamp(hsl.l * (1 + 0.28 * t) + (q[2] + wl * (R()-0.5)) * P.leafVar * 1.5, 0, 1));
+    if(P.species==='サクラ' && P.blossom) c.setRGB(1,0.95+q[1]*0.1,0.98+q[2]*0.04);
     leaves.setColorAt(i, c);
   }
   leaves.instanceColor.needsUpdate = true;

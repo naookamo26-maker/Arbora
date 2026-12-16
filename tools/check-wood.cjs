@@ -14,6 +14,7 @@ cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:
   {species:'ケヤキ',age:25,seed:12,growthRelief:0},
   {species:'ケヤキ',age:28,seed:17,growthRelief:1.6,rootSurface:'rock'});
 cases.push(...Object.keys(SPECIES).map(species=>({species,age:species==='マツ'?60:36,breakage:true})));
+cases.push({species:'サクラ',age:50},{species:'マツ',age:60});
 for (const options of cases) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),...options});

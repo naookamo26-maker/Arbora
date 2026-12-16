@@ -72,7 +72,10 @@ function exportScene(){
         // 房の法線を混ぜて書き出す（ゲームエンジンでも房が塊として光る）
         if (cn && cn.itemSize === 4) { v.lerp(cw.set(cn.getY(i), cn.getZ(i), cn.getW(i)), P.clump).normalize(); }
         nor[o] = v.x; nor[o+1] = v.y; nor[o+2] = v.z;
-        { const k = 0.35 + 0.65 * (la ? la.getX(i) : 1); col[o] = c.r * k; col[o+1] = c.g * k; col[o+2] = c.b * k; }
+        { const k = 0.35 + 0.65 * (la ? la.getX(i) : 1); const tint=src.attributes.color;
+          col[o] = c.r * k * (tint?.getX(j) ?? 1);
+          col[o+1] = c.g * k * (tint?.getY(j) ?? 1);
+          col[o+2] = c.b * k * (tint?.getZ(j) ?? 1); }
         if (sk) { skI[(i * vc + j) * 4] = lsk.getX(i); skW[(i * vc + j) * 4] = 255; }   // 葉は付く枝の骨1本に乗る
         if (su) { uvA[(i * vc + j) * 2] = su.getX(j); uvA[(i * vc + j) * 2 + 1] = su.getY(j); }
       }
