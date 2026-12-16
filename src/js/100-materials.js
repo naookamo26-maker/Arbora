@@ -210,13 +210,18 @@ function barkTint(){
 }
 function applyTextures(){
   barkMat.userData.barkTile.value=BARK2.tile(bark2Name());
-  const photo = photoLeafOn(SPECIES[P.species]);
-  const key = [P.textures, P.species, photo, !!LEAFTEX.tex].join('|');
+  const blooming=P.species==='サクラ' && P.blossom;
+  const photo = !blooming && photoLeafOn(SPECIES[P.species]);
+  const key = [P.textures, P.species, blooming, photo, !!LEAFTEX.tex].join('|');
   if (key === MAT.key) { barkMat.color.copy(barkTint()); return; }
   MAT.key = key;
   for (const [mat, kind, rough, ns] of [[barkMat, 'bark', 0.9, 1], [leafMat, 'leaf', 0.7, 0.5]]) {
     for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!LEAFTEX.tex || !Object.values(LEAFTEX.tex).includes(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
+    if(kind==='leaf'){
+      mat.vertexColors=blooming;
+      if(blooming){ mat.needsUpdate=true; continue; }
+    }
     if (P.textures && kind === 'bark' && bark2Name()) {
       // 樹種ごとの専用の樹皮（1024px、実寸に合わせて貼る）。一度作った樹種は使い回す
       const B = bark2Get(bark2Name());

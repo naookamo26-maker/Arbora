@@ -76,6 +76,7 @@ function generate(p){
     simCache.st = simBroadleaf(p.sim, p.age, simCache.st);
     T = viewAt(simCache.st, p.age);
   }
+  shapeHabit(T,p);
   const light = T.light || null;
   const { px, py, pz, par, dx, dy, dz, kids } = T;
   // パイプモデル：親の断面積は子の和（r^e = Σ r_child^e）
@@ -117,6 +118,18 @@ function generate(p){
       rad[i] = Math.max(floor, R0 * f);
     }
     for (let i = 1; i < n; i++) rad[i] = Math.min(rad[i], rad[par[i]]); }
+  // 成熟したクロマツは古い軸ほど肥大させる。全体の太さ倍率とは独立し、
+  // 母枝から先へ滑らかに減衰させ、先端径を維持する。
+  if(p.species==='マツ'){
+    const maturity=THREE.MathUtils.smoothstep(p.age,8,57);
+    const base=rad[0];
+    for(let i=0;i<n;i++){
+      const wood=THREE.MathUtils.smoothstep(rad[i]/base,0.06,0.95);
+      const old=THREE.MathUtils.smoothstep(T.young[i],3,22);
+      rad[i]*=1+maturity*old*(0.19*THREE.MathUtils.smoothstep(rad[i],p.twig,0.055)+0.36*wood);
+      if(i) rad[i]=Math.min(rad[i],rad[par[i]]);
+    }
+  }
   // 幹の太さ（倍率）：幹と枝を同じ割合で太く（細く）する。枝先の小枝（太さ twig の数倍まで）だけは元の太さへ戻していく。
   // 幹の太さの目標だけに掛けると、対数の補間で幹ばかり太くなり、枝が細く見えた（ユーザーの指摘）
   { const m = p.trunkThick ?? 1;
@@ -125,7 +138,7 @@ function generate(p){
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   trunkBend({ n, px, py, pz, dx, dy, dz, par, cont, rad }, p);
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
-  const tree = { broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, young: T.young || null };
+  const tree = { broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。
   tree.growth = growthProfile(tree,p);
   if(p.species==="ケヤキ") spreadZelkova(tree,p);

@@ -15,6 +15,7 @@ function buildBranches(T, p){
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
   let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
+  const cherryAge=p.species==='サクラ' ? THREE.MathUtils.smoothstep(p.age,12,62) : 0;
   // 枝ごとの揺れ：sin(ωt+φ) の重ね合わせを A·sin(ωt) + B·cos(ωt) にまとめ、親の揺れを子へ受け継ぐ
   const SR = rng(p.seed * 13 + 7);
   T.swA = new Float32Array(T.n * 3); T.swB = new Float32Array(T.n * 3);
@@ -261,6 +262,12 @@ function buildBranches(T, p){
         const sw = 0.6 * vnoise1(KN.sd, u) + 0.4 * vnoise1(KN.sd + 7, u * 2.7);    // ふくらみとくびれ
         kn = { off: 0.025 * a, m: 0.08 * a * sw, e2: 0.06 * a * (0.6 + 0.4 * vnoise1(KN.sd + 3, u * 0.7)), p2: Math.PI * vnoise1(KN.sd + 11, u * 0.5),
           e3: 0.045 * a * vnoise1(KN.sd + 5, u * 1.3), p3: Math.PI * vnoise1(KN.sd + 13, u * 0.6) };
+        // 古いサクラの幹の筋と、枝の痕に似た局所的なふくらみ。
+        if(cherryAge && (s===0 || T.order?.[s]===1)){
+          kn.age=cherryAge*fade*THREE.MathUtils.smoothstep(rs[i],0.055,0.23)*KNb;
+          kn.angle=KN.sd+KN.al*1.45;
+          kn.scar=Math.pow(Math.max(0,Math.cos(KN.al*5.4+KN.sd)),5);
+        }
         KN.rings.add(i); if (!KN.base) KN.base = rs[i];   // 根元側の太さ。凸凹でこれより太くはしない（「幹の凸凹」を上げても、上が根元より太くならないように）
       }
       const profile=s===0 && T.growth && rs[i]>0.12*maxR
@@ -292,6 +299,10 @@ function buildBranches(T, p){
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
         if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
+        if(kn?.age){
+          const side=Math.max(0,Math.cos(th-kn.angle));
+          rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+0.17*kn.scar*side**6);
+        }
         if(profile) rr*=profile(nx,nz);
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz, cf = 1;

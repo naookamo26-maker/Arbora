@@ -14,6 +14,8 @@ function leafMatrices(T, p){
   const R = rng(p.seed * 31 + 5);
   const out = [];
   const t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3(), o = new THREE.Vector3(), ax = new THREE.Vector3(), side = new THREE.Vector3(), nn = new THREE.Vector3();
+  const pine=p.species==='マツ', cherry=p.species==='サクラ';
+  const blooming=cherry && p.blossom;
   const tilt = THREE.MathUtils.degToRad(p.leafTilt);
   // 葉の房：枝先から測った広がりが D 以下の小枝のまとまりを1つの房とする（その親はもっと大きい）。
   // 長い枝の途中の葉は、D 四方の格子で房に分ける
@@ -63,11 +65,11 @@ function leafMatrices(T, p){
   // 葉の上限を超えるときは、途中で打ち切らずに全体を同じ割合で減らす（樹冠の一部だけ葉がなくなるのを防ぐ）
   let sum = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) sum += rawOf(i);
   // 小枝：1つに葉が twigLeaves 枚。葉の総数は房のときと同じにして、置く数を減らす
-  const SP = SPECIES[p.species], TW = !p.needle && twigOn(SP), perK = TW ? SP.cluster / twigLeaves(SP) : 1;
+  const SP = SPECIES[p.species], TW = !blooming && !p.needle && twigOn(SP), perK = TW ? SP.cluster / twigLeaves(SP) : 1;
   sum *= perK;
   // 葉の三角形の総数にも上限を設ける（約140万）。スマホ（Pixel など）のGPUは1フレームに描ける三角形の量に限りがあり、
   // 超えると葉ではなく幹や枝の頂点まで飛んで壊れる。小枝や写真の葉は1つあたりの三角形が多いので、そのぶん置く数を減らす
-  const triPer = Math.max(1, speciesLeafGeo(SP).attributes.position.count / 3);
+  const triPer = Math.max(1, speciesLeafGeo(SP,p).attributes.position.count / 3);
   const capK = Math.min(1, Math.min(TW ? 58000 * perK : 58000, 1.4e6 / triPer) / Math.max(1, sum));   // 1つの描画で65535枚を超えると、一部の端末（モバイルGPU）で頂点が壊れて表示されるため6万枚未満に抑える
   let k = 0;
   for (let i = 1; i < T.n; i++) {
@@ -83,8 +85,17 @@ function leafMatrices(T, p){
       const th = k * GOLDEN;
       o.copy(n).multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th));
       ax.copy(o).multiplyScalar(Math.sin(tilt)).addScaledVector(t, Math.cos(tilt));
+      if (blooming) ax.addScaledVector(t,0.25);
       if (TW && m === 0 && !T.kids[i].length) ax.copy(t).addScaledVector(o, 0.25);   // 枝先の小枝は枝の延長に付く
-      ax.y -= p.leafDroop * (TW ? 0.5 : 1); if (p.needle) ax.y *= 0.35; ax.normalize();  // 針葉樹の葉は水平に広がる
+      if(pine){
+        // 針葉を支える新梢は枝の上面から光へ立ち上がる。
+        ax.multiplyScalar(0.62).addScaledVector(t,0.32);
+        ax.y=Math.abs(ax.y)*0.6+0.55-0.3*p.leafDroop;
+      }else{
+        ax.y -= p.leafDroop * (TW ? 0.5 : 1);
+        if(p.needle) ax.y*=0.35;
+      }
+      ax.normalize();
       if (TW) {
         // 小枝の面（葉の面）を空へ向ける：上向きのベクトルから軸の成分を除いた向きを法線にする。少しだけばらつかせる
         nn.set((R() - 0.5) * 0.5, 1, (R() - 0.5) * 0.5).addScaledVector(ax, -ax.y);
@@ -94,11 +105,14 @@ function leafMatrices(T, p){
       side.crossVectors(ax, o); if (side.lengthSq() < 1e-6) side.set(1,0,0); side.normalize();
       nn.crossVectors(side, ax).normalize();
       }
-      const sc = p.leafSize * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
+      const sc = (blooming ? 0.135 : p.leafSize) * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
       const m4 = new THREE.Matrix4().makeBasis(side.clone().multiplyScalar(sc), ax.clone().multiplyScalar(sc), nn.clone().multiplyScalar(sc));
       const f = R();
-      m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
-      if (p.spray) {
+      if(pine || cherry){
+        const q=T.par[i], u=pine ? 0.85*f*f : f;
+        m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);
+      }else m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
+      if (p.spray && !pine && !cherry) {
         // シミュレーションしない細かな小枝の分：枝のまわりに房状に散らして、樹冠の密度を出す（小枝そのものが広がるので控えめ）
         const rr = p.spray * (TW ? 0.5 : 1) * (1 + 0.5 * sh) * Math.sqrt(R());
         m4.elements[12] += o.x * rr + t.x * p.spray * 0.6 * R(); m4.elements[13] += o.y * rr + t.y * p.spray * 0.6 * R(); m4.elements[14] += o.z * rr + t.z * p.spray * 0.6 * R();
@@ -117,7 +131,7 @@ function leafMatrices(T, p){
   if (out.length) { gx /= out.length; gy /= out.length; gz /= out.length; }
   const ids = new Map(); let nid = 0;
   for (const [key, c] of cen) { c[0] /= c[3]; c[1] /= c[3]; c[2] /= c[3]; ids.set(key, nid++); }
-  const tight = p.clumpTight ?? 0.25, v = new THREE.Vector3(), w = new THREE.Vector3();
+  const tight = (pine || cherry) ? 0 : (p.clumpTight ?? 0.25), v = new THREE.Vector3(), w = new THREE.Vector3();
   for (const m of out) {
     const c = cen.get(m.clump), e = m.elements;
     if (c[3] > 2) { e[12] += (c[0] - e[12]) * tight; e[13] += (c[1] - e[13]) * tight; e[14] += (c[2] - e[14]) * tight; }

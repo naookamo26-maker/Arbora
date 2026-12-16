@@ -171,11 +171,20 @@ function simYear(st, p){
   // 枝下高（幹だけが見える高さ）は樹齢とともに上がる
   // 孤立木で枝が下りてよい高さの下限（樹高とともに上がる）
   const floorH = Math.max(1.2, 0.22 * (st.topH || 0)) * p.open;
+  // サクラの古い枝は折れた翌年に無芽と判定されてもすぐには脱落しない。
+  // 残存期間中は折れ口を支える枝だけを自然落枝の対象から外す。
+  const retained=new Set();
+  if(p.species==='サクラ' && T.broken){
+    for(const [cut,event] of T.broken) if(alive(cut) && y-event.year<=7){
+      for(let i=cut;i>0;i=T.par[i]) retained.add(i);
+    }
+  }
   const clearH = p.clearFrac * (0.5 + 0.9 * (1 - Math.exp(-y / 40))) * (st.topH || 0);
   for (let i = 1; i < n; i++) {
     if (!alive(i)) continue;
     const pr = T.par[i];
     if (T.dead[pr] !== Infinity) { T.dead[i] = y; continue; }
+    if (retained.has(i)) continue;
     if (T.lat[pr] !== i && T.lat2[pr] !== i) continue;   // 側枝の付け根だけを判定
     const age = y - T.born[i];
     const shade = nb[i] > 0 ? Qn[i] / nb[i] : 0;
@@ -221,7 +230,7 @@ function simYear(st, p){
     for (const i of sc) {
       // すでに大きく育った枝は落とさない（太い枝が急に消えて樹冠が欠けるのを防ぐ）。整理は枝がまだ小さいうちに行う
       const small = cnt[i] < 0.3 * cnt[sc[0]];
-      if (small && (kept.length >= p.scaf || kept.some(k => Math.abs(T.py[k] - T.py[i]) < p.scafGap))) T.dead[i] = y; else kept.push(i);
+      if (small && !retained.has(i) && (kept.length >= p.scaf || kept.some(k => Math.abs(T.py[k] - T.py[i]) < p.scafGap))) T.dead[i] = y; else kept.push(i);
     }
     // 主枝から出る2段目の太い枝も同じように整理する。分岐はふつう片方が太い続きの枝、もう片方が細い側枝になり、
     // 太い側枝が何本も並ぶことは少ない。各主枝の太い側枝は p.scaf2 本までとし、近すぎるものは落とす
@@ -235,7 +244,7 @@ function simYear(st, p){
       const k2 = [];
       for (const c of sub) {
         const small = cnt[c] < 0.3 * cnt[sub[0]];
-        if (small && cnt[c] > 6 && (k2.length >= p.scaf2 * 1.8 || k2.some(q => dist(q, c) < p.scafGap * 0.5))) T.dead[c] = y; else if (cnt[c] > 6) k2.push(c);
+        if (small && !retained.has(c) && cnt[c] > 6 && (k2.length >= p.scaf2 * 1.8 || k2.some(q => dist(q, c) < p.scafGap * 0.5))) T.dead[c] = y; else if (cnt[c] > 6) k2.push(c);
       }
     }
   }
@@ -393,7 +402,7 @@ function simYear(st, p){
       // 主軸の頂芽はこの高さで止め、すぐ下の節の側芽を必ず付けて、ほぼ同格の主枝に分かれさせる
       // 幹のカーブがあるときは、主軸はカーブの先端まで伸び続け、先端で止まる（分かれ目の高さでは止めない）。
       // 分かれ目からの主枝はそのまま出るので、カーブに沿った幹の途中から主枝が分かれる形になる
-      if (ord === 0 && p.forkH > 0 && (st.tc ? st.tcK * st.tc.ds >= st.tc.L - 0.5 * len : T.py[j] + uy * len > p.forkH * (p.fountain > 0 ? 2.2 : 1))) { if (s === 0) return false; stop = true; break; }
+      if (ord === 0 && p.forkH > 0 && (st.tc ? st.tcK * st.tc.ds >= st.tc.L - 0.5 * len : T.py[j] + uy * len > p.forkH * (p.fountain > 0 ? 2.2 : p.species==='サクラ' ? 1.24 : 1))) { if (s === 0) return false; stop = true; break; }
       const c = addNode(st, T.px[j] + ux * len, T.py[j] + uy * len, T.pz[j] + uz * len, j, ux, uy, uz, ord, y);
       if (s === 0 && newAxis) { if (newAxis === 2) T.lat2[j] = c; else T.lat[j] = c; T.vf[c] = 1 + (R() - 0.5) * 1.2 * p.rough; T.phy[c] = R() * Math.PI * 2; }
       else { T.next[j] = c; T.phy[c] = T.phy[j]; T.wx[c] = wx_; T.wy[c] = wy_; T.wz[c] = wz_; }
@@ -408,7 +417,10 @@ function simYear(st, p){
       // ケヤキは下段の主枝を外へ、上段を中央へ向ける。二次枝は主枝より広く開く。
       const scaffold = p.fountain > 0 && ord === 0;
       const tier = scaffold ? THREE.MathUtils.smoothstep(T.py[c]/p.forkH,0.8,1.8) : 0;
-      const bA = scaffold ? 0.36 - 0.25*tier + 0.16*R()
+      // ソメイヨシノの低い分岐。古い下枝ほど横に出し、上段には立つ枝を残す。
+      const cherry = p.species==='サクラ' && ord===0;
+      const bA = cherry ? p.beta+0.08-0.46*THREE.MathUtils.smoothstep(T.py[c]/p.forkH,0.61,1.24)
+        : scaffold ? 0.36 - 0.25*tier + 0.16*R()
         : Math.min(p.beta + p.spread * ord + (p.fountain && ord===1 ? 0.12 : 0), 1.31);
       const ph = T.phy[c], cb = Math.cos(bA), sb = Math.sin(bA);
       let ox = Math.cos(ph) * px_ + Math.sin(ph) * qx, oy = Math.cos(ph) * py_ + Math.sin(ph) * qy, oz = Math.cos(ph) * pz_ + Math.sin(ph) * qz;
@@ -420,7 +432,7 @@ function simYear(st, p){
       // 側芽は枝先寄りほど芽吹きやすい（The Grove の Grow：強い枝は先端の近くから側枝を出す）。
       // 1年に何節も伸びた強い枝では、根元側の節の芽は少なく、先の方に側枝が集まる
       // ほうき形（ケヤキ）：分かれ目より下の幹には枝を出さず（街路樹・公園木の枝下）、分かれ目の近くからは主枝がまとめて出る
-      const acro = (ord === 0 && p.forkH > 0 && T.py[c] < p.forkH * 0.8) ? 0 : (ord === 0 && p.forkH > 0) ? 1 / Math.max(0.01, p.budP) : k <= 2 || ord === 0 ? 1 : 0.35 + 0.65 * Math.pow((s + 1) / k, 1.5);
+      const acro = (ord === 0 && p.forkH > 0 && T.py[c] < p.forkH * (p.species==='サクラ' ? 0.61 : 0.8)) ? 0 : (ord === 0 && p.forkH > 0) ? 1 / Math.max(0.01, p.budP) : k <= 2 || ord === 0 ? 1 : 0.35 + 0.65 * Math.pow((s + 1) / k, 1.5);
       if (R() < p.budP * acro) { const d = [cb * ux + sb * ox, cb * uy + sb * oy, cb * uz + sb * oz, 0]; if (!inward(d[0], d[2])) T.lb[c] = d; }
       // 同一節から対になる枝を出すのは対生樹種のみ。ケヤキは互生を保つ。
       if (p.opp && R() < p.budP * acro) {
@@ -517,12 +529,14 @@ function viewAt(st, year){
   const T = st.T, n = T.px.length, map = new Int32Array(n).fill(-1), U2 = newTree();
   U2.lean = st.lean;
   U2.young = [];
+  U2.order = [];
   U2.broken = new Map();
   for (let i = 0; i < n; i++) {
     if (T.born[i] > year || T.dead[i] <= year) continue;
     if (i && map[T.par[i]] < 0) continue;
     map[i] = U2.add(T.px[i], T.py[i], T.pz[i], i ? map[T.par[i]] : -1, T.dx[i], T.dy[i], T.dz[i]);
     if(T.broken?.has(i)) U2.broken.set(map[i],T.broken.get(i));
+    U2.order.push(T.ord[i]);
     U2.young.push(year - T.born[i]);
   }
   return U2;
