@@ -7,7 +7,7 @@ const make = new Function('THREE',code+`
   const spread=spreadZelkova;
   return (seed,age,enabled)=>{
     spreadZelkova=enabled ? spread : ()=>{};
-    return generate(derive({...P,age,seed}));
+    return generate(derive({...P,species:"ケヤキ",...speciesDefaults("ケヤキ"),age,seed}));
   };`)(require('three'));
 const length = (t,i,q) => Math.hypot(t.px[i]-t.px[q],t.py[i]-t.py[q],t.pz[i]-t.pz[q]);
 for(const seed of [12,17,42]){
@@ -38,7 +38,7 @@ console.log('巻き戻し・再成長 OK');
 // 主軸候補の交代を年次シミュレーションで検査する。
 const history = new Function('THREE',code+`
   return seed=>{
-    const p=derive({...P,seed}).sim;
+    const p=derive({...P,species:"ケヤキ",...speciesDefaults("ケヤキ"),seed}).sim;
     let st;
     const leaders=new Set();
     for(let year=1;year<=36;year++){

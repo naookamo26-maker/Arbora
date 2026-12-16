@@ -36,7 +36,7 @@ const woodUI = gui.addFolder('幹と主枝');
 woodUI.add(P, 'trunkThick', 0.3, 3, 0.01).name('幹の太さ（倍率）').onFinishChange(re);
 woodUI.add(P, 'trunkBend', 0, 3, 0.01).name('幹の曲がり（ゆるい弧）').onFinishChange(re);
 woodUI.add(P, 'growthRelief', 0, 1.6, 0.05).name('ケヤキの成長による隆起').onFinishChange(re);
-woodUI.add(P, 'knobby', 0, 3, 0.01).name('幹の凸凹（ふくらみ・ゆがみ）').onFinishChange(re);
+woodUI.add(P, 'knobby', 0, 6, 0.01).name('幹の凸凹（ふくらみ・ゆがみ）').onFinishChange(re);
 woodUI.add(P, 'flare', 0, 2, 0.05).name('根元の張り出し（樹種比）').onFinishChange(re);
 woodUI.add(P, 'twig', 0.003, 0.03, 0.001).name('枝先の半径 (m)').onFinishChange(re);
 woodUI.close();

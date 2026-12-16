@@ -179,6 +179,8 @@ function simYear(st, p){
       for(let i=cut;i>0;i=T.par[i]) retained.add(i);
     }
   }
+  // 開けた場所のマツは、幹の下部でも明るい側枝を残す。
+  const pineOpen=p.species==='マツ' ? p.open : 0;
   const clearH = p.clearFrac * (0.5 + 0.9 * (1 - Math.exp(-y / 40))) * (st.topH || 0);
   for (let i = 1; i < n; i++) {
     if (!alive(i)) continue;
@@ -188,6 +190,8 @@ function simYear(st, p){
     if (T.lat[pr] !== i && T.lat2[pr] !== i) continue;   // 側枝の付け根だけを判定
     const age = y - T.born[i];
     const shade = nb[i] > 0 ? Qn[i] / nb[i] : 0;
+    const sun=pineOpen*THREE.MathUtils.smoothstep(shade,0.18,0.68);
+    const localClear=clearH*(1-0.32*sun);
     // 大きな枝ほど落ちにくくする（太い枝がある年に突然消えると、別の木のように見えてしまう）。
     // 幹の下のほうの枝は、まだ小さいうちに落として幹を見せる
     const big = Math.min(1, cnt[i] / 120);
@@ -201,7 +205,7 @@ function simYear(st, p){
     // 孤立木：低い位置の側枝で、枝分かれが少ないまま長く伸びたものは落とす（細い枝が単独で水平に長く伸び続けないように）
     // 樹冠の下端より下から出ている側枝は、木が育つにつれて自然に落ちる（幹の下のほうを見せる）
     const lowWhip = p.open > 0 && age >= 3 && ((T.py[i] < floorH * 1.8 && depth[i] >= 6 && depth[i] > 1.3 * tipN[i]) || (T.py[i] < floorH * 0.9 && tipN[i] < 0.12 * tipN[pr]));   // 主要な分かれ枝（二又の幹など）は残す
-    if ((age >= 2 && shade < p.shedTh * (1 - 0.75 * big)) || (T.py[i] < clearH && cnt[i] < 150) || whip || lowWhip || obsolete || belowFork) T.dead[i] = y;
+    if ((age >= 2 && shade < p.shedTh * (1 - 0.75 * big)) || (T.py[i] < localClear && cnt[i] < 150) || whip || lowWhip || obsolete || belowFork) T.dead[i] = y;
   }
   // 主枝（幹から出る太い枝）の整理。樹木の構造剪定の指針では、成木の主枝は5〜10本で、
   // 太い枝どうしは幹の上で30〜45cm以上離れ、1か所に太い枝は1本とされる（フロリダ大学 IFAS EP276）。
@@ -313,7 +317,9 @@ function simYear(st, p){
     // ほうき形（ケヤキ）の主枝は「幹の続き」として扱う：先端へ勢いを集め、太いまま長く伸びる
     const lam = T.ord[i] === 0 ? p.lamLeader : (T.ord[i] === 1 && p.scafLam > 0) ? p.scafLam : T.ord[i] >= 2 ? p.lamB : p.lam;   // lamB：細い枝の中での頂芽優勢（大きいほど枝先がまっすぐ伸び続け、二又に分かれにくい）
     // 枝下高の少し上までの側枝は、上の樹冠の陰になって勢いが弱る（太くなる前に枯れ上がる）
-    const low = T.py[i] < clearH * 1.4 ? 0.3 : 1;
+    const low = T.py[i] < clearH * 1.4
+      ? 0.3+0.20*pineOpen*THREE.MathUtils.smoothstep(ql/Math.max(1,la>=0?nb[la]:1),0.18,0.68)
+      : 1;
     const wm = lam * qm * (nx >= 0 ? T.vf[nx] : T.vf[i]), wl = (1 - lam) * ql * (la >= 0 ? T.vf[la] : 1) * low;
     const l2 = T.lat2[i], ql2 = l2 >= 0 && alive(l2) ? Qn[l2] : Ql2[i];
     const wl2 = (1 - lam) * ql2 * (l2 >= 0 ? T.vf[l2] : 1) * low;
@@ -331,6 +337,35 @@ function simYear(st, p){
     if (l2 >= 0 && alive(l2)) V[l2] += vL2; else vl2[i] = vL2;
   }
 
+  // クロマツの樹冠。上部の側芽が芯を追い越すと、次の数年はその延長を優先。
+  // 元の次数と親子関係を保ち、枯死・折損した軸は翌年に再評価する。
+  const pine=p.species==='マツ' && !st.tc && !p.crown;
+  if(pine && y>=27){
+    let incumbent=st.pineTip ?? -1;
+    while(incumbent>=0 && alive(incumbent) && T.next[incumbent]>=0 && alive(T.next[incumbent]))
+      incumbent=T.next[incumbent];
+    let best=-1, rank=-Infinity, main=-1;
+    for(let i=1;i<n;i++){
+      if(!alive(i) || !T.bud[i] || T.ord[i]>2 || T.broken?.has(i)) continue;
+      if(!T.ord[i]) main=i;
+      const h=T.py[i]/st.topH;
+      if(h<0.81 || T.dy[i]<0.08 || vb[i]<=0) continue;
+      const score=h+0.14*T.dy[i]+0.22*light(T.px[i],T.py[i],T.pz[i])
+        +0.08*Math.min(1,vb[i])+(i===incumbent?0.13:0);
+      if(score>rank){best=i;rank=score;}
+    }
+    st.pineTip=best;
+    if(best>=0 && T.ord[best]>0){
+      // 芯に昇格した節から元の幹までを記録。後年の芯交代でも古い幹は保持。
+      st.pineStem ??= new Set();
+      for(let k=best;k>0 && T.ord[k] && !st.pineStem.has(k);k=T.par[k]) st.pineStem.add(k);
+    }
+    if(best>=0 && best!==main && main>=0){
+      const transfer=0.42*vb[main];
+      vb[main]-=transfer;
+      vb[best]+=transfer;
+    }
+  }
   // --- 4. 芽が伸びる ---
   const g = [0, 0, 0];
   const wood = (x, yy, z) => { const c = cellOf(G, x, yy, z); return c < 0 ? 0 : G.wood[c]; };
@@ -379,7 +414,14 @@ function simYear(st, p){
       }
       // ケヤキ（噴水形）：主枝はゆるく曲がり、二次枝ほど周囲の光に追従する
       if (p.fountain > 0 && ord >= 1 && ord <= 3) { const kf = ord === 1 ? 0.24 : ord === 2 ? 0.4 : 0.6; ddx *= kf; uy += ddy * kf - ddy; ddz *= kf; }
+      if(pine && ord===1 && !newAxis && from!==st.pineTip && s===0){
+        // 横枝は年の境目で方角を変える。同じ枝の数年分は緩やかに連動。
+        const angle=0.14*Math.sin(y*0.83+T.born[from]*0.27+T.phy[from]*0.08+p.seed);
+        ddx-=uz*angle;
+        ddz+=ux*angle;
+      }
       ux += ddx; uy += ddy; uz += ddz;
+      if(pine && from===st.pineTip && !newAxis && ord>0) uy+=0.16;
       const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
       // 幹のカーブ（道しるべ）：主軸の伸びる向きを、カーブの少し先へ向ける。強さ w が 1 未満なら、もとの伸び方（光・ゆらぎ）も残る。
       // 主軸の位置が変わるだけなので、側芽の向き・枝の出方・日当たりは、曲がった幹に合わせてシミュレーションがそのまま決める
@@ -447,7 +489,8 @@ function simYear(st, p){
   for (let i = 0; i < n; i++) {
     if (!alive(i)) continue;
     // 主幹の頂芽は毎年ある程度伸びる（頂芽優勢）。主幹が途中で止まって側枝と入れ替わるのを防ぐ
-    const vMain = T.ord[i] === 0 ? Math.max(vb[i], p.maxShoot(y) * p.leaderMin) : (T.ord[i] === 1 && p.scafLam > 0) ? Math.max(vb[i], p.maxShoot(y) * p.leaderMin * 0.8) : vb[i];
+    const successor=pine && st.pineTip>=0;
+    const vMain = (successor ? i===st.pineTip : T.ord[i]===0) ? Math.max(vb[i], p.maxShoot(y) * p.leaderMin) : (T.ord[i] === 1 && p.scafLam > 0) ? Math.max(vb[i], p.maxShoot(y) * p.leaderMin * 0.8) : vb[i];
     if (T.bud[i] && vMain > 0) {
       if (grow(i, [T.dx[i], T.dy[i], T.dz[i]], vMain, T.ord[i], false)) T.bud[i] = 0;
     }
@@ -529,6 +572,7 @@ function viewAt(st, year){
   const T = st.T, n = T.px.length, map = new Int32Array(n).fill(-1), U2 = newTree();
   U2.lean = st.lean;
   U2.young = [];
+  if(st.pineStem) U2.pineStem=[];
   U2.order = [];
   U2.broken = new Map();
   for (let i = 0; i < n; i++) {
@@ -538,6 +582,7 @@ function viewAt(st, year){
     if(T.broken?.has(i)) U2.broken.set(map[i],T.broken.get(i));
     U2.order.push(T.ord[i]);
     U2.young.push(year - T.born[i]);
+    if(st.pineStem) U2.pineStem.push(st.pineStem.has(i));
   }
   return U2;
 }

@@ -61,19 +61,28 @@ function bladeGeo(blades){
 function pineShootGeo(){
   const pos=[],uv=[],R=rng(841);
   const tri=(a,b,c)=>{pos.push(...a,...b,...c);uv.push(0.3,0,0.7,0,0.5,1);};
-  for(let i=0;i<9;i++){
-    const t=i/9, y=t*0.88, az=i*2.39996;
-    const pitch=1.14-0.74*t+0.14*R(), length=0.6+0.28*R();
-    for(const sign of [-1,1]){
-      const a=az+sign*0.115, x=Math.cos(a), z=Math.sin(a);
-      const w=0.013, reach=Math.sin(pitch)*length;
-      tri([-z*w,y,x*w],[z*w,y,-x*w],[x*reach,y+length*Math.cos(pitch),z*reach]);
+  // 共通の基部から横へ開き、両側の芽は中央より低い位置で立ち上がる。
+  const fork=[0,0.34,0], stems=[[[0,0,0],fork]];
+  for(const sign of [0,-1,1]){
+    const elbow=[sign*0.86,sign ? 0.63 : 0.85,sign*0.21];
+    const tip=[sign*1.09,sign ? 1.23 : 1.64,0.12];
+    stems.push([fork,elbow],[elbow,tip]);
+    for(let i=0;i<8;i++){
+      const t=i/8, az=i*2.39996+sign*1.7;
+      const y=elbow[1]+(tip[1]-elbow[1])*t;
+      const x=elbow[0]+(tip[0]-elbow[0])*t,z=elbow[2]+(tip[2]-elbow[2])*t;
+      const pitch=1.23-0.83*t+0.13*R(), len=0.72+0.32*R();
+      for(const pair of [-1,1]){
+        const a=az+pair*0.13, c=Math.cos(a), d=Math.sin(a), w=0.015;
+        tri([x-d*w,y,z+c*w],[x+d*w,y,z-c*w],
+            [x+c*Math.sin(pitch)*len,y+len*Math.cos(pitch),z+d*Math.sin(pitch)*len]);
+      }
     }
   }
-  for(let i=0;i<2;i++){
-    const a=0.017*i,b=0.017*(1-i);
-    tri([a,0,b],[-a,0,-b],[a,0.82,b]);
-    tri([-a,0,-b],[-a,0.82,-b],[a,0.82,b]);
+  for(const [start,end] of stems){
+    const offset=(v,k)=>[v[0],v[1],v[2]+k*0.026];
+    tri(offset(start,-1),offset(start,1),offset(end,-1));
+    tri(offset(end,-1),offset(start,1),offset(end,1));
   }
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));

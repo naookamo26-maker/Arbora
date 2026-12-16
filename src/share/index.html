@@ -1,0 +1,64 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arbora 樹木ジェネレーター オフライン版のダウンロード</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;width:min(92%,990px);background:#f6f8f5;color:#143b30;font:16px/1.8 system-ui}header,footer{display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid #bdcbc0;font-size:14px}strong{font: bold 28px Georgia}main{display:grid;grid-template-columns:1fr 43%;align-items:center;gap:4%;margin:7vh 0}h1{font-size:clamp(22px,3vw,35px);line-height:1.45;letter-spacing:-.04em}span{display:block;font-size:.6em;letter-spacing:.04em;margin-bottom:12px}figure{margin:0;overflow:hidden;border-radius:50% 50% 4px 4px;aspect-ratio:1.08}img{width:100%;transform:translateY(-16%)}a{display:inline-block;background:#154937;color:white;padding:14px 22px;border-radius:7px;text-decoration:none;font-weight:bold;margin:12px 0}a:hover{background:#20664b}small{display:block;font-size:14px}section{border-top:1px solid #bdcbc0;padding:16px 0}h2{font-size:20px}ol{padding-left:1.5em}li{margin:6px 0}@media(max-width:730px){main{display:flex;flex-direction:column-reverse;align-items:start;margin:24px 0}figure{width:100%;aspect-ratio:1.54;border-radius:8px}img{transform:translateY(-27%)}body{width:89%}a{width:100%;text-align:center}}
+.actions{display:grid;max-width:24rem;gap:10px;margin:20px 0 10px}
+.actions a,button{text-align:center;margin:0;padding:13px 6px;border-radius:7px;font:600 1rem/1.5 system-ui;cursor:pointer}
+button{border:1px solid #154937;color:#154937;background:transparent}
+button:hover{background:#e1eee7}button:disabled{opacity:.65;cursor:progress}
+textarea{box-sizing:border-box;width:100%;height:110px}
+#status{font-size:14px;min-height:1.8em}
+</style>
+<header><strong>Arbora</strong>樹木ジェネレーター</header>
+<main><div><h1><span>Arbora 樹木ジェネレーター</span>オフライン版のダウンロード</h1>
+<p>ケヤキ、サクラ、マツ、スギの樹形を、樹齢や枝ぶりを変えながら3Dで観察できます。保存後はインターネット接続なしで使えます。</p>
+<div class="actions"><a href="arbora-offline.html" download="arbora-offline.html">↓　オフライン版をダウンロード</a>
+<button id="copy" type="button">HTML全文をコピー</button></div>
+<div id="status" role="status"></div>
+<textarea hidden readonly wrap="off" aria-label="オフライン版のHTML全文"></textarea>
+<small>arbora-offline.html　·　インストール不要</small></div>
+<figure><img src="pine.png" alt="Arboraで生成した樹齢60年のマツ"></figure></main>
+<section><h2>保存したファイルの開き方</h2><ol><li>パソコンのダウンロードフォルダで「arbora-offline.html」を探します。</li><li>WebGL 2 対応のブラウザ（Chrome、Edge など）で開きます。</li></ol>
+<p>スマホのアプリ内プレビューでは3Dが表示されないことがあります。保存したHTMLを開けない場合は、パソコンに転送してご利用ください。</p></section><script>
+const button = document.querySelector('#copy');
+const statusLine = document.querySelector('#status');
+const field = document.querySelector('textarea');
+async function source() {
+  const response = await fetch(document.querySelector('a[download]').href, {cache:'no-store'});
+  if (!response.ok) throw Error();
+  const html = await response.text();
+  if (!html.includes('<title>Arbora 樹木ジェネレーター</title>') || !html.trimEnd().endsWith('</html>')) throw Error();
+  return html;
+}
+button.onclick = async () => {
+  button.disabled = true;
+  field.hidden = true;
+  field.value = '';
+  statusLine.textContent = 'HTMLをコピーしています…';
+  const data = source();
+  try {
+    const clipboard = navigator.clipboard;
+    if (window.ClipboardItem && clipboard?.write) {
+      // Safariでもタップ直後に書き込みを開始する
+      const blob = data.then(text => new Blob([text], {type:'text/plain'}));
+      blob.catch(() => {});
+      await clipboard.write([new ClipboardItem({'text/plain':blob})]);
+    } else {
+      await clipboard.writeText(await data);
+    }
+    statusLine.textContent = 'HTML全文をコピーしました。';
+  } catch {
+    try {
+      field.value = await data;
+      field.hidden = false;
+      field.focus();
+      field.select();
+      statusLine.textContent = '自動コピーができません。下の全文を選択してコピーしてください。';
+    } catch {
+      statusLine.textContent = '読み込めませんでした。通信を確認して再度お試しください。';
+    }
+  } finally {
+    button.disabled = false;
+  }
+};
+</script></html>

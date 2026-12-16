@@ -56,12 +56,23 @@ function leafMatrices(T, p){
       for (let e = 0; e < EL; e++) for (let a = 0; a < AZ; a++) { let m = far[e * AZ + a]; for (let da = -1; da <= 1; da++) m = Math.max(m, 0.92 * far[e * AZ + (a + da + AZ) % AZ]); f2[e * AZ + a] = m; }
       const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
       shellOf = i => { const [b, d] = bin(i), r = d / (f2[b] || d);
-        return 1 + sh * (1.0 * ss(0.62, 0.92, r) - 0.875 * shadeI * (1 - ss(0.35, 0.7, r))); };
+        return 1 + sh * (pine ? 0.24 : 1) * (1.0 * ss(0.62, 0.92, r) - 0.875 * shadeI * (1 - ss(0.35, 0.7, r))); };
     }
   }
   // 孤立木：地面近くの葉は付けない（幹と太い枝が見えるように）。下端の少し上から徐々に減らす
   let floorL = 0; if (sh > 0) { let top = 0; for (let i = 0; i < T.n; i++) top = Math.max(top, T.py[i]); floorL = Math.max(1.2, 0.22 * top) * sh; }
-  const rawOf = i => isSpur(i) ? spur * (shellOf ? shellOf(i) : 1) * (1 - 0.5 * T.young[i] / (spurAge + 1)) : (p.leafPer + (T.kids[i].length ? 0 : 1)) * (T.light ? 0.4 + 0.6 * T.light[i] : 1) * (T.young ? Math.max(0.3, 1 - 0.18 * T.young[i]) : 1) * (shellOf ? shellOf(i) : 1) * (T.tips[i] <= 2 ? tipB : tipO);
+  // 松は同じ短枝群の中で新梢が密集するほど一芽あたりの葉を減らす。
+  // 疎な上部は房を保ち、混み合った棚には枝が透ける隙間を残す。
+  const shoots = new Map();
+  if(pine) for(let i=1;i<T.n;i++) if(isLeafNode(i)){
+    const id=clumpOf[i];
+    shoots.set(id,(shoots.get(id)||0)+1);
+  }
+  const pineTop=pine ? Math.max(1,T.py.reduce((a,b)=>Math.max(a,b),0)) : 1;
+  const apex=i=>THREE.MathUtils.smoothstep(T.py[i]/pineTop,0.70,0.94);
+  const pineLoad=i=>1/Math.sqrt(1+0.22*(shoots.get(clumpOf[i])-1));
+  const rawBase = i => isSpur(i) ? spur * (shellOf ? shellOf(i) : 1) * (1 - 0.5 * T.young[i] / (spurAge + 1)) : (p.leafPer + (T.kids[i].length ? 0 : 1)) * (T.light ? 0.4 + 0.6 * T.light[i] : 1) * (T.young ? Math.max(0.3, 1 - 0.18 * T.young[i]) : 1) * (shellOf ? shellOf(i) : 1) * (T.tips[i] <= 2 ? tipB : tipO);
+  const rawOf=i=>rawBase(i)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
   // 葉の上限を超えるときは、途中で打ち切らずに全体を同じ割合で減らす（樹冠の一部だけ葉がなくなるのを防ぐ）
   let sum = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) sum += rawOf(i);
   // 小枝：1つに葉が twigLeaves 枚。葉の総数は房のときと同じにして、置く数を減らす
@@ -70,7 +81,7 @@ function leafMatrices(T, p){
   // 葉の三角形の総数にも上限を設ける（約140万）。スマホ（Pixel など）のGPUは1フレームに描ける三角形の量に限りがあり、
   // 超えると葉ではなく幹や枝の頂点まで飛んで壊れる。小枝や写真の葉は1つあたりの三角形が多いので、そのぶん置く数を減らす
   const triPer = Math.max(1, speciesLeafGeo(SP,p).attributes.position.count / 3);
-  const capK = Math.min(1, Math.min(TW ? 58000 * perK : 58000, 1.4e6 / triPer) / Math.max(1, sum));   // 1つの描画で65535枚を超えると、一部の端末（モバイルGPU）で頂点が壊れて表示されるため6万枚未満に抑える
+  const capK = Math.min(1, Math.min(TW ? 58000 * perK : 58000, (pine ? 1.37e6 : 1.4e6) / triPer) / Math.max(1, sum));   // 1つの描画で65535枚を超えると、一部の端末（モバイルGPU）で頂点が壊れて表示されるため6万枚未満に抑える
   let k = 0;
   for (let i = 1; i < T.n; i++) {
     if (!isLeafNode(i)) continue;
@@ -89,14 +100,23 @@ function leafMatrices(T, p){
       if (TW && m === 0 && !T.kids[i].length) ax.copy(t).addScaledVector(o, 0.25);   // 枝先の小枝は枝の延長に付く
       if(pine){
         // 針葉を支える新梢は枝の上面から光へ立ち上がる。
-        ax.multiplyScalar(0.62).addScaledVector(t,0.32);
-        ax.y=Math.abs(ax.y)*0.6+0.55-0.3*p.leafDroop;
+        // 同じ節の芽も周囲へ扇状に開かせ、葉群の下に空間を残す。
+        ax.multiplyScalar(0.28).addScaledVector(t,0.18);
+        ax.x+=0.49*Math.cos(th);
+        ax.z+=0.49*Math.sin(th);
+        ax.y=Math.abs(ax.y)*0.6+0.72-0.3*p.leafDroop;
       }else{
         ax.y -= p.leafDroop * (TW ? 0.5 : 1);
         if(p.needle) ax.y*=0.35;
       }
       ax.normalize();
-      if (TW) {
+      if(pine){
+        // 三つ又の左右を水平に保つ。
+        side.set(-ax.z,0,ax.x);
+        if(side.lengthSq()<1e-8) side.set(1,0,0);
+        side.normalize();
+        nn.crossVectors(side,ax).normalize();
+      }else if (TW) {
         // 小枝の面（葉の面）を空へ向ける：上向きのベクトルから軸の成分を除いた向きを法線にする。少しだけばらつかせる
         nn.set((R() - 0.5) * 0.5, 1, (R() - 0.5) * 0.5).addScaledVector(ax, -ax.y);
         if (nn.lengthSq() < 1e-4) nn.copy(o); nn.normalize();
@@ -105,11 +125,11 @@ function leafMatrices(T, p){
       side.crossVectors(ax, o); if (side.lengthSq() < 1e-6) side.set(1,0,0); side.normalize();
       nn.crossVectors(side, ax).normalize();
       }
-      const sc = (blooming ? 0.135 : p.leafSize) * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
+      const sc = (pine ? 0.82+0.16*pineLoad(i)+0.12*apex(i) : 1) * (blooming ? 0.135 : p.leafSize) * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
       const m4 = new THREE.Matrix4().makeBasis(side.clone().multiplyScalar(sc), ax.clone().multiplyScalar(sc), nn.clone().multiplyScalar(sc));
       const f = R();
       if(pine || cherry){
-        const q=T.par[i], u=pine ? 0.85*f*f : f;
+        const q=T.par[i], u=pine ? 0.96*f : f;
         m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);
       }else m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
       if (p.spray && !pine && !cherry) {

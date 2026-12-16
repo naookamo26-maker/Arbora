@@ -113,8 +113,18 @@ function growRoots(T, p, FL){
   const N = Math.max(0, Math.round(p.rootCount ?? SP.rootN ?? 6)), ph = R() * Math.PI * 2, thick = p.rootThick ?? 1;   // thick：根の太さの倍率
   for (let k = 0; k < N; k++) {
     const angle = ph + (k + (R() - 0.5) * 0.55) / N * Math.PI * 2, m = 0.6 + 0.6 * R();
-    const {angle:a,scale}=T.growth?.root(angle) ?? {angle,scale:1};
-    const reach=T.growth ? scale*(1+T.growth.strength*(0.28+0.42*Math.sin(a*2+p.seed))) : 1;
+    let {angle:a,scale}=T.growth?.root(angle) ?? {angle,scale:1};
+    let reach=T.growth ? scale*(1+T.growth.strength*(0.28+0.42*Math.sin(a*2+p.seed))) : 1;
+    if(FL.pineAge){
+      // 低い太枝の張り出しに合わせ、根ごとに太さと地上を走る距離を変える。
+      let load=0;
+      for(const limb of FL.pineSupports){
+        const side=Math.max(0,Math.cos(limb.angle-a));
+        load=Math.max(load,side**3*limb.weight*Math.exp(-limb.y/(10*R0)));
+      }
+      scale+=FL.pineAge*(0.39*load-0.09);
+      reach+=FL.pineAge*(0.27+0.74*load+0.25*Math.sin(a*2+p.seed));
+    }
     // 写真のケヤキのように、主根は付け根で幹の半分ほどの太さ（本数が多いほど少し細く）
     const r0 = R0 * (0.24 + 0.19 * m) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N))) * thick * 1.4 * scale;   // 太さの標準は、以前の1.2倍のさらに1.4倍（ユーザーが選んだ値を 1 にした。幹とつながる所は swell でさらに太く）
     const c = Math.cos(a), sn = Math.sin(a);
@@ -173,15 +183,15 @@ function growRoots(T, p, FL){
         const fd = new THREE.Vector3(out.x * Math.cos(th), -Math.sin(th), out.z * Math.cos(th)).add(wan.clone().multiplyScalar(0.3));
         nd.lerp(fd.normalize().multiplyScalar(nd.length()), 1 - wSurf);
       }
-      if (q.reach && T.growth) {
-        const bend=0.16*T.growth.strength*Math.sin(s/(R0*1.65)+me*2.4)*wSurf;
+      if (q.reach && (T.growth || FL.pineAge)) {
+        const bend=0.16*(T.growth?.strength ?? FL.pineAge)*Math.sin(s/(R0*1.65)+me*2.4)*wSurf;
         nd.x-=out.z*bend; nd.z+=out.x*bend;
       }
       if (wSurf > 0) nd.addScaledVector(n, -nd.dot(n) * wSurf);
       d.copy(nd.normalize());
       v.addScaledVector(d, ds); s += ds;
       const sAll = q.s0 + s;
-      sSoil += ds * soil * (T.growth && q.reach ? (0.22 + 0.78*wSurf) / q.reach : 1);   // 土の上を進んだ長さ（岩の上では潜らない）
+      sSoil += ds * soil * (T.growth && q.reach ? (0.22 + 0.78*wSurf) / q.reach : (q.reach ? 1/q.reach : 1));   // 土の上を進んだ長さ（岩の上では潜らない）
       // 根の中心の高さ（地表からの距離）。e = 1 で根の底が地表に接し、−1 で根の上が地表に並ぶ（見えなくなる）
       const hump = (q.depth ? 0.15 : 0.35) * vnoise1(sd, sAll / 0.6) * soil * (1 - Math.min(1, under * 3));   // ところどころ地表へ盛り上がる
       // 地表の長さ Lexp の間に、だんだん土へ潜っていく。終わりで急に潜る形（3乗）だと、それまで地面に無理に沿って這って見えた（ユーザーの指摘）
@@ -201,7 +211,7 @@ function growRoots(T, p, FL){
       // めり込みを防ぐ：ほかの根の中に入ったら押し出す。地表の近くでは上へ押して、根の上に乗り上げさせる
       // 主根は幹の中心近くから出る。幹の中にいる間は太さを「幹の半径 + 中心からの水平距離」までに抑え、切り口や尖った出だしを幹の外に見せない
       // 主根の上面を土に入る手前から絞る。地中になっても径は連続させる。
-      const taper=exposed ? 1-0.43*THREE.MathUtils.smoothstep(sSoil/Math.max(0.05,Lexp),0.26,1.05) : 1;
+      const taper=exposed ? 1-(0.43-0.19*(FL.pineAge||0))*THREE.MathUtils.smoothstep(sSoil/Math.max(0.05,Lexp),0.26,1.05) : 1;
       const rE = q.y0 ? taper* Math.min(r * swell(s), R0 * 0.85 + Math.hypot(v.x, v.z)) : r * swell(s);
       if (s > q.free) for (let it = 0; it < 2; it++) near(v, o => { if (skip(o, me, q.par, s, q.grace)) return;
         let dx = v.x - o.x, dy = v.y - o.y, dz = v.z - o.z; const dd = Math.hypot(dx, dy, dz), lim = (rE * 1.15 + o.r * 1.15);
