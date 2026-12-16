@@ -31,7 +31,7 @@ function leafMatrices(T, p){
   // spur：短枝1か所あたりの葉の量（房の数）。spurAge：短枝が葉をつけ続ける枝の年数。spurTips：その先の枝先の数がこれ以下の枝だけ
   const SPx = SPECIES[p.species] || {}, spur = T.young && !p.needle ? (SPx.spur ?? 1) : 0, spurAge = SPx.spurAge ?? 10, spurTips = SPx.spurTips ?? 24;
   const isSpur = i => spur > 0 && !isLeafNode0(i) && T.young[i] <= spurAge && T.tips[i] <= spurTips;
-  const isLeafNode = i => isLeafNode0(i) || isSpur(i);
+  const isLeafNode = i => !T.broken?.has(i) && (isLeafNode0(i) || isSpur(i));
   // 枝先への集まり方：tipBias が大きいほど葉が枝先に集まる（ナラ）。小さいと枝に沿って並ぶ（ブナ・カエデ）
   const tipB = SPx.tipBias ?? 1.25, tipO = Math.max(0.2, 2.05 - tipB);
   // 陰への強さ：shadeIntol が大きいほど樹冠の内側（日陰）に葉が少ない。陽樹のシラカバは大きく、陰樹のブナ・カエデは小さい

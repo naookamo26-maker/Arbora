@@ -1,0 +1,115 @@
+// npm ci 後に node tools/check-wood.cjs。描画なしで実際の生成コードを検査する。
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const read = name => fs.readFileSync(__dirname + '/../src/js/' + name, 'utf8');
+const code = fs.readdirSync(__dirname + '/../src/js').sort()
+  .filter(name => /^0([1-5]|85-wind)/.test(name)).map(read).join('\n');
+const mat = read('100-materials.js');
+const bark = mat.slice(mat.indexOf('function BARK2_FACTORY'),mat.indexOf('const BARK2 = BARK2_FACTORY();'))
+  + 'const BARK2 = BARK2_FACTORY();\n' + mat.match(/^const BARK2_OF = .*$/m)[0];
+const {P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
+  new Function('THREE',code+'\n'+bark+'\nreturn {P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
+const cases=Object.keys(SPECIES).map(species=>({species,age:25}));
+cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:0.54})),
+  {species:'ケヤキ',age:25,seed:12,growthRelief:0},
+  {species:'ケヤキ',age:28,seed:17,growthRelief:1.6,rootSurface:'rock'});
+cases.push(...Object.keys(SPECIES).map(species=>({species,age:species==='マツ'?60:36,breakage:true})));
+for (const options of cases) {
+  const {species}=options;
+  const p=derive({...P,...speciesDefaults(species),...options});
+  const tree=generate(p);
+  if(options.breakage){
+    assert.ok(tree.broken.size>0,species);
+    for(const [i,event] of tree.broken){
+      assert.ok(event.year<=p.age);
+      assert.equal(tree.kids[i].length,0);
+    }
+  }else assert.equal(tree.broken.size,0);
+  tree.rig=windRigOf(tree);
+  const g=buildBranches(tree,p), count=g.attributes.position.count;
+  assert.equal(!!tree.growth,species==='ケヤキ' && p.growthRelief>0);
+  assert.equal(g.index.count%3,0);
+  assert.ok(g.index.array.every(i=>i<count));
+  assert.equal(new Set(g.index.array).size,count);
+  for (const a of Object.values(g.attributes)) {
+    assert.equal(a.count,count);
+    assert.ok(a.array.every(Number.isFinite));
+  }
+  const {roots,branches}=g.userData.junctions;
+  assert.ok(roots>0 && branches>0);
+  assert.equal(roots,tree.rootInfo.n);
+  checkCore(g);
+  if(species==='ケヤキ' && options.age===36 && options.seed===12){
+    checkFirstFork(g,tree);
+  }
+  console.log(species, '根', roots, '主枝', branches);
+}
+
+function checkCore(g){
+  const index=g.index.array.subarray(g.userData.junctions.start);
+  const vertices=g.attributes.position, n=vertices.count;
+  const edges=new Map(), parent=new Map();
+  function find(v){
+    if(!parent.has(v)) parent.set(v,v);
+    while(parent.get(v)!==v){parent.set(v,parent.get(parent.get(v))); v=parent.get(v);}
+    return v;
+  }
+  function edge(a,b){
+    const key=Math.min(a,b)*n+Math.max(a,b);
+    const sign=a<b?1:-1;
+    if(edges.has(key)){
+      assert.equal(edges.get(key),-sign,'辺の重複または面の向きの不一致');
+      edges.set(key,0);
+    }else edges.set(key,sign);
+    parent.set(find(a),find(b));
+  }
+  const THREE=require('three'), A=new THREE.Vector3(), B=A.clone(), C=A.clone();
+  let flat=0;
+  for(let i=0;i<index.length;i+=3){
+    const a=index[i],b=index[i+1],c=index[i+2];
+    edge(a,b); edge(b,c); edge(c,a);
+    A.fromBufferAttribute(vertices,a);
+    B.fromBufferAttribute(vertices,b);
+    C.fromBufferAttribute(vertices,c);
+    if(B.sub(A).cross(C.sub(A)).lengthSq()===0) flat++;
+  }
+  assert.equal(new Set([...parent.keys()].map(find)).size,1);
+  for(const balance of edges.values()) assert.equal(balance,0,'開いた辺');
+  assert.equal(parent.size-edges.size+index.length/3,2);
+  assert.equal(flat,0,'面積ゼロの三角形');
+}
+
+// 樹齢36年・シード12の比較画像と同じ範囲を検査。細枝と根元は含めない。
+function checkFirstFork(g,tree){
+  const THREE=require('three');
+  const v=g.attributes.position, indices=g.index.array;
+  const A=new THREE.Vector3(), B=A.clone(), C=A.clone(), center=A.clone();
+  const edges=new Map();
+  let sharp=0, reversed=0, faces=0, forks=0;
+  for(let node=0;node>=0 && tree.py[node]<4.5;node=tree.cont[node]){
+    if(tree.kids[node].length<2) continue;
+    const area=tree.kids[node].reduce((sum,j)=>sum+tree.rad[j]**2,0);
+    assert.ok(area/tree.rad[node]**2<1.4,'主枝の断面積が過大');
+    forks++;
+  }
+  assert.ok(forks>=2);
+  for(let i=g.userData.junctions.start;i<indices.length;i+=3){
+    const a=indices[i],b=indices[i+1],c=indices[i+2];
+    A.fromBufferAttribute(v,a);B.fromBufferAttribute(v,b);C.fromBufferAttribute(v,c);
+    center.copy(A).add(B).add(C).divideScalar(3);
+    if(center.y<=3.35 || center.y>=4.95 || Math.hypot(center.x,center.z)>=0.9) continue;
+    faces++;
+    const n=B.sub(A).cross(C.sub(A)).normalize().clone();
+    for(const [x,y] of [[a,b],[b,c],[c,a]]){
+      const other=edges.get(y*v.count+x);
+      if(!other) edges.set(x*v.count+y,n);
+      else {
+        const dot=n.dot(other);
+        if(dot<=0) sharp++;
+        if(dot<=Math.cos(5*Math.PI/6)) reversed++;
+      }
+    }
+  }
+  console.log({faces,sharp,reversed});
+  assert.ok(faces>1000 && sharp<=5 && reversed===0,'分岐の折れ込み');
+}

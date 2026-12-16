@@ -26,6 +26,8 @@ function growConifer(p, R0){
     trunk.push(add(x, y, z, trunk[trunk.length-1], lx, 1, lz));
   }
   const C = SPECIES[p.species].cone || {}, flat = C.flat || 0;
+  T.storm=new Map();
+  let damage;
   const grow = (from, dir, len, droop, lift, level) => {
     let j = from, d = dir.clone(), s = 0, k = 0;
     const steps = Math.max(1, Math.round(len / seg));
@@ -34,6 +36,7 @@ function growConifer(p, R0){
       d.y += -droop * (1 - tt) * 0.06 + lift * tt * tt * 0.08; // 途中で垂れ、先端は少し持ち上がる
       d.x += (R()-0.5) * 0.1; d.z += (R()-0.5) * 0.1; d.normalize();
       j = add(T.px[j] + d.x*seg, T.py[j] + d.y*seg, T.pz[j] + d.z*seg, j, d.x, d.y, d.z);
+      if(level===0 && damage && i===2 && steps>=5) T.storm.set(j,damage);
       s += seg;
       const every = 1;
       if (level < 2 && i % every === 0 && i < steps - 1) {
@@ -69,6 +72,11 @@ function growConifer(p, R0){
       const az = a0 + b * Math.PI * 2 / nb + (R()-0.5) * 0.7;
       const e = elev + (R()-0.5) * 0.25;
       const dir = new THREE.Vector3(Math.cos(e)*Math.cos(az), Math.sin(e), Math.cos(e)*Math.sin(az));
+      damage=null;
+      if(p.breakage){
+        const year=t+7;
+        if(year<=p.age && stormYear(p.seed,year) && u===0 && b===0) damage={year,load:32};
+      }
       grow(trunk[ti], dir, L * (0.65 + 0.7 * R() * (0.5 + p.rough)), 0.2 + rel * droopK, 0.6, 0);
     }
   }

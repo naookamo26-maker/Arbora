@@ -13,7 +13,8 @@ function newTree(){
    4. 勢いのある芽が伸びて新しい枝になる。伸びる向きは「元の向き＋明るい方＋上向き＋ゆらぎ」
    5. 日当たりの悪い枝は枯れて落ちる。枯れた年を記録しておくので、どの年の姿でも再現できる */
 function simBroadleaf(p, toYear, st){
-  if (!st) st = simInit(p);
+  // しなりで過去の座標も動くため、巻き戻し時はその年まで再計算する。
+  if (!st || st.year > toYear) st = simInit(p);
   const { T, G } = st;
   while (st.year < toYear) { st.year++; simYear(st, p); }
   return st;
@@ -249,10 +250,50 @@ function simYear(st, p){
   // --- 3. 勢いを配る（Borchert-Honda 型の配分） ---
   const V = new Float32Array(n), vb = new Float32Array(n), vl = new Float32Array(n), vl2 = new Float32Array(n);
   V[0] = Math.min(p.alpha * Qn[0], p.vmax(y));
-  // 幹の各節より上（その節の側枝を含む）にある、生きている主枝の本数
-  const fAbove = new Uint16Array(n);
-  if (p.fountain > 0) { const ch = []; let k = 0; while (k >= 0 && ch.length < n) { ch.push(k); const nx = T.next[k]; k = nx >= 0 && alive(nx) && T.ord[nx] === 0 ? nx : -1; }
-    let c = T.bud[ch[ch.length - 1]] ? 1 : 0; for (let q = ch.length - 1; q >= 0; q--) { const i = ch[q]; if (T.lat[i] >= 0 && alive(T.lat[i])) c++; if (T.lat2[i] >= 0 && alive(T.lat2[i])) c++; fAbove[i] = c; } }    // 全体の成長量は光の量と木の大きさの上限で決まる
+  // ケヤキの主枝は数年分の受光実績で成長量を分ける。
+  // 若い枝の取り分を残し、早く出た枝が全量を独占しないようにする。
+  const fAbove = new Float64Array(n);
+  let weights;
+  const share = i => weights.get(i) ?? 0;
+  if (p.fountain > 0) {
+    // 明るい芽が偏る方向を年ごとに積算。単年の枝落ちでは幹を振らない。
+    let x=0,z=0;
+    for(let i=0;i<n;i++) if(alive(i)){
+      const w=Qb[i]+Ql[i]+Ql2[i];
+      x+=w*T.px[i]; z+=w*T.pz[i];
+    }
+    const scale=Math.max(1,Qn[0]*0.65,Math.hypot(x,z));
+    st.lean ??= {x:0,z:0};
+    st.lean.x+=0.12*(x/scale-st.lean.x);
+    st.lean.z+=0.12*(z/scale-st.lean.z);
+    st.vigor ??= [];
+    const stem = [];
+    for(let i=0;i>=0 && alive(i) && T.ord[i]===0;i=T.next[i]) stem.push(i);
+    const mean = Qn[0]/Math.max(1,nb[0]);
+    const candidates=[];
+    for(const i of stem){
+      for(const j of [T.lat[i],T.lat2[i]]){
+        if(j<0 || !alive(j)) continue;
+        const exposure=Qn[j]/Math.max(1,nb[j]);
+        const advantage=(exposure-mean)/(0.1+exposure+mean);
+        const ageWeight=THREE.MathUtils.smoothstep(y-T.born[j],1,6);
+        const target=1+0.65*advantage*ageWeight;
+        st.vigor[j]=0.72*(st.vigor[j] ?? 1)+0.28*target;
+        let tip=j;
+        while(T.next[tip]>=0 && alive(T.next[tip])) tip=T.next[tip];
+        const height=T.py[tip]/Math.max(1,st.topH);
+        const score=0.45*height+0.25*T.dy[tip]+0.3*exposure;
+        candidates.push({j,tip,ageWeight,score});
+      }
+    }
+    weights=competeForLight(st,p,candidates);
+    let total = T.bud[stem[stem.length-1]] ? 1 : 0;
+    for(let k=stem.length-1;k>=0;k--){
+      const i=stem[k];
+      total+=share(T.lat[i])+share(T.lat2[i]);
+      fAbove[i]=total;
+    }
+  }
   for (let i = 0; i < n; i++) {
     if (!alive(i) || V[i] <= 0) continue;
     let v = V[i] - 0;                         // この節点に届いた勢い
@@ -267,9 +308,9 @@ function simYear(st, p){
     const wm = lam * qm * (nx >= 0 ? T.vf[nx] : T.vf[i]), wl = (1 - lam) * ql * (la >= 0 ? T.vf[la] : 1) * low;
     const l2 = T.lat2[i], ql2 = l2 >= 0 && alive(l2) ? Qn[l2] : Ql2[i];
     const wl2 = (1 - lam) * ql2 * (l2 >= 0 ? T.vf[l2] : 1) * low;
-    // ケヤキ（噴水形）：分かれ目の幹では、上に残る主枝の本数で勢いを等分する（数本だけが勝ち残らず、ほぼ同格の主枝が何本も伸びる）
+    // 上側の枝には残りを渡し、幹全体の配分量を保存する。
     if (p.fountain > 0 && T.ord[i] === 0 && fAbove[i] > 0) {
-      const a1 = la >= 0 && alive(la) ? 1 : 0, a2 = l2 >= 0 && alive(l2) ? 1 : 0, am = fAbove[i] - a1 - a2;
+      const a1=share(la), a2=share(l2), am=Math.max(0,fAbove[i]-a1-a2);
       if (a1 + a2 > 0) { const t = am + a1 + a2, vmf = v * am / t, vl1 = v * a1 / t, vl22 = v * a2 / t;
         if (nx >= 0 && alive(nx)) V[nx] += vmf; else vb[i] = vmf;
         if (a1) V[la] += vl1; if (a2) V[l2] += vl22; continue; }
@@ -297,7 +338,7 @@ function simYear(st, p){
     for (let s = 0; s < k; s++) {
       grad(T.px[j], T.py[j], T.pz[j], g);
       // 細い枝ほど上向きにそろわず、横へ広がる。ほうき形の樹種（ケヤキ）は主枝（1段目）が強く立ち上がり、まっすぐ伸びる
-      const tr = ord === 0 ? p.tropLeader : ord === 1 ? p.trop + p.scafUp : p.trop * 0.6;
+      const tr = ord === 1 && !newAxis && from === st.leaderTip ? p.trop + p.scafUp + 0.12 : ord === 0 ? p.tropLeader : ord === 1 ? p.trop + p.scafUp : p.trop * 0.6;
       // 幹（主軸）の曲がりは樹種ごとの trunkWave で決める。枝のうねり（gnarl）は幹にはあまり効かせない
       // （ナラのような枝がうねる樹種でも、幹の下部は比較的まっすぐ。ケヤキ・ブナ・シラカバは幹がまっすぐ通る）
       const nz = ord === 0 ? p.noiseTrunk * 0.35 : ord === 1 ? p.noise * p.straight : p.noise, xi = ord === 0 ? p.xi * 0.3 * (0.4 + 0.6 * Math.min(1, p.trunkWave)) : p.xi;
@@ -325,10 +366,10 @@ function simYear(st, p){
       // 根元の枝が横へ流れて隣と交差すると、その先の細い枝まで絡み合ってしまうため
       if (ord > 0 && ord <= 2) {
         const rh2 = Math.hypot(T.px[j], T.pz[j]);
-        if (rh2 > 0.05) { const tx = -T.pz[j] / rh2, tz = T.px[j] / rh2, k = ord === 1 ? 0.92 : 0.25, dt = ddx * tx + ddz * tz; ddx -= k * dt * tx; ddz -= k * dt * tz; }
+        if (rh2 > 0.05) { const tx = -T.pz[j] / rh2, tz = T.px[j] / rh2, k = ord === 1 ? (p.fountain > 0 ? 0.65 : 0.92) : 0.25, dt = ddx * tx + ddz * tz; ddx -= k * dt * tx; ddz -= k * dt * tz; }
       }
-      // ケヤキ（噴水形）：太い枝（主枝とその次の枝）は曲がらず、出た向きのまままっすぐ伸びる
-      if (p.fountain > 0 && ord >= 1 && ord <= 3) { const kf = ord === 1 ? 0.15 : ord === 2 ? 0.3 : 0.6; ddx *= kf; uy += ddy * kf - ddy; ddz *= kf; }
+      // ケヤキ（噴水形）：主枝はゆるく曲がり、二次枝ほど周囲の光に追従する
+      if (p.fountain > 0 && ord >= 1 && ord <= 3) { const kf = ord === 1 ? 0.24 : ord === 2 ? 0.4 : 0.6; ddx *= kf; uy += ddy * kf - ddy; ddz *= kf; }
       ux += ddx; uy += ddy; uz += ddz;
       const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
       // 幹のカーブ（道しるべ）：主軸の伸びる向きを、カーブの少し先へ向ける。強さ w が 1 未満なら、もとの伸び方（光・ゆらぎ）も残る。
@@ -348,7 +389,7 @@ function simYear(st, p){
         const out = ord === 0 ? ny_ > cK * crownTop(p.crown) : cMar(nx_, ny_, nz_) < -(0.1 + 0.9 * R());
         if (out) { if (s === 0) return false; stop = true; break; }
       }
-      // ほうき形（ケヤキ）：幹は数mの高さで終わり、そこから何本もの太い枝が同じ高さから扇のように立ち上がる。
+      // ほうき形（ケヤキ）：幹の複数の節から主枝が順番に立ち上がる。
       // 主軸の頂芽はこの高さで止め、すぐ下の節の側芽を必ず付けて、ほぼ同格の主枝に分かれさせる
       // 幹のカーブがあるときは、主軸はカーブの先端まで伸び続け、先端で止まる（分かれ目の高さでは止めない）。
       // 分かれ目からの主枝はそのまま出るので、カーブに沿った幹の途中から主枝が分かれる形になる
@@ -364,8 +405,11 @@ function simYear(st, p){
       const qx = uy * pz_ - uz * py_, qy = uz * px_ - ux * pz_, qz = ux * py_ - uy * px_;
       // 分岐角：細い側枝ほど親から大きく開く（太さの差が大きい分岐ほど角度が広い。Fagus crenata の実測で10〜50°）。
       // 幹から出る枝は樹種の角度のまま、その先の段ほど約10°ずつ開き、75°で頭打ちにする
-      // ケヤキ（噴水形）：分かれ目から出る主枝は、ほぼ真上から45°くらいまで、1本ずつ違う角度でまっすぐ放射状に出る
-      const bA = (p.fountain > 0 && ord === 0) ? (0.05 + 0.42 * R()) : Math.min(p.beta + p.spread * ord, 1.31);
+      // ケヤキは下段の主枝を外へ、上段を中央へ向ける。二次枝は主枝より広く開く。
+      const scaffold = p.fountain > 0 && ord === 0;
+      const tier = scaffold ? THREE.MathUtils.smoothstep(T.py[c]/p.forkH,0.8,1.8) : 0;
+      const bA = scaffold ? 0.36 - 0.25*tier + 0.16*R()
+        : Math.min(p.beta + p.spread * ord + (p.fountain && ord===1 ? 0.12 : 0), 1.31);
       const ph = T.phy[c], cb = Math.cos(bA), sb = Math.sin(bA);
       let ox = Math.cos(ph) * px_ + Math.sin(ph) * qx, oy = Math.cos(ph) * py_ + Math.sin(ph) * qy, oz = Math.cos(ph) * pz_ + Math.sin(ph) * qz;
       // 横に伸びる枝の側芽は、真上・真下ではなく左右に出やすい（枝が上下に重なって交差しないように平たく広がる）
@@ -378,9 +422,11 @@ function simYear(st, p){
       // ほうき形（ケヤキ）：分かれ目より下の幹には枝を出さず（街路樹・公園木の枝下）、分かれ目の近くからは主枝がまとめて出る
       const acro = (ord === 0 && p.forkH > 0 && T.py[c] < p.forkH * 0.8) ? 0 : (ord === 0 && p.forkH > 0) ? 1 / Math.max(0.01, p.budP) : k <= 2 || ord === 0 ? 1 : 0.35 + 0.65 * Math.pow((s + 1) / k, 1.5);
       if (R() < p.budP * acro) { const d = [cb * ux + sb * ox, cb * uy + sb * oy, cb * uz + sb * oz, 0]; if (!inward(d[0], d[2])) T.lb[c] = d; }
-      // ケヤキ（噴水形）：分かれ目の幹の節からは左右2本ずつ主枝を出し、1か所から何本もの太い枝が出るようにする
-      const fz = p.fountain > 0 && ord === 0 && T.py[c] >= p.forkH * 0.8;
-      if ((p.opp || fz) && R() < p.budP * acro) { const b2 = fz ? 0.05 + 0.42 * R() : bA, c2 = Math.cos(b2), s2 = Math.sin(b2); const d = [c2 * ux - s2 * ox, c2 * uy - s2 * oy, c2 * uz - s2 * oz, 0]; if (!inward(d[0], d[2])) T.lb2[c] = d; }
+      // 同一節から対になる枝を出すのは対生樹種のみ。ケヤキは互生を保つ。
+      if (p.opp && R() < p.budP * acro) {
+        const d = [cb * ux - sb * ox, cb * uy - sb * oy, cb * uz - sb * oz, 0];
+        if (!inward(d[0], d[2])) T.lb2[c] = d;
+      }
       j = c;
     }
     T.bud[j] = stop ? 0 : 1;
@@ -404,6 +450,7 @@ function simYear(st, p){
       else if (++l2[3] > p.budLife + (T.ord[i] >= 1 ? 2 : 0)) T.lb2[i] = null;
     }
   }
+  if(p.breakage) breakLateral(st,p);
   if (p.bendK > 0) bendYear(st, p, y);
   let top = 0; for (let i = 0; i < T.px.length; i++) if (alive(i) && T.py[i] > top) top = T.py[i];
   st.topH = top;
@@ -468,13 +515,42 @@ function bendYear(st, p, y){
 // ある年の姿を取り出す（その年に生きていた節点だけで組み直す）
 function viewAt(st, year){
   const T = st.T, n = T.px.length, map = new Int32Array(n).fill(-1), U2 = newTree();
+  U2.lean = st.lean;
   U2.young = [];
+  U2.broken = new Map();
   for (let i = 0; i < n; i++) {
     if (T.born[i] > year || T.dead[i] <= year) continue;
     if (i && map[T.par[i]] < 0) continue;
     map[i] = U2.add(T.px[i], T.py[i], T.pz[i], i ? map[T.par[i]] : -1, T.dx[i], T.dy[i], T.dz[i]);
+    if(T.broken?.has(i)) U2.broken.set(map[i],T.broken.get(i));
     U2.young.push(year - T.born[i]);
   }
   return U2;
 }
 
+
+// ケヤキの上部で主軸を引き継ぐ候補を毎年比較する。元の親子関係は変えない。
+function competeForLight(st,p,candidates){
+  const T=st.T, weights=new Map();
+  let winner=null;
+  for(const a of candidates){
+    if(!T.bud[a.tip] || a.ageWeight<0.25 || a.j===a.tip) continue;
+    const rank=a.score+(st.leader===a.j ? 0.06 : 0);
+    if(!winner || rank>winner.rank) winner={...a,rank};
+  }
+  st.leader=winner?.j;
+  st.leaderTip=winner?.tip;
+  for(const a of candidates){
+    let pressure=0;
+    for(const b of candidates){
+      if(a===b || b.score<=a.score) continue;
+      const dist=Math.hypot(T.px[a.tip]-T.px[b.tip],T.pz[a.tip]-T.pz[b.tip]);
+      const overlap=1-THREE.MathUtils.smoothstep(dist,0.3,2.8);
+      pressure+=overlap*b.ageWeight*Math.min(1,4*(b.score-a.score));
+    }
+    // 競合側にも最低限の取り分を残す。配分時に全体で正規化する。
+    const boost=a.j===st.leader ? 0.32 : 0;
+    weights.set(a.j,st.vigor[a.j]*(1+a.ageWeight*(boost-0.38*Math.min(1,pressure))));
+  }
+  return weights;
+}

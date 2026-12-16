@@ -1,0 +1,604 @@
+// 幹・主枝・根は共通の頂点番号で面を組む。細枝はこの範囲の外に残す。
+function trunkJunctions(pos, nor, idx, trunk, children, channels){
+  const point = i => new THREE.Vector3().fromArray(pos,3*i);
+  const stats = {start:idx.length, roots:0, branches:0};
+  const roots = new Map();
+  const grids = [trunk];
+  const nearest = (grid, v) => {
+    let row=grid.first, best=Infinity;
+    for(let i=row;i<=grid.last;i++){
+      const d=grid.pts[i].distanceToSquared(v);
+      if(d<best){ best=d; row=i; }
+    }
+    return row;
+  };
+
+  // 周方向は剰余で閉じる。先端の半径ゼロの断面は頂点一つにまとめる。
+  function prepare(g, first){
+    g.first=first;
+    g.last=g.pts.length-2;
+    g.at=(i,j)=>g.base+i*(g.seg+1)+(j+g.seg)%g.seg;
+    g.faces=[];
+    for(let j=0;j<g.seg;j++) g.faces.push([g.at(g.last,j),g.at(g.last,j+1),g.at(g.last+1,0)]);
+    g.cuts=new Set();
+  }
+  prepare(trunk,0);
+  // 根元の最下段は半径がゼロになる場合がある。
+  if(trunk.last>0 && trunk.buried) trunk.first=1;
+  const bottom=trunk.base+trunk.seg;
+  trunk.pts[0].toArray(pos,3*bottom);
+  new THREE.Vector3(0,-1,0).toArray(nor,3*bottom);
+  for(let j=0;j<trunk.seg;j++)
+    trunk.faces.push([bottom,trunk.at(trunk.first,j+1),trunk.at(trunk.first,j)]);
+
+  // 分岐の出口に近い格子を探す。既存の切り口と重なるときは幅を縮める。
+  function opening(g, center, radius, anchor, limb){
+    const row=nearest(g,anchor), n=g.seg;
+    let best=Infinity, col=0;
+    for(let j=0;j<n;j++){
+      const d=point(g.at(row,j)).distanceToSquared(center);
+      if(d<best){best=d; col=j;}
+    }
+    const w=Math.min(Math.floor(n/3),Math.max(1,Math.round(n*radius/(Math.PI*Math.max(1e-6,g.rs[row])))));
+    let lo=row, hi=row;
+    while(lo>g.first && g.pts[lo].distanceTo(g.pts[row])<radius*0.75) lo--;
+    while(hi<g.last && g.pts[hi].distanceTo(g.pts[row])<radius*0.9) hi++;
+    // 近い高さの主枝が競合するときは開口の上下をずらし、横幅を優先する。
+    const bottom=lo, top=hi;
+    const offsets=limb ? [0,1,-1,2,-2] : [0];
+    for(let width=w;width>=1;width--) for(const offset of offsets){
+      lo=bottom+offset; hi=top+offset;
+      if(lo<g.first || hi>g.last || lo>row || hi<row) continue;
+      const left=col-Math.floor(width/2), right=left+width;
+      const cells=[];
+      for(let i=lo;i<hi;i++) for(let j=left;j<right;j++) cells.push(g.at(i,j));
+      if(!cells.length || cells.some(v=>g.cuts.has(v))) continue;
+      cells.forEach(v=>g.cuts.add(v));
+      const rim=[];
+      for(let j=left;j<right;j++) rim.push(g.at(lo,j));
+      for(let i=lo;i<hi;i++) rim.push(g.at(i,right));
+      for(let j=right;j>left;j--) rim.push(g.at(hi,j));
+      for(let i=hi;i>lo;i--) rim.push(g.at(i,left));
+      return rim;
+    }
+    // 密集部では最も近い既存の三角形を開口に置き換える。
+    // 混み合う分岐でも遠い先端へ接続しない。近傍の空きセルを優先する。
+    let cell=null;
+    best=Infinity;
+    for(let i=g.first;i<g.last;i++) for(let j=0;j<n;j++){
+      const v=g.at(i,j);
+      if(g.cuts.has(v)) continue;
+      const score=point(v).distanceToSquared(center)+g.pts[i].distanceToSquared(anchor);
+      if(score<best){best=score; cell=[i,j];}
+    }
+    if(cell){
+      const [i,j]=cell;
+      g.cuts.add(g.at(i,j));
+      return [g.at(i,j),g.at(i,j+1),g.at(i+1,j+1),g.at(i+1,j)];
+    }
+    let face=-1;
+    best=Infinity;
+    for(let i=0;i<g.faces.length;i++){
+      const f=g.faces[i];
+      const d=point(f[0]).add(point(f[1])).add(point(f[2])).multiplyScalar(1/3).distanceToSquared(center);
+      if(d<best){best=d; face=i;}
+    }
+    return g.faces.splice(face,1)[0];
+  }
+
+  // 断面間の対応を距離で決め、両輪の辺を一度ずつ逆向きに共有する。
+  const blend=new Set();
+  function stitch(g, rim, child){
+    rim.forEach(i=>blend.add(i));
+    for(let j=0;j<child.seg;j++) blend.add(child.at(child.first,j));
+    const m=rim.length, n=child.seg, ring=j=>child.at(child.first,j);
+    let offset=0, cost=Infinity;
+    for(let s=0;s<m;s++){
+      let sum=0;
+      for(let j=0;j<n;j++) sum+=point(ring(j)).distanceToSquared(point(rim[(s+Math.round(j*m/n))%m]));
+      if(sum<cost){cost=sum; offset=s;}
+    }
+    const edge=i=>rim[(offset+i)%m];
+    for(let i=0,j=0;i<m || j<n;){
+      if((i+1)*n <= (j+1)*m){g.faces.push([edge(i),edge(i+1),ring(j)]); i++;}
+      else {g.faces.push([edge(i),ring(j+1),ring(j)]); j++;}
+    }
+  }
+
+  // 根の生成順は親が先。側根は生えた親根の断面へつなぐ。
+  for(const child of children){
+    const parent=child.parentLimb || roots.get(child.parent) || trunk;
+    const last=child.pts.length-2;
+    const baseRow=nearest(parent,child.origin);
+    const R=parent.rs[baseRow];
+    let k=0;
+    for(;k<last;k++){
+      if(!child.root && child.pts[k].distanceTo(child.origin) > R*2.2+child.radius) break;
+      const row=nearest(parent,child.pts[k]);
+      const clearance=parent.rs[row]*(child.surface?1.7:1.06)+child.rs[k]*(child.root || child.parentLimb ? 0.74 : 1.02);
+      if(child.pts[k].distanceTo(parent.pts[row])>clearance) break;
+    }
+    if(!child.root && parent===trunk){
+      const axis=parent.pts[Math.min(baseRow+1,parent.last)].clone()
+        .sub(parent.pts[Math.max(0,baseRow-1)]).normalize();
+      child.fork={origin:child.origin,axis,R};
+    }
+    prepare(child,k);
+    const exit=child.pts[k];
+    const anchor=child.root ? exit : child.origin.clone().lerp(exit,0.40);
+    const rim=opening(parent,exit,child.rs[k],anchor,!child.root);
+    stitch(parent,rim,child);
+    grids.push(child);
+    if(child.root){roots.set(child.id,child); stats.roots++;}
+    else stats.branches++;
+  }
+  for(const g of grids){
+    const {first,last,at,seg}=g;
+    for(let i=first;i<last;i++) for(let j=0;j<seg;j++){
+      const a=at(i,j), b=at(i,j+1), c=at(i+1,j), d=at(i+1,j+1);
+      if(!g.cuts.has(a)) idx.push(a,b,c,b,d,c);
+    }
+
+    for(const face of g.faces) idx.push(...face);
+  }
+  refineWood(pos,nor,idx,stats.start,blend,channels,trunk.relief,grids);
+  return stats;
+}
+function compactWood(idx, channels){
+  const map=new Int32Array(channels[0][0].length/3);
+  for(const i of idx) map[i]=1;
+  let count=0;
+  for(let i=0;i<map.length;i++){
+    if(!map[i]) continue;
+    map[i]=count;
+    if(i!==count) for(const [data,size] of channels){
+      for(let j=0;j<size;j++) data[count*size+j]=data[i*size+j];
+    }
+    count++;
+  }
+  for(const [data,size] of channels) data.length=count*size;
+  for(let i=0;i<idx.length;i++) idx[i]=map[idx[i]];
+}
+
+// 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
+function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
+  let count=pos.length/3;
+  const mid=new Map();
+  const key=(a,b)=>Math.min(a,b)*count+Math.max(a,b);
+  function split(a,b){
+    const id=key(a,b);
+    if(mid.has(id)) return;
+    const v=pos.length/3;
+    mid.set(id,v);
+    for(let j=0;j<3;j++) pos.push((pos[3*a+j]+pos[3*b+j])*0.5);
+    nor.push(0,0,0);
+    for(const [attr,size] of channels){
+      if(size===4) continue;
+      for(let j=0;j<size;j++) attr.push((attr[size*a+j]+attr[size*b+j])*0.5);
+    }
+    const bones=channels[5][0], weights=channels[6][0], mix=new Map();
+    for(const u of [a,b]) for(let j=0;j<4;j++){
+      const bone=bones[4*u+j], w=weights[4*u+j];
+      if(w) mix.set(bone,(mix.get(bone)||0)+w*0.5);
+    }
+    const pairs=[...mix].sort((a,b)=>b[1]-a[1]).slice(0,4);
+    const total=pairs.reduce((acc,p)=>acc+p[1],0)||1;
+    for(const [bone,w] of pairs){bones.push(bone); weights.push(w/total);}
+    for(let j=mix.size;j<4;j++){bones.push(0); weights.push(0);}
+  }
+  const end=idx.length;
+  for(let i=start;i<end;i+=3){
+    const a=idx[i], b=idx[i+1], c=idx[i+2];
+    if(!blend.has(a)&&!blend.has(b)&&!blend.has(c)) continue;
+    split(a,b); split(b,c); split(c,a);
+  }
+  function triangulate(end){
+    for(let i=start;i<end;i+=3){
+      let a=idx[i],b=idx[i+1],c=idx[i+2];
+      let x=mid.get(key(a,b)),y=mid.get(key(b,c)),z=mid.get(key(c,a));
+      if(!x&&!y&&!z) continue;
+      while(!x || (!y&&z)) {
+        [a,b,c]=[b,c,a]; [x,y,z]=[y,z,x];
+      }
+      idx[i]=a; idx[i+1]=x; idx[i+2]=z||c;
+      if(z) idx.push(x,b,y,y,c,z,x,y,z);
+      else if(y) idx.push(x,b,y,x,y,c);
+      else idx.push(x,b,c);
+    }
+    for(const v of mid.values()) blend.add(v);
+  }
+  triangulate(end);
+  // 外側の一周も含めて滑らかにし、細分割の境界に筋が残るのを防ぐ。
+  const outer=new Set();
+  for(let i=start;i<idx.length;i+=3){
+    if(!blend.has(idx[i])&&!blend.has(idx[i+1])&&!blend.has(idx[i+2])) continue;
+    for(let j=i;j<i+3;j++) if(!blend.has(idx[j])) outer.add(idx[j]);
+  }
+  for(const v of outer) blend.add(v);
+  const adj=new Map();
+  for(const v of blend) adj.set(v,[]);
+  for(let i=start;i<idx.length;i+=3){
+    for(let j=0;j<3;j++) adj.get(idx[i+j])?.push(idx[i+(j+1)%3]);
+  }
+  const tmp=new Float64Array(pos.length);
+  function relax(data,weight,mask=null){
+    for(const [v,around] of adj){
+      if(!around.length) continue;
+      for(let j=0;j<3;j++){
+        let sum=0;
+        for(const u of around) sum+=data[3*u+j];
+        const w=mask ? weight*mask[v] : outer.has(v)?weight*0.25:weight;
+        tmp[3*v+j]=data[3*v+j]*(1-w)+sum*w/around.length;
+      }
+    }
+    for(const [v,around] of adj) if(around.length) for(let j=0;j<3;j++) data[3*v+j]=tmp[3*v+j];
+  }
+  for(let pass=0;pass<11;pass++) relax(pos,0.47);
+  restoreCollars(grids,pos,mid,count,blend);
+  const forks=supportForks(grids,pos,idx,start,blend);
+  // 補正した付け根を親側の面へなじませる。
+  for(let pass=0;pass<7;pass++) relax(pos,0.36);
+  // 股だけに限定して曲率の急変をならす。枝先や根張りには作用させない。
+  if(forks.length){
+    const local=new Float32Array(pos.length/3);
+    for(const v of adj.keys()){
+      for(const {origin:q,r} of forks){
+        const dy=pos[3*v+1]-q.y;
+        if(Math.abs(dy)>4.5*r) continue;
+        const dist=Math.hypot(pos[3*v]-q.x,dy,pos[3*v+2]-q.z);
+        local[v]=Math.max(local[v],1-THREE.MathUtils.smoothstep(dist,2.2*r,4.5*r));
+      }
+    }
+    for(let pass=0;pass<10;pass++) relax(pos,0.42,local);
+  }
+  if(relief){
+    const seen=new Uint8Array(pos.length/3);
+    for(let i=start;i<idx.length;i++){
+      const v=idx[i];
+      if(seen[v]) continue;
+      seen[v]=1;
+      if(relief(pos,v)) blend.add(v);
+    }
+  }
+  // 主枝の股に残った鋭い折れの周辺だけを Loop 細分割する。
+  // 面をまたいで同じ辺の中点を共有し、周囲の粗い面も同時に分ける。
+  function roundCreases(){
+    const region=new Set(), seen=new Uint8Array(pos.length/3);
+    for(let i=start;i<idx.length;i++){
+      const v=idx[i];
+      if(seen[v]) continue;
+      seen[v]=1;
+      for(const {origin:q,r} of forks){
+        const y=pos[3*v+1]-q.y;
+        if(Math.abs(y)<6*r && Math.hypot(pos[3*v]-q.x,y,pos[3*v+2]-q.z)<6*r){
+          region.add(v);break;
+        }
+      }
+    }
+    const edges=new Map(), rings=new Map(), sharp=new Set();
+    const point=v=>new THREE.Vector3().fromArray(pos,3*v);
+    count=pos.length/3;
+    mid.clear();
+    for(let i=start;i<idx.length;i+=3){
+      const a=idx[i],b=idx[i+1],c=idx[i+2];
+      if(!region.has(a)&&!region.has(b)&&!region.has(c)) continue;
+      const A=point(a), n=point(b).sub(A).cross(point(c).sub(A)).normalize();
+      for(const [x,y,z] of [[a,b,c],[b,c,a],[c,a,b]]){
+        if(!rings.has(x)) rings.set(x,[]);
+        rings.get(x).push(y);
+        const k=key(x,y), other=edges.get(k);
+        if(!other) edges.set(k,{x,y,z,n});
+        else {
+          other.t=z;
+          if(other.n.dot(n)<0.6 && region.has(x)&&region.has(y)){
+            sharp.add(x); sharp.add(y);
+          }
+        }
+      }
+    }
+    if(!sharp.size) return;
+    for(const v of [...sharp]) for(const u of rings.get(v)) if(region.has(u)) sharp.add(u);
+    const shifted=new Map();
+    for(const v of sharp){
+      const ring=rings.get(v), m=ring.length;
+      const beta=m===3 ? 3/16 : 3/(8*m);
+      const next=point(v).multiplyScalar(1-m*beta);
+      for(const u of ring) next.addScaledVector(point(u),beta);
+      shifted.set(v,next);
+    }
+    for(const [k,{x,y,z,t}] of edges){
+      if(!sharp.has(x)&&!sharp.has(y)) continue;
+      split(x,y);
+      if(t!==undefined){
+        point(x).add(point(y)).multiplyScalar(3/8).addScaledVector(point(z),1/8)
+          .addScaledVector(point(t),1/8).toArray(pos,3*mid.get(k));
+      }
+    }
+    for(const [v,p] of shifted){p.toArray(pos,3*v);blend.add(v);}
+    triangulate(idx.length);
+  }
+  unfoldForks(pos,idx,start,blend,forks);
+  if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks); }
+  // 形が確定してから、接続面と元の面の両方から法線を作り直す。
+  for(const v of blend) nor.fill(0,3*v,3*v+3);
+  const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
+  for(let i=start;i<idx.length;i+=3){
+    const a=idx[i],b=idx[i+1],c=idx[i+2];
+    if(!blend.has(a)&&!blend.has(b)&&!blend.has(c)) continue;
+    A.fromArray(pos,3*a);B.fromArray(pos,3*b);C.fromArray(pos,3*c);
+    B.sub(A).cross(C.sub(A)).normalize();
+    for(let j=i;j<i+3;j++){
+      const v=idx[j];
+      if(blend.has(v)){nor[3*v]+=B.x; nor[3*v+1]+=B.y; nor[3*v+2]+=B.z;}
+    }
+  }
+  const normalize=()=>{for(const v of blend) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);};
+  normalize();
+  for(let pass=0;pass<5;pass++){relax(nor,0.55);normalize();}
+  fairForkSurface(forks,pos,nor,idx,start);
+}
+// 細分割と平滑化で縮んだ枝の輪を、骨格の太さと実測面積から補正する。
+// 幹との境界は固定し、中点には両端の変位を補間して段差を作らない。
+function restoreCollars(grids,pos,mid,count,blend){
+  const delta=new Map(), point=i=>new THREE.Vector3().fromArray(pos,3*i);
+  for(const g of grids){
+    if(g.root || !g.origin || g.first>=g.last) continue;
+    const r=g.rs[g.first];
+    if(r<0.012) continue;
+    let length=0;
+    for(let row=g.first;row<=g.last;row++){
+      if(row>g.first) length+=g.pts[row].distanceTo(g.pts[row-1]);
+      const fall=1-THREE.MathUtils.smoothstep(length,0,3.8*r);
+      if(!fall) break;
+      const center=new THREE.Vector3(), area=new THREE.Vector3();
+      for(let j=0;j<g.seg;j++){
+        const v=point(g.at(row,j));
+        center.add(v);
+        area.add(v.cross(point(g.at(row,j+1))));
+      }
+      center.divideScalar(g.seg);
+      const measured=Math.sqrt(area.length()/(g.seg*Math.sin(2*Math.PI/g.seg)));
+      const desired=Math.max(g.rs[row],g.rs[Math.min(g.last,row+1)])*(1+0.055*fall);
+      const gain=THREE.MathUtils.clamp(desired/Math.max(measured,1e-6)-1,0,0.48)*fall;
+      if(!gain) continue;
+      for(let j=0;j<g.seg;j++){
+        const v=g.at(row,j);
+        const radial=point(v).sub(center);
+        delta.set(v,radial.multiplyScalar(gain).clampLength(0,0.35*r));
+      }
+    }
+  }
+  for(const [key,v] of mid){
+    const a=delta.get(Math.floor(key/count)), b=delta.get(key%count);
+    if(!a&&!b) continue;
+    const d=new THREE.Vector3();
+    if(a) d.add(a);
+    if(b) d.add(b);
+    delta.set(v,d.multiplyScalar(0.5));
+  }
+  for(const [v,d] of delta){
+    point(v).add(d).toArray(pos,3*v);
+    blend.add(v);
+  }
+}
+// 主枝の下側へ続く幹の支持面をつくる。幹軸に直交する断面で、
+// 分岐の数半径手前から枝の外縁まで、半径の下限を連続的に増やす。
+function supportForks(grids,pos,idx,start,blend){
+  const trunk=grids[0], smooth=THREE.MathUtils.smoothstep;
+  const forks=[];
+  for(const g of grids){
+    if(g===trunk || g.root || g.parentLimb || g.radius<trunk.rs[0]*0.26) continue;
+    const {origin,axis,R}=g.fork;
+    const exit=g.pts[g.first].clone().sub(origin);
+    const h=exit.dot(axis), side=exit.addScaledVector(axis,-h), d=side.length();
+    if(h<=0.25*R || d<0.25*R) continue;
+    const r=Math.min(g.radius,R);
+    forks.push({origin,axis,R,r,h,d,dir:side.normalize()});
+  }
+  const seen=new Uint8Array(pos.length/3);
+  const v=new THREE.Vector3(), radial=v.clone(), move=v.clone();
+  for(let i=start;i<idx.length;i++){
+    const id=idx[i];
+    if(seen[id]) continue;
+    seen[id]=1;
+    v.fromArray(pos,3*id);
+    let best=0;
+    for(const {origin,axis,R,r,h,d,dir} of forks){
+      radial.subVectors(v,origin);
+      const y=radial.dot(axis);
+      if(y< -4*r || y>h+r) continue;
+      radial.addScaledVector(axis,-y);
+      const distance=radial.length();
+      if(distance<0.45*R || distance>d+2*r) continue;
+      radial.divideScalar(distance);
+      const alignment=dir.dot(radial);
+      if(alignment<=0) continue;
+      const offset=Math.max(0,1-alignment)*R*R/(r*r);
+      const width=Math.exp(-offset*3.2);
+      const rise=smooth(y,-3.5*r,h);
+      const envelope=R*0.97+(d+0.92*r-R*0.97)*rise;
+      const depth=envelope-distance;
+      if(depth<=0) continue;
+      const delta=Math.min(depth,0.4*r)*width*(1-smooth(y,h-r*0.45,h+r))*smooth(y,-4*r,-r);
+      if(delta>best){best=delta;move.copy(radial);}
+    }
+    if(best>0){ v.addScaledVector(move,best).toArray(pos,3*id); blend.add(id); }
+  }
+  return forks;
+}
+
+// 接ぎ目をまたいで、面の大きさによらず同じ実寸範囲から法線を推定する。
+// 対向する枝の裏面を混ぜないように、法線の向きと接平面からの距離で重み付けする。
+function fairForkSurface(forks,pos,nor,idx,start){
+  if(!forks.length) return;
+  const space=new Map(), scope=new Map(), V=i=>new THREE.Vector3().fromArray(pos,3*i);
+  const step=Math.max(...forks.map(f=>f.r))*1.65;
+  const cell=(x,y,z)=>x+16384*y+268435456*z;
+  const seen=new Uint8Array(pos.length/3);
+  for(let i=start;i<idx.length;i++){
+    const v=idx[i];
+    if(seen[v]) continue;
+    seen[v]=1;
+    const x=pos[3*v], y=pos[3*v+1], z=pos[3*v+2];
+    let amount=0, radius=0;
+    for(const f of forks){
+      const q=f.origin;
+      if(Math.abs(y-q.y)>7*f.r) continue;
+      const d=Math.hypot(x-q.x,y-q.y,z-q.z)/f.r;
+      if(d>7) continue;
+      radius=Math.max(radius,f.r*(1-THREE.MathUtils.smoothstep(d,5,7)));
+      amount=Math.max(amount,1-THREE.MathUtils.smoothstep(d,3.2,5.4));
+    }
+    if(!radius) continue;
+    const a=Math.floor(x/step), b=Math.floor(y/step), c=Math.floor(z/step);
+    const key=cell(a,b,c);
+    if(!space.has(key)) space.set(key,[]);
+    const vertex={v,a,b,c,p:V(v),n:new THREE.Vector3().fromArray(nor,3*v),radius,amount};
+    space.get(key).push(vertex);
+    if(amount) scope.set(v,vertex);
+  }
+  const offset=new THREE.Vector3(), mean=new THREE.Vector3();
+  for(const {v,a,b,c,p,n,radius,amount} of scope.values()){
+    const cutoff=radius*1.64;
+    mean.set(0,0,0);
+    let sum=0;
+    for(let x=a-1;x<=a+1;x++) for(let y=b-1;y<=b+1;y++) for(let z=c-1;z<=c+1;z++){
+      const list=space.get(cell(x,y,z));
+      if(!list) continue;
+      for(const neighbor of list){
+        offset.subVectors(neighbor.p,p);
+        const d=offset.lengthSq()/(cutoff*cutoff), cos=neighbor.n.dot(n);
+        if(d>=1 || cos<0.15) continue;
+        const h=n.dot(offset), w=(1-d)**3*cos*Math.exp(-18*(h/cutoff)**2);
+        mean.addScaledVector(neighbor.n,w);
+        sum+=w;
+
+      }
+    }
+    if(sum>0){
+
+      offset.copy(n).lerp(mean.normalize(),0.98*amount).normalize().toArray(nor,3*v);
+    }
+  }
+}
+
+// 分岐の急な折れを隣接面の向きから検出し、局所的に頂点を再配置する。
+// 各頂点の隣接点は閉じた面の巻き順から一度ずつ集める。
+function unfoldForks(pos,idx,start,blend,forks){
+  if(!forks.length) return;
+  const nearby=new Set(), seen=new Uint8Array(pos.length/3);
+  for(let i=start;i<idx.length;i++){
+    const v=idx[i];
+    if(seen[v]) continue;
+    seen[v]=1;
+    for(const {origin:q,r} of forks){
+      const y=pos[3*v+1]-q.y;
+      if(Math.abs(y)<6*r && Math.hypot(pos[3*v]-q.x,y,pos[3*v+2]-q.z)<6*r){
+        nearby.add(v);break;
+      }
+    }
+  }
+  const links=new Map(), faces=[];
+  for(const v of nearby) links.set(v,[]);
+  for(let i=start;i<idx.length;i+=3){
+    const a=idx[i], b=idx[i+1], c=idx[i+2];
+    if(!nearby.has(a)&&!nearby.has(b)&&!nearby.has(c)) continue;
+    links.get(a)?.push(b);links.get(b)?.push(c);links.get(c)?.push(a);
+    faces.push({a,b,c,n:new THREE.Vector3()});
+  }
+  const edges=new Map(), hinges=[], count=pos.length/3;
+  for(const {a,b,c,n} of faces){
+    for(const [x,y] of [[a,b],[b,c],[c,a]]){
+      const opposite=edges.get(y*count+x);
+      if(opposite) hinges.push({x,y,n,opposite});
+      else edges.set(x*count+y,n);
+    }
+  }
+  const A=new THREE.Vector3(), B=A.clone(), C=A.clone();
+  for(let pass=0;pass<12;pass++){
+    for(const {a,b,c,n} of faces){
+      A.fromArray(pos,3*a); B.fromArray(pos,3*b); C.fromArray(pos,3*c);
+      n.crossVectors(B.sub(A),C.sub(A)).normalize();
+    }
+    const weights=new Map();
+    function mark(v,w){
+      if(links.has(v) && w>(weights.get(v)||0)) weights.set(v,w);
+    }
+    for(const {x,y,n,opposite} of hinges){
+      const dot=n.dot(opposite);
+      if(dot>0.62) continue;
+      const w=THREE.MathUtils.smoothstep(0.62-dot,0,0.8);
+      mark(x,w);mark(y,w);
+    }
+    if(!weights.size) break;
+    for(const [v,w] of [...weights]) for(const u of links.get(v)) mark(u,w*0.52);
+    const targets=[];
+    for(const [v,w] of weights){
+      const ring=links.get(v);
+      A.set(0,0,0);
+      for(const u of ring) A.add(B.fromArray(pos,3*u));
+      targets.push([v,C.fromArray(pos,3*v).lerp(A.divideScalar(ring.length),0.55*w).clone()]);
+    }
+    for(const [v,p] of targets){ p.toArray(pos,3*v); blend.add(v); }
+  }
+}
+
+// 折り返しが残る極小三角形は、両端の共通隣接点が対頂点の2個だけのときに限り
+// 短辺を縮約する。離れた表面を近さだけで結合しない。
+function cleanForkEdges(pos,idx,start,blend,forks){
+  const size=pos.length/3, scale=new Float32Array(size);
+  const faces=[], neighbors=new Map();
+  for(const v of blend){
+    for(const {origin:q,r} of forks){
+      const dy=pos[3*v+1]-q.y;
+      if(Math.abs(dy)<5*r && Math.hypot(pos[3*v]-q.x,dy,pos[3*v+2]-q.z)<5*r)
+        scale[v]=Math.max(scale[v],r);
+    }
+  }
+  const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
+  for(let i=start;i<idx.length;i+=3){
+    if(scale[idx[i]] || scale[idx[i+1]] || scale[idx[i+2]]) faces.push(i);
+  }
+  for(let pass=0;pass<18;pass++){
+    const edges=new Map(), candidates=[];
+    neighbors.clear();
+    for(const i of faces){
+      const a=idx[i],b=idx[i+1],c=idx[i+2];
+      if(a===b||b===c||c===a) continue;
+      A.fromArray(pos,3*a);B.fromArray(pos,3*b);C.fromArray(pos,3*c);
+      const normal=B.sub(A).cross(C.sub(A)).normalize().clone();
+      for(const [x,y,z] of [[a,b,c],[b,c,a],[c,a,b]]){
+        if(!neighbors.has(x)) neighbors.set(x,new Set());
+        neighbors.get(x).add(y);
+        const prev=edges.get(y*size+x);
+        if(!prev) edges.set(x*size+y,{normal,z});
+        else if(normal.dot(prev.normal)<0.05){
+          for(const [u,v] of [[x,y],[x,z],[y,z],[x,prev.z],[y,prev.z]]){
+            const length=A.fromArray(pos,3*u).distanceTo(B.fromArray(pos,3*v));
+            if(length<0.32*Math.min(scale[u],scale[v])) candidates.push({u,v,length});
+          }
+        }
+      }
+    }
+    const blocked=new Set(), merged=new Map();
+    for(const {u,v} of candidates.sort((a,b)=>a.length-b.length)){
+      if(blocked.has(u)||blocked.has(v)) continue;
+      const left=neighbors.get(u), right=neighbors.get(v);
+      let common=0;
+      for(const j of left) if(right.has(j)) common++;
+      if(common!==2 || left.size+right.size<7) continue;
+      merged.set(v,u);
+      for(const j of left) blocked.add(j);
+      for(const j of right) blocked.add(j);
+      A.fromArray(pos,3*u).lerp(B.fromArray(pos,3*v),0.5).toArray(pos,3*u);
+    }
+    if(!merged.size) break;
+    for(const i of faces) for(let j=i;j<i+3;j++) idx[j]=merged.get(idx[j])??idx[j];
+  }
+  let out=start;
+  for(let i=start;i<idx.length;i+=3){
+    const a=idx[i],b=idx[i+1],c=idx[i+2];
+    if(a!==b&&b!==c&&a!==c){idx[out++]=a;idx[out++]=b;idx[out++]=c;}
+  }
+  idx.length=out;
+}
