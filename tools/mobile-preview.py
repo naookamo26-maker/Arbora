@@ -8,7 +8,7 @@ light = full.replace('leaves: true, textures: true', 'leaves: false, textures: f
     'Math.min(devicePixelRatio, 2)', '1').replace(
     'Math.min(4096, renderer.capabilities.maxTextureSize)', 'Math.min(1024, renderer.capabilities.maxTextureSize)')
 init = 'Object.assign(P, speciesDefaults(P.species));'
-light = light.replace(init, init + ' P.age=36; P.windOn=false;', 1)
+light = light.replace(init, init + " P.species='ケヤキ'; Object.assign(P,speciesDefaults(P.species)); P.age=36;", 1)
 buttons = """
 <nav id="views" style="position:fixed;bottom:68px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:9">
 <button>根元</button><button>幹</button><button>分岐</button><button>全体</button><button>真上</button></nav>
@@ -60,15 +60,18 @@ light = light.replace(frame, frame+"""
 canopy=light.replace("leaves: false, textures: false", "leaves: true, textures: false")
 (out/'canopy.html').write_text(canopy)
 for page,species in [('sakura','サクラ'),('matsu','マツ')]:
-    specimen=canopy.replace('P.age=36; P.windOn=false;',f"P.species='{species}'; Object.assign(P,speciesDefaults(P.species)); P.windOn=false; P.textures=true;").replace(
+    specimen=canopy.replace('P.age=36;',f"P.species='{species}'; Object.assign(P,speciesDefaults(P.species)); P.textures=true;").replace(
         "location.hash==='#whole'?3:", "location.hash==='#whole'||!location.hash?3:")
     if species=='サクラ':
         specimen=specimen.replace('P.textures=true;', "P.textures=true; P.blossom=location.hash==='#bloom';").replace(
             "location.hash==='#whole'||!location.hash", "location.hash==='#whole'||location.hash==='#bloom'||!location.hash")
+    if species in ('マツ','サクラ'):
+        specimen=specimen.replace("P.textures=true;", "P.textures=true; P.leaves=location.hash!=='#wood';").replace(
+            "location.hash==='#trunk'?1:", "['#wood','#trunk'].includes(location.hash)?1:")
     (out/f'{page}.html').write_text(specimen)
 (out/'full.html').write_text(full)
 # 白い素材と中立色の背景で表面を確認。通常版のライティングは変更しない。
-clay = light.replace('P.age=36; P.windOn=false;', '''P.age=36; P.windOn=false;
+clay = light.replace('P.age=36;', '''P.age=36; P.windOn=false;
 P.person=false; P.barkColor='#eeeae1'; P.envLight=0.3; P.hdriBg=false;
 P.rootExpose=0.54;''').replace('setHDRI(P.hdri);\nschedule(true);','''
 sky.visible=false;
@@ -123,7 +126,7 @@ h1{font:44px Georgia;margin:0}p{margin:10px 0 20px}a{display:block;color:inherit
 section{display:grid;grid-template-columns:1fr 1fr;gap:12px}img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:12px;margin-bottom:8px;background:#373c40}
 b{font-weight:600}footer a{background:#234438;color:white;border-radius:12px;text-align:center;padding:12px;margin:12px 0}footer{margin-top:22px}small{color:#53665d}
 </style><h1>Arbora</h1><p>白いクレイで、幹から根までの流れを観察する。</p>
-<section><a href="clay.html?v=20"><img src="keyaki.jpg" alt="ケヤキの根張り"><b>地際の根張り ↗</b><br><small>樹齢36年・成長による隆起</small></a>
-<a href="clay.html?v=20#fork"><img src="fork.jpg" alt="ケヤキの分岐"><b>主枝の分岐 ↗</b><br><small>樹齢36年・分岐の曲面</small></a></section>
-<footer><a href="sakura.html?v=20#bloom">開花したサクラを見る</a><a href="sakura.html?v=20">サクラを見る</a><a href="matsu.html?v=20">マツを見る</a><a href="wood.html?v=20#trunk">樹皮と折れ跡を見る</a><a href="canopy.html?v=20#top">葉を真上から見る</a><a href="light.html?v=20#whole">軽量版で調整する</a><a href="full.html?v=20">通常版で葉・樹皮・風を見る</a></footer>
+<section><a href="clay.html?v=33"><img src="keyaki.jpg" alt="ケヤキの根張り"><b>地際の根張り ↗</b><br><small>樹齢36年・成長による隆起</small></a>
+<a href="clay.html?v=33#fork"><img src="fork.jpg" alt="ケヤキの分岐"><b>主枝の分岐 ↗</b><br><small>樹齢36年・分岐の曲面</small></a></section>
+<footer><a href="sakura.html?v=33#bloom">開花したサクラを見る</a><a href="sakura.html?v=33">サクラを見る</a><a href="matsu.html?v=33">マツを見る</a><a href="wood.html?v=33#trunk">樹皮と折れ跡を見る</a><a href="canopy.html?v=33#top">葉を真上から見る</a><a href="light.html?v=33#whole">軽量版で調整する</a><a href="full.html?v=33">通常版で葉・樹皮・風を見る</a></footer>
 <small>ドラッグで回転、2本指で拡大できます。3D表示にはWebGL 2が必要です。</small></html>""")

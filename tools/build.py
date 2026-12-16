@@ -117,6 +117,13 @@ def main():
     if '--main' not in args:
         off = build_offline(page)
         (DIST / 'arbora-offline.html').write_text(off)
+        # 公開ページは固定テンプレートを使用。コピーと保存は同じファイルを参照する。
+        share = DIST / 'share'
+        share.mkdir(exist_ok=True)
+        for name in ('index.html', 'pine.png'):
+            shutil.copyfile(SRC / 'share' / name, share / name)
+        shutil.copyfile(DIST / 'arbora-offline.html', share / 'arbora-offline.html')
+        print('dist/share/ 配布ページ')
         # オフライン版の Artifact（ダウンロード用ページ＋本体のテキスト）
         (DIST / 'offline').mkdir(exist_ok=True)
         shutil.copy(SRC / 'offline/index.html', DIST / 'offline/index.html')

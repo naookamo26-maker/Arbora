@@ -77,6 +77,7 @@ function generate(p){
     T = viewAt(simCache.st, p.age);
   }
   shapeHabit(T,p);
+  if(p.species==='マツ') T=shortenPineSnags(T,p);
   const light = T.light || null;
   const { px, py, pz, par, dx, dy, dz, kids } = T;
   // パイプモデル：親の断面積は子の和（r^e = Σ r_child^e）
@@ -127,7 +128,19 @@ function generate(p){
       const wood=THREE.MathUtils.smoothstep(rad[i]/base,0.06,0.95);
       const old=THREE.MathUtils.smoothstep(T.young[i],3,22);
       rad[i]*=1+maturity*old*(0.19*THREE.MathUtils.smoothstep(rad[i],p.twig,0.055)+0.36*wood);
+      // 主幹を保ち、古い横枝にかかる肥大を軽減する。
+      if(T.order[i]>0) rad[i]*=1-0.22*maturity*old*THREE.MathUtils.smoothstep(rad[i],0.015,0.11);
       if(i) rad[i]=Math.min(rad[i],rad[par[i]]);
+    }
+  }
+  if(p.species==='マツ'){
+    // 太い枝の延長だけをなだらかに絞る。側枝と末端径は独立に保つ。
+    for(let i=n-1;i>0;i--){
+      const q=par[i];
+      if(cont[q]!==i || Lm[i]<0.3 || T.broken.has(i)) continue;
+      const transition=THREE.MathUtils.smoothstep(Lm[i],0.3,1.7);
+      const support=Math.min(rad[q]*0.72,rad[i]*1.35);
+      rad[i]+=transition*Math.max(0,support-rad[i]);
     }
   }
   // 幹の太さ（倍率）：幹と枝を同じ割合で太く（細く）する。枝先の小枝（太さ twig の数倍まで）だけは元の太さへ戻していく。
@@ -137,6 +150,7 @@ function generate(p){
   if(p.species==="ケヤキ") balanceLimbArea(rad,kids);
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   trunkBend({ n, px, py, pz, dx, dy, dz, par, cont, rad }, p);
+  if(p.species==="マツ") bendOldPine({n,px,py,pz,par,dx,dy,dz,order:T.order},p);
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
   const tree = { broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。

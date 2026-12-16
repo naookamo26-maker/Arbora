@@ -3,9 +3,12 @@
 function jointPatch(mat){
   const prev=mat.onBeforeCompile, prevKey=mat.customProgramCacheKey;
   const tile={value:0.45};
+  const detail={value:0};
+  mat.userData.barkDetail=detail;
   mat.userData.barkTile=tile;
   mat.onBeforeCompile=(sh,r)=>{
     prev.call(mat,sh,r);
+    sh.uniforms.barkDetail=detail;
     sh.uniforms.barkTile=tile;
     const vary='varying vec3 woodP; varying vec3 woodN; varying vec3 fracture;\n';
     sh.vertexShader='attribute vec3 aUV2; '+vary+sh.vertexShader.replace('#include <uv_vertex>',
@@ -13,6 +16,7 @@ function jointPatch(mat){
     const C=THREE.ShaderChunk;
     sh.fragmentShader=vary+`
       uniform float barkTile;
+      uniform float barkDetail;
       vec3 barkCoord(){
         vec3 p=woodP/barkTile;
         // 大きなうねりで同じ剥離模様の縦並びを崩す。
@@ -38,7 +42,13 @@ function jointPatch(mat){
       }
     `+sh.fragmentShader
       .replace('#include <map_fragment>',C.map_fragment.replace('texture2D( map, vMapUv )','woodColor(map)'))
-      .replace('#include <roughnessmap_fragment>',C.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )','barkSample(roughnessMap)'))
+      .replace('#include <roughnessmap_fragment>',C.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )','barkSample(roughnessMap)')+`
+        #ifdef USE_ROUGHNESSMAP
+          float relief=(texelRoughness.b-0.5)*barkDetail*(1.0-smoothstep(0.1,0.8,fracture.z));
+          diffuseColor.rgb*=1.0+relief;
+          roughnessFactor=clamp(roughnessFactor-0.48*relief,0.08,1.0);
+        #endif
+      `)
       .replace('#include <aomap_fragment>',C.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )','barkSample(aoMap)'))
       .replace('#include <normal_fragment_maps>', `
         #ifdef USE_NORMALMAP_TANGENTSPACE
@@ -46,6 +56,13 @@ function jointPatch(mat){
           vec3 nWood=vec3(0.);
           ${['zy','xz','xy'].map((uv,i)=>`{
             vec3 sampleN=texture2D(normalMap,pWood.${uv}).xyz*2.0-1.0;
+            // 異なる縮尺の法線を重ね、表皮の細かな凹凸を足す。
+            if(barkDetail>0.0){
+              vec2 micro=texture2D(normalMap,pWood.${uv}*2.73+vec2(0.32,0.71)).xy*2.0-1.0;
+              sampleN.xy+=micro*barkDetail*sampleN.z;
+              sampleN=normalize(sampleN);
+              sampleN=mix(sampleN,vec3(0.,0.,1.),smoothstep(0.1,0.8,fracture.z));
+            }
             sampleN.xy*=normalScale;
             nWood+=wWood[${i}]*(getTangentFrame(-vViewPosition,nonPerturbedNormal,pWood.${uv})*sampleN);
           }`).join('\n')}

@@ -3,17 +3,17 @@ const dir=__dirname+'/../src/js/';
 const read=f=>fs.readFileSync(dir+f,'utf8');
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(read).join('\n');
 const shapes=read('110-leaf-shapes.js').split('const LEAFTEX')[0];
-const {generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
+const {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
 // 二葉の基部を共有し、先端は分かれる。
 const needles=pineShootGeo().attributes.position;
-for(let i=0;i<54;i+=6){
+for(let i=0;i<144;i+=6){
   assert.equal(needles.getY(i),needles.getY(i+3));
   assert.ok(Math.hypot(needles.getX(i+2)-needles.getX(i+5),needles.getZ(i+2)-needles.getZ(i+5))>0);
 }
 for(const species of ['サクラ','マツ']){
   const defaults=speciesDefaults(species);
   for(const seed of [defaults.seed,12,17]){
-    const p=derive({...P,...defaults,species,seed}),t=generate(p);
+    const p=derive({...P,...defaults,species,seed,blossom:false}),t=generate(p);
     const top=Math.max(...t.py), width=Math.max(...t.px)-Math.min(...t.px);
     assert.equal(Math.min(...t.py),0);
     if(species==='サクラ'){
@@ -22,6 +22,7 @@ for(const species of ['サクラ','マツ']){
       assert.ok(forks.length>=2 && Math.min(...forks)<3.5);
     }
     if(species==='マツ'){
+      assert.ok(width/top<1.55, "標準3個体の横枝が伸びすぎている");
       assert.ok(t.rad[0]*2>0.90 && t.rad[0]*2<0.96);
       assert.ok(Math.min(...t.rad)<0.006);
       for(let i=1;i<t.n;i++) assert.ok(t.rad[i]<=t.rad[t.par[i]]);
@@ -36,9 +37,25 @@ for(const species of ['サクラ','マツ']){
     }
     const leaves=leafMatrices(t,p);
     assert.ok(leaves.length>0);
+    if(species==="マツ"){
+      // 標準個体は下枝を維持し、樹冠の中上部にも葉群を残す。
+      if(seed===defaults.seed){
+        const bands=[0,0,0];
+        for(const m of leaves){
+          const height=m.elements[13]/top;
+          bands[height<0.4?0:height<0.7?1:2]++;
+        }
+        assert.ok(bands.every(count=>count>leaves.length*0.08),bands.join(','));
+      }
+      assert.ok(leaves.length*needles.count/3<=1400000);
+      assert.ok(leaves.every(m=>Math.abs(m.elements[1])<1e-7));
+    }
     for(const m of leaves){
       const i=m.node, q=t.par[i];
-      if(species==='マツ') assert.ok(t.young[i]<=p.leafYears);
+      if(species==='マツ'){
+        assert.ok(t.young[i]<=p.leafYears && !t.broken.has(i));
+        assert.ok(m.elements[5]>0, '針葉の房は上を向く');
+      }
       // 房の基部は、短縮後の節間から外れない。
       for(const [axis,k] of [[t.px,12],[t.py,13],[t.pz,14]]){
         const v=m.elements[k];
@@ -47,4 +64,37 @@ for(const species of ['サクラ','マツ']){
     }
     console.log(species,seed,'樹高',top.toFixed(1),'幅',width.toFixed(1));
   }
+}
+// 途中の樹齢を表示しても、芯を引き継いだ区間と成長結果は再現される。
+{
+  const species='マツ', p=derive({...P,...speciesDefaults(species),species,seed:7});
+  const young=simBroadleaf(p.sim,26);
+  assert.equal(young.pineStem,undefined);
+  const grown=viewAt(simBroadleaf(p.sim,60,young),60);
+  const direct=viewAt(simBroadleaf(p.sim,60),60);
+  assert.ok(grown.pineStem.some(Boolean));
+  assert.deepEqual(grown.pineStem,direct.pineStem);
+  assert.deepEqual(grown.px,direct.px);
+  for(let i=1;i<grown.px.length;i++) if(grown.pineStem[i]){
+    const q=grown.par[i];
+    assert.ok(!grown.order[q] || grown.pineStem[q]);
+  }
+}
+// 枯れた一本枝だけを短縮。隣の新梢と折れ跡は番号を振り直しても残る。
+{
+  const t=newTree();
+  t.add(0,0,0,-1,0,1,0);
+  t.add(0,2,0,0,0,1,0);
+  for(const z of [0,1,2]){
+    const start=t.px.length;
+    t.add(0.3,2,z,1,1,0,0);
+    t.add(3,2,z,start,1,0,0);
+  }
+  t.order=[0,0,1,1,1,1,1,1];
+  t.young=[30,28,20,18,6,1,15,12];
+  t.broken=new Map([[7,{year:29,load:4}]]);
+  const out=shortenPineSnags(t,{leafYears:2});
+  assert.deepEqual(out.px,[0,0,0.3,0.3,3,0.3,3]);
+  assert.deepEqual(out.broken.get(6),t.broken.get(7));
+  assert.equal(t.px.length,8);
 }

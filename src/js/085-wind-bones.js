@@ -160,7 +160,7 @@ const _wq = new THREE.Quaternion(), _wi = new THREE.Quaternion(), _wv = new THRE
 function windUpdate(t){
   if (!windSk) return;
   windShowBones();
-  const { rig, bones } = windSk, on = P.windOn && P.wind > 0 && !still;
+  const { rig, bones } = windSk, on = P.windOn && P.wind > 0;
   if (!on) { if (!windSk.rest) { for (const b of bones) b.quaternion.identity(); windSk.rest = true; } return; }
   windSk.rest = false;
   const D = U.uDir.value, s = P.wind * (0.5 + 0.5 * P.wind);   // 風の力は風速の2乗に近い増え方（強さ 0.5 で 0.375、1 で 1、2 で 3）

@@ -93,19 +93,21 @@ function BARK2_FACTORY(){
       o.h = 0.5 + 0.03 * m + len * (0.1 + 0.05 * rough) - lrim * 0.02;
       const band=fbm(u,v+0.012*m,2,72,2,32);
       lerp3(o.c,o.c,hex('#533b32'),0.24+0.19*band);
-      o.h+=0.017*band+0.013*rough*len;
+      // 桜の横長の皮目は中央が窪み、その縁に薄い盛り上がりが残る。
+      o.h+=0.023*band+0.012*rough-0.14*len+0.085*lrim;
+      o.h+=0.028*fbm(u,v,5,43,3,39);
       o.r=0.43+0.46*len+0.1*band;
     } },
     // マツ：縦長で不ぞろいな厚い板が、幅の不ぞろいな深く暗い割れ目で区切られる。板の表面は薄い層が何枚も重なって
     //       ぎざぎざに剥がれ、表は白っぽい灰色〜灰褐色、剥がれ跡に赤褐色がのぞく（参考写真に合わせた）
-    matsu: { tile: 0.45, ns: 4, f(u, v, o){
-      const wu = u + 0.06 * fbm(u, v, 5, 3, 3, 2), wv = v + 0.1 * fbm(u, v, 3, 5, 3, 5);
-      const w = wor(wu, wv, 6, 3, 9, 1.0), e = w.f2 - w.f1, id = w.id;
-      const jag = 0.08 * fbm(u, v, 36, 26, 4, 71, 0.6);                          // 板のふちをぎざぎざにする
-      const gap = 0.025 + 0.065 * (0.5 + 0.5 * fbm(u, v, 4, 6, 2, 3));              // 割れ目の幅は場所で変わる
+    matsu: { tile: 0.86, ns: 2.5, f(u, v, o){
+      const wu = u + 0.035 * fbm(u, v, 7, 3, 3, 2), wv = v + 0.1 * fbm(u, v, 3, 5, 3, 5);
+      const w = wor(wu, wv, 12, 3, 9, 1.0), e = w.f2 - w.f1, id = w.id;
+      const jag = 0.14 * fbm(u, v, 55, 28, 4, 71, 0.6);                          // 板のふちをぎざぎざにする
+      const gap = 0.012 + 0.048 * (0.5 + 0.5 * fbm(u, v, 4, 6, 2, 3));              // 割れ目の幅は場所で変わる
       const plate = ss(gap, gap + 0.085, e + jag);
       // 板の中にも小さな割れ（小板に分かれる）
-      const w2 = wor(wu + 0.02 * fbm(u, v, 20, 20, 2, 8), wv, 14, 9, 31, 1.0), e2 = w2.f2 - w2.f1;
+      const w2 = wor(wu + 0.02 * fbm(u, v, 20, 20, 2, 8), wv, 26, 8, 31, 1.0), e2 = w2.f2 - w2.f1;
       const sub2 = ss(0.0, 0.1, e2 + 0.5 * jag), id2 = w2.id;
       const m = fbm(u, v, 14, 10, 4, 7), fine = fbm(u, v, 80, 60, 3, 13, 0.6);
       const lf = (0.5 + 0.5 * fbm(u, v, 12, 8, 4, 19)) * 3 + id2 * 2.5;          // 重なった薄い層の段
@@ -113,18 +115,20 @@ function BARK2_FACTORY(){
       const edgeL = 1 - ss(0.0, 0.12, layer);
       const red = plate * sub2 * ss(0.1, 0.4, fbm(u, v, 5, 4, 3, 29) + 0.15 * id2) * 0.6;
       const pale = cl(0.5 + 0.8 * m + 0.25 * fine + 0.2 * (id2 - 0.5));
-      lerp3(o.c, hex('#5f544c'), hex('#d2cbc2'), pale);                          // 板の表：灰褐色〜白っぽい灰色
+      lerp3(o.c, hex('#463931'), hex('#93867a'), pale);                          // 板の表：灰褐色〜白っぽい灰色
       lerp3(o.c, o.c, hex('#a88d72'), ss(0.1, 0.6, fbm(u, v, 6, 5, 3, 41)) * 0.5);   // ところどころ黄褐色
       lerp3(o.c, o.c, hex('#a3604c'), red);                                      // 剥がれ跡の赤褐色
-      lerp3(o.c, o.c, hex('#ebe6df'), edgeL * plate * 0.3);                      // 層の縁が白っぽく光る
-      lerp3(o.c, o.c, hex('#3a2e27'), (1 - sub2) * plate * 0.6);                 // 小板のすき間
+      lerp3(o.c, o.c, hex('#b2a292'), edgeL * plate * 0.14);                      // 層の縁が白っぽく光る
+      lerp3(o.c, o.c, hex('#3a2e27'), (1 - sub2) * plate * 0.38);                 // 小板のすき間
       lerp3(o.c, o.c, hex('#2a201b'), (1 - plate) * 0.9);                        // 割れ目の奥
-      lerp3(o.c, o.c, hex('#100b09'), 1 - ss(0.0, gap, e + jag));
+      lerp3(o.c, o.c, hex('#251b16'), 1 - ss(0.0, gap, e + jag));
       o.h = 0.08 + 0.5 * Math.pow(plate, 0.5) * (0.75 + 0.25 * sub2) + plate * (0.08 * layer + 0.03 * lvl + 0.05 * fine);
       const chips=plate*ss(0.18,0.44,fine+0.18*m);
-      lerp3(o.c,o.c,hex('#ad6745'),chips*0.55);
-      o.h+=0.035*chips-0.065*(1-sub2)*plate;
-      o.r=0.96-0.12*plate+0.05*fine;
+      lerp3(o.c,o.c,hex('#ad6745'),chips*0.23);
+      // 松の樹皮の小板に縦方向の繊維を通す。
+      const fibres=fbm(wu,wv,68,13,3,86);
+      o.h+=0.035*chips-0.065*(1-sub2)*plate+0.046*plate*fibres;
+      o.r=0.97-0.20*plate+0.08*fine+0.06*fibres;
     } },
     // スギ：赤褐色。縦に長い繊維状の帯が細く裂けて剥がれ、表面は風化して灰色がかる
     sugi: { tile: 0.45, ns: 2.2, f(u, v, o){
@@ -169,6 +173,13 @@ function BARK2_FACTORY(){
         N[j] = (nx*m*0.5 + 0.5) * 255; N[j+1] = (ny*m*0.5 + 0.5) * 255; N[j+2] = (m*0.5 + 0.5) * 255; N[j+3] = 255; } }
     const B = boxBlur(H, R, Math.max(2, Math.round(R / 128))), O = new Uint8ClampedArray(R * R * 4);
     for (let i = 0; i < R * R; i++) { O[i*4] = cl(1 - Math.max(0, B[i] - H[i]) * 4) * 255; O[i*4+1] = cl(RO[i]) * 255; O[i*4+2] = 0; O[i*4+3] = 255; }
+    // 未使用の青チャンネルに、大きな溝と細部の高低差を格納する。
+    if(name==='sakura' || name==='matsu'){
+      const broad=boxBlur(H,R,Math.max(3,Math.round(R/40)));
+      const gain=name==='sakura'?5.5:1.6;
+      for(let i=0;i<H.length;i++)
+        O[4*i+2]=255*cl(0.5+gain*(H[i]-0.65*B[i]-0.35*broad[i]));
+    }
     return { C, N, O, R, tile: S.tile };
   }
   const toCanvas = (d, R) => { const c = document.createElement('canvas'); c.width = c.height = R; c.getContext('2d').putImageData(new ImageData(d, R, R), 0, 0); return c; };
@@ -209,6 +220,7 @@ function barkTint(){
   return new THREE.Color(Math.min(2, c.r / Math.max(0.02, b.r)), Math.min(2, c.g / Math.max(0.02, b.g)), Math.min(2, c.b / Math.max(0.02, b.b)));
 }
 function applyTextures(){
+  barkMat.userData.barkDetail.value=({サクラ:0.26,マツ:0.34})[P.species]??0;
   barkMat.userData.barkTile.value=BARK2.tile(bark2Name());
   const blooming=P.species==='サクラ' && P.blossom;
   const photo = !blooming && photoLeafOn(SPECIES[P.species]);

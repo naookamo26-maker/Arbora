@@ -12,6 +12,14 @@ for(const name of ['keyaki','sakura','matsu','sugi']){
     mean+=C[i]; contrast+=C[i]**2;
   }
   assert.ok(contrast/R**2-(mean/R**2)**2>10);
+  if(name==='sakura'||name==='matsu'){
+    // 高低差、法線、粗さ、遮蔽の全てに変化があることを確認。
+    for(const [data,ch] of [[O,2],[N,0],[N,1],[O,1],[O,0]]){
+      let lo=255,hi=0;
+      for(let i=ch;i<data.length;i+=4){lo=Math.min(lo,data[i]);hi=Math.max(hi,data[i]);}
+      assert.ok(hi-lo>5,name+' channel '+ch);
+    }
+  }
   if(process.argv[2]) fs.writeFileSync(process.argv[2]+name+'.rgba',C);
   console.log(name,'OK');
 }

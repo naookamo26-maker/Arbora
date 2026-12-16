@@ -15,12 +15,15 @@ cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:
   {species:'ケヤキ',age:28,seed:17,growthRelief:1.6,rootSurface:'rock'});
 cases.push(...Object.keys(SPECIES).map(species=>({species,age:species==='マツ'?60:36,breakage:true})));
 cases.push({species:'サクラ',age:50},{species:'マツ',age:60});
+cases.push(...[12,17].map(seed=>({species:'マツ',age:60,seed,breakage:true})));
+for(const species of ['サクラ','マツ']) for(const knobby of [0,6])
+  cases.push({species,age:60,seed:7,knobby,breakage:true});
 for (const options of cases) {
   const {species}=options;
-  const p=derive({...P,...speciesDefaults(species),...options});
+  const p=derive({...P,...speciesDefaults(species),breakage:false,...options});
   const tree=generate(p);
   if(options.breakage){
-    assert.ok(tree.broken.size>0,species);
+    if(options.seed==null) assert.ok(tree.broken.size>0,species);
     for(const [i,event] of tree.broken){
       assert.ok(event.year<=p.age);
       assert.equal(tree.kids[i].length,0);

@@ -15,6 +15,17 @@ function buildBranches(T, p){
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
   let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
+  const pineAge=p.species==='マツ' ? THREE.MathUtils.smoothstep(p.age,12,64) : 0;
+  const pineSupports=[];
+  if(pineAge) for(let q=0;q>=0 && T.rad[q]>maxR*0.28;q=T.cont[q]){
+    for(const k of T.kids[q]){
+      if(k===T.cont[q] || T.rad[k]<maxR*0.1) continue;
+      pineSupports.push({y:T.py[q],angle:Math.atan2(T.dz[k],T.dx[k]),weight:Math.min(1,T.rad[k]/maxR*2)});
+    }
+  }
+  // 3より上は緩やかに増やし、極端な断面の反転を避ける。
+  const knob=p.knobby??1;
+  const relief=knob<=3 ? knob : 3+0.45*(knob-3);
   const cherryAge=p.species==='サクラ' ? THREE.MathUtils.smoothstep(p.age,12,62) : 0;
   // 枝ごとの揺れ：sin(ωt+φ) の重ね合わせを A·sin(ωt) + B·cos(ωt) にまとめ、親の揺れを子へ受け継ぐ
   const SR = rng(p.seed * 13 + 7);
@@ -71,12 +82,24 @@ function buildBranches(T, p){
         pts.length = 0; pts.push(...out); rs.length = 0; rs.push(...ro);
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
-        FL = { F, h, R0, lob, yB, yF }; FL0 = FL;
+        FL = { F, h, R0, lob, yB, yF, pineAge, pineSupports }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
         if (p.roots) { FL.roots = growRoots(T, p, FL); FL.ribs = FL.roots.filter(rt => rt.y0).map(rt => {
           const v = rt.pts[Math.min(3,rt.pts.length-1)];
           return {a:Math.atan2(v.z,v.x), strength:Math.min(1,rt.y0/(4*R0))};
         });
+        // 主枝の下の隆起を同じ側の主根へ徐々に寄せる。角度は短い側を補間。
+        if(pineAge) for(const limb of pineSupports){
+          let best=0;
+          for(const rib of FL.ribs){
+            const diff=rib.a-limb.angle;
+            const score=Math.cos(diff)*rib.strength;
+            if(score>best){
+              best=score;
+              limb.toRoot=Math.atan2(Math.sin(diff),Math.cos(diff));
+            }
+          }
+        }
         FL.hasRoots = FL.roots.length > 0; }
       }
     }
@@ -214,7 +237,7 @@ function buildBranches(T, p){
     // (2) 断面のゆがみ（楕円と三角の成分。向きが長さ方向にゆっくり回る）
     // 量は樹種の knob ×「幹の凸凹」。太さ2cm未満の枝には付けず、8cmで最大にする。親の表面が凹むと、溶接した子の付け根が
     // 浮いて見えるので、凹む側は小さく（−2%まで）、ふくらむ側を大きくする。付け根の輪（溶接・埋め込み）には付けない
-    const KNb = (SPECIES[p.species]?.knob ?? 1) * (p.knobby ?? 1) * THREE.MathUtils.smoothstep(r0, 0.02, 0.08);
+    const KNb = (SPECIES[p.species]?.knob ?? 1) * relief * THREE.MathUtils.smoothstep(r0, 0.02, 0.08);
     const KN = KNb > 0.01 ? { a: KNb, sd: (p.seed * 977 + s * 131 + speciesHash(p.species) * 61) % 100003, lam: Math.min(3, Math.max(0.6, r0 * 9)), al: 0, rings: new Set() } : null;
     const base = pos.length / 3, S1 = seg + 1;
     // 樹皮のUV：周方向は整数回で一周（継ぎ目が出ない）、長さ方向は太さに応じた大きさで繰り返す
@@ -264,12 +287,16 @@ function buildBranches(T, p){
           e3: 0.045 * a * vnoise1(KN.sd + 5, u * 1.3), p3: Math.PI * vnoise1(KN.sd + 13, u * 0.6) };
         // 古いサクラの幹の筋と、枝の痕に似た局所的なふくらみ。
         if(cherryAge && (s===0 || T.order?.[s]===1)){
-          kn.age=cherryAge*fade*THREE.MathUtils.smoothstep(rs[i],0.055,0.23)*KNb;
+          kn.age=cherryAge*fade*THREE.MathUtils.smoothstep(rs[i],0.055,0.23)*KNb/(1+0.37*Math.max(0,KNb-1.4));
           kn.angle=KN.sd+KN.al*1.45;
           kn.scar=Math.pow(Math.max(0,Math.cos(KN.al*5.4+KN.sd)),5);
         }
         KN.rings.add(i); if (!KN.base) KN.base = rs[i];   // 根元側の太さ。凸凹でこれより太くはしない（「幹の凸凹」を上げても、上が根元より太くならないように）
       }
+      // 枝の下に偏った肥大を残し、縦の稜線を緩くねじる。地際は根の形状に委ねる。
+      const ageWood=s===0 && pineAge ? pineAge*(Math.min(1.5,knob)+0.13*Math.max(0,knob-3))*
+        THREE.MathUtils.smoothstep(pts[i].y,0.16,0.85)*THREE.MathUtils.smoothstep(rs[i]/maxR,0.22,0.78) : 0;
+      const twist=p.seed*1.73+0.59*aJ+0.28*Math.sin(aJ*1.68);
       const profile=s===0 && T.growth && rs[i]>0.12*maxR
         ? T.growth.section(aJ-(FL ? -FL.yB : 0)) : null;
       for (let j = 0; j <= seg; j++) {
@@ -301,7 +328,34 @@ function buildBranches(T, p){
         if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
         if(kn?.age){
           const side=Math.max(0,Math.cos(th-kn.angle));
-          rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+0.17*kn.scar*side**6);
+          rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+0.135*kn.scar*side**6);
+        }
+        if(ageWood){
+          const angle=Math.atan2(nz,nx);
+          let support=0;
+          for(const limb of pineSupports){
+            const d=(limb.y-pts[i].y)/maxR;
+            if(d<0) continue;
+            if(limb.toRoot!=null && limb.y<maxR*11){
+              const u=THREE.MathUtils.smoothstep(pts[i].y,0,limb.y);
+              const dir=limb.angle+(1-u)*limb.toRoot;
+              const rib=Math.max(0,Math.cos(angle-dir))**9;
+              support=Math.max(support,limb.weight*0.83*rib*(1-0.72*u));
+            }
+            if(d>5) continue;
+            const alignment=Math.max(0,Math.cos(angle-limb.angle+0.13*d));
+            support=Math.max(support,limb.weight*alignment**4*Math.sin(Math.PI*d/5)**2);
+          }
+          const ridge=0.065*Math.cos(2*(angle-twist))+0.041*Math.cos(3*angle-twist)
+            +0.034*Math.cos(5*angle-2*twist);
+          rr*=1+ageWood*(ridge+0.21*support+0.13*Math.exp(-pts[i].y*0.72));
+        }
+        // 接合部の共有頂点を保ち、主枝の下側へ稜線を引き継ぐ。
+        if(pineAge && kn && s!==0 && T.order[s]===1){
+          const start=J ? J.Lb : r0;
+          const flare=THREE.MathUtils.smoothstep(aJ,start,start+1.4*r0)
+            *Math.exp(-aJ/(10*r0))*THREE.MathUtils.smoothstep(rs[i],0.045,0.15);
+          rr*=1+0.18*pineAge*flare*Math.max(0,-ny)**3*Math.min(1,knob)*(1+0.1*Math.max(0,knob-3));
         }
         if(profile) rr*=profile(nx,nz);
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
