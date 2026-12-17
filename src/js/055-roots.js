@@ -290,8 +290,45 @@ function rootEnv(rt, R0){
   return hd => Hb * Math.exp(-Math.max(0, hd - R0 * 0.9) / Lb) + add;
 }
 
-// 根のチューブを、枝メッシュの配列（A）へ足す。F0 は幹の根元の断面（樹皮の模様を幹から根へ続けるため）
-function appendRoots(T, p, FL, F0, A, sk){
+// 根のチューブの各輪の断面（中心・向き・縦横の倍率・地面まで下ろす強さ）。チューブと根元の一体メッシュ（056）で同じものを使う
+function rootRings(rt, R0, S){
+  const { pts, rs, nrm } = rt, n = pts.length;
+  const fC = pts.map(v => S.f(v.x, v.y, v.z));   // 根の中心の地表からの高さ
+  const main = rt.depth === 0, Htop = rt.y0 ? Infinity : R0 * (0.5 + 1.0 * Math.min(rt.rise, 1));   // 主根は出だしを細くしてあるので、上側を切らない（切ると棚のような平らな面が出た）
+  const G = { N: [], B: [], T: [], syU: new Float32Array(n), syD: new Float32Array(n), sx: new Float32Array(n), along: new Float32Array(n), wD: new Float32Array(n), jw: new Float32Array(n), fC };
+  let along = 0;
+  for (let i = 0; i < n; i++) {
+    const tan = pts[Math.min(n - 1, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).normalize();
+    // 断面の向き：N は地表の法線（上）に近い向き。根の断面を縦長にする（幹の近くの板根）ため
+    const N = nrm[i].clone().addScaledVector(tan, -tan.dot(nrm[i])); if (N.lengthSq() < 1e-6) N.set(0, 1, 0); N.normalize();
+    const B = new THREE.Vector3().crossVectors(tan, N);
+    if (i) along += pts[i].distanceTo(pts[i - 1]);
+    // 幹の近くの主根は縦に高い（板根状）。高さは rise で変わり、幹から離れると丸くなる
+    // 幹から離れた所は、上が平たく横に広い断面（土に押されて広がる）
+    const [sy, sx] = rootSection(rt, along, R0);
+    // 縦に高い断面は、出だし（細く始まる所）では効かせない（細い根が縦に伸びて、幹から薄い板のように飛び出していた）
+    // 根が急に降りている所（幹に沿う所）では、断面を縦に伸ばさない。そこでは「縦」が水平に近い向きになり、
+    // 伸ばすと幹のまわりに棚や刃のような面が出た
+    const flat = Math.pow(1 - Math.min(1, Math.abs(tan.y)), 2);
+    const syE = rt.y0 ? 1 + (sy - 1) * THREE.MathUtils.smoothstep(along, 0, R0 * 1.2) * flat : sy;
+    const wB = main && rt.y0 ? Math.exp(-along / (R0 * (2 + 1.5 * Math.min(rt.rise, 2)))) : 0;
+    const rr = Math.max(1e-3, rs[i]);
+    // 上側：根の上側の高さは「幹を上る高さ」までに抑える（付け根の縦長の断面が幹から尖って突き出さないように）
+    // 下側：幹の近くで地面より上を通る主根は、断面の下側を地面まで伸ばす（板根。根の下にすき間を作らない。ユーザーの指摘）
+    G.syU[i] = Math.max(0.8, Math.min(syE, (Htop - pts[i].y) / rr));
+    G.syD[i] = Math.max(1, 1 + (fC[i] / rr + 0.2 - 1) * wB * flat);
+    G.sx[i] = sx; G.along[i] = along; G.N.push(N); G.B.push(B); G.T.push(tan);
+    // 地面より上を通る主根は、下を向いた面をまっすぐ下へ地面まで下ろす強さ
+    G.wD[i] = main && rt.y0 && fC[i] > 0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 3, R0 * 6) : 0;
+    // 幹の模様からの混ぜ具合（主根の付け根だけ。根元の一体メッシュがあるときは使わない）
+    G.jw[i] = main ? 1 - THREE.MathUtils.smoothstep(along, R0 * 0.4, R0 * 1.6) : 0;
+  }
+  return G;
+}
+
+// 根のチューブを、枝メッシュの配列（A）へ足す。F0 は幹の根元の断面（樹皮の模様を幹から根へ続けるため）。
+// 根元の一体メッシュ（056）を作るときは、主根・下へ向かう根の付け根（rt.cut の輪より前）はそちらで作り、チューブは rt.cut から始める
+function appendRoots(T, p, FL, F0, A, sk, skinAt){
   const roots = FL && FL.roots ? FL.roots : growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
   const c0 = new THREE.Vector3(T.px[0], T.py[0], T.pz[0]);
   let tris = 0;
@@ -300,44 +337,30 @@ function appendRoots(T, p, FL, F0, A, sk){
     // 先端を閉じる
     const L = pts.length, dEnd = pts[L - 1].clone().sub(pts[L - 2]).normalize();
     pts.push(pts[L - 1].clone().addScaledVector(dEnd, rs[L - 1] * 2)); rs.push(0); nrm.push(nrm[L - 1]);
-    const r0 = rs[0], seg = Math.min(16, Math.max(5, Math.round(2 * Math.PI * r0 / 0.05)));
-    const tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, r0 * 4)), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
+    rt.G = rootRings(rt, R0, S); rt.cut = 0;
+    rt.seg = Math.min(16, Math.max(5, Math.round(2 * Math.PI * rs[0] / 0.05)));
+    rt.tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, rs[0] * 4)); rt.nU = Math.max(1, Math.round(2 * Math.PI * rs[0] / rt.tileL));
+  }
+  // 根元の一体メッシュ（056-root-base.js）
+  const RB = FL && FL.tab ? buildRootBase(FL, roots, S, R0, p, A, sk, skinAt) : null;
+  if (RB) tris += RB.tris;
+  for (const rt of roots) {
+    const { pts, rs } = rt, G = rt.G;
+    const seg = rt.seg, tileL = rt.tileL, nU = rt.nU;
+    const i0 = rt.cut || 0;
     const base = A.pos.length / 3, S1 = seg + 1;
-    const tan = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
-    const fC = pts.map(v => S.f(v.x, v.y, v.z));   // 根の中心の地表からの高さ
     // 板根の上の縁の高さ（地表から）。幹の表面で Hb、離れると指数で下がる
     const env = rootEnv(rt, R0), envK = R0 * 0.15;
-    const main = rt.depth === 0, Htop = rt.y0 ? Infinity : R0 * (0.5 + 1.0 * Math.min(rt.rise, 1));   // 主根は出だしを細くしてあるので、上側を切らない（切ると棚のような平らな面が出た）
     const d0 = pts[1].clone().sub(pts[0]), thC = F0 ? Math.atan2(d0.dot(F0.B), d0.dot(F0.N)) : 0;
-    let along = 0, dropped = false;
-    for (let i = 0; i < pts.length; i++) {
-      tan.subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
-      // 断面の向き：N は地表の法線（上）に近い向き。根の断面を縦長にする（幹の近くの板根）ため
-      N.copy(nrm[i]).addScaledVector(tan, -tan.dot(nrm[i])); if (N.lengthSq() < 1e-6) N.set(0, 1, 0); N.normalize();
-      B.crossVectors(tan, N);
-      if (i) along += pts[i].distanceTo(pts[i - 1]);
-      // 幹の近くの主根は縦に高い（板根状）。高さは rise で変わり、幹から離れると丸くなる
-      // 幹から離れた所は、上が平たく横に広い断面（土に押されて広がる）
-      const [sy, sx] = rootSection(rt, along, R0);
-      // 縦に高い断面は、出だし（細く始まる所）では効かせない（細い根が縦に伸びて、幹から薄い板のように飛び出していた）
-      // 根が急に降りている所（幹に沿う所）では、断面を縦に伸ばさない。そこでは「縦」が水平に近い向きになり、
-      // 伸ばすと幹のまわりに棚や刃のような面が出た
-      const flat = Math.pow(1 - Math.min(1, Math.abs(tan.y)), 2);
-      const syE = rt.y0 ? 1 + (sy - 1) * THREE.MathUtils.smoothstep(along, 0, R0 * 1.2) * flat : sy;
-      const wD = main && rt.y0 && fC[i] > 0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 3, R0 * 6) : 0;   // 下の面を地面まで下ろす強さ
-      const wB = main && rt.y0 ? Math.exp(-along / (R0 * (2 + 1.5 * Math.min(rt.rise, 2)))) : 0;
-      // 幹の模様からの混ぜ具合（主根の付け根だけ）
-      const jw = main && F0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 0.4, R0 * 1.6) : 0;
+    let dropped = false;
+    for (let i = i0; i < pts.length; i++) {
+      const N = G.N[i], B = G.B[i], along = G.along[i], sx = G.sx[i], wD = G.wD[i];
+      const jw = RB ? 0 : G.jw[i];
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
-        // 地中側（下半分）は縦に伸ばさない：地面の下に余計な肉を作らない
-        const rr = rs[i];
-        // 根の上側の高さは「幹を上る高さ」までに抑える（付け根の縦長の断面が幹から尖って突き出さないように）
-        // 下側：幹の近くで地面より上を通る主根は、断面の下側を地面まで伸ばす（板根。根の下にすき間を作らない。ユーザーの指摘）
-        const syj = c >= 0 ? Math.max(0.8, Math.min(syE, (Htop - pts[i].y) / Math.max(1e-3, rr))) : Math.max(1, 1 + (fC[i] / Math.max(1e-3, rr) + 0.2 - 1) * wB * flat);
+        const rr = rs[i], syj = c >= 0 ? G.syU[i] : G.syD[i];
         let px = pts[i].x + (N.x * c * syj + B.x * sn * sx) * rr, py = pts[i].y + (N.y * c * syj + B.y * sn * sx) * rr, pz = pts[i].z + (N.z * c * syj + B.z * sn * sx) * rr;
-        // 板根の上の縁：幹から離れるほど低くなる曲線（Henv）より上には出さない（なめらかに押し下げる）。
-        // 幹の近くで太い根が幹より外へはみ出して、棚や刃のような面ができていた
+        // 板根の上の縁：幹から離れるほど低くなる曲線（Henv）より上には出さない（なめらかに押し下げる）。使っていない（ROOT_ENV）
         if (env && c > -0.3) {
           const hd = Math.hypot(px, pz), He = env(hd), fv = S.f(px, py, pz);
           if (fv > He - envK) { const t = fv - He, nf = t >= envK ? He : fv - (t + envK) * (t + envK) / (4 * envK); px -= N.x * (fv - nf); py -= N.y * (fv - nf); pz -= N.z * (fv - nf); }
@@ -346,16 +369,21 @@ function appendRoots(T, p, FL, F0, A, sk){
         // 地面より上を通る主根は、下を向いた面をまっすぐ下へ（世界の鉛直に）地面まで下ろす。根が幹の高い所から出て
         // 斜めに降りると、根の下と幹・地面の間に隙間ができ、横から透けた（ユーザーの指摘）。断面の「縦」の向きで伸ばすと
         // 急に降りる所で棚や刃が出たので、ここでは鉛直に下ろす。下を向いていない面（縦に降りる所の側面）は動かさない
+        let uOff = 0;
         if (wD > 0 && ny < 0) {
           const wv = wD * THREE.MathUtils.smoothstep(-ny / nl, 0.05, 0.6), fv = S.f(px, py, pz);
-          if (fv > -0.02) { py -= (fv + 0.02) * wv; dropped = true; }
+          // 下ろした分だけ周の向きへ模様を送る（そのままだと縦に伸びた縞になった）。下の端（th＝π）へ向かう向き
+          if (fv > -0.02) { const dy = (fv + 0.02) * wv; py -= dy; dropped = true; uOff = (th < Math.PI ? 1 : -1) * dy / (Math.PI * 2 * Math.max(1e-3, rr)); }
         }
+        // 一体メッシュとの境の輪：一体メッシュの形の表面へ寄せて、すき間なくつなぐ
+        if (RB && i === i0 && i0 > 0) { const q = RB.snap(px, py, pz, G.T[i]); px = q[0]; py = q[1]; pz = q[2]; nx = q[3]; ny = q[4]; nz = q[5]; }
         A.pos.push(px, py, pz); A.nor.push(nx / nl, ny / nl, nz / nl);
+        if (RB && i === i0 && i0 > 0) { const o = A.nor.length - 3; A.nor[o] = nx; A.nor[o + 1] = ny; A.nor[o + 2] = nz; }
         // 地面に接する所は土で暗く
         const fv = S.f(px, py, pz), cf = 0.62 + 0.38 * THREE.MathUtils.smoothstep(fv, 0, Math.max(0.03, rr * 0.8));
         A.col.push(cf, cf, cf);
         A.swa.push(0, 0, 0); A.swb.push(0, 0, 0);
-        A.uvs.push(j / seg * nU, along / tileL);
+        A.uvs.push((j / seg + uOff) * nU, along / tileL);
         if (jw > 0 && F0) { // 幹の樹皮UV：その点を幹の円柱へ写した位置
           const wx = px - c0.x, wy = py - c0.y, wz = pz - c0.z, h = wx * F0.T.x + wy * F0.T.y + wz * F0.T.z;
           const rx = wx - F0.T.x * h, ry = wy - F0.T.y * h, rz = wz - F0.T.z * h;
@@ -366,16 +394,17 @@ function appendRoots(T, p, FL, F0, A, sk){
         A.skI.push(sk[0], sk[1], 0, 0); A.skW.push(1 - sk[2], sk[2], 0, 0);
       }
     }
-    if (env || dropped) { // 押し下げた所・下ろした所があるので、法線を隣の頂点から求め直す
-      const P3 = (i, j) => { const o = (base + i * S1 + j) * 3; return new THREE.Vector3(A.pos[o], A.pos[o + 1], A.pos[o + 2]); }, nr = pts.length;
-      for (let i = 0; i < nr; i++) for (let j = 0; j <= seg; j++) {
+    const nr = pts.length - i0;
+    if (env || dropped) { // 押し下げた所・下ろした所があるので、法線を隣の頂点から求め直す（一体メッシュとの境の輪はそのまま）
+      const P3 = (i, j) => { const o = (base + i * S1 + j) * 3; return new THREE.Vector3(A.pos[o], A.pos[o + 1], A.pos[o + 2]); };
+      for (let i = (RB && i0 > 0 ? 1 : 0); i < nr; i++) for (let j = 0; j <= seg; j++) {
         const jp = j === seg ? 1 : j + 1, jm = j === 0 ? seg - 1 : j - 1;
         const n = P3(i, jp).sub(P3(i, jm)).cross(P3(Math.min(nr - 1, i + 1), j).sub(P3(Math.max(0, i - 1), j))).normalize();
-        if (n.dot(P3(i, j).sub(pts[i])) < 0) n.negate();
+        if (n.dot(P3(i, j).sub(pts[i + i0])) < 0) n.negate();
         if (n.lengthSq() > 0.5) { const o = (base + i * S1 + j) * 3; A.nor[o] = n.x; A.nor[o + 1] = n.y; A.nor[o + 2] = n.z; }
       }
     }
-    for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {
+    for (let i = 0; i < nr - 1; i++) for (let j = 0; j < seg; j++) {
       const a = base + i * S1 + j, b = a + 1, c = a + S1, d = b + S1;
       A.idx.push(a, b, c, b, d, c); tris += 2;
     }

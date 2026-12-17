@@ -68,7 +68,16 @@ function buildBranches(T, p){
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
         FL = { F, h, R0, lob, yB, yF }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
-        if (p.roots) { FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0, rootSurface(p)); }
+        if (p.roots) {
+          FL.roots = growRoots(T, p, FL); FL.fil = rootFillet(FL.roots, R0, rootSurface(p));
+          // 根元の一体メッシュ（056-root-base.js）：幹の FL.yTop より下と根の付け根は、幹と根をなめらかに合わせた形の表面から作る。
+          // 幹のチューブはその上から始める。下の輪の太さ（根で広げる前）は FL.tab に残し、一体メッシュの形に使う
+          if (ROOT_BASE && FL.fil) {
+            const kF = R0 * (0.35 + 0.1 * Math.min(rise, 2));
+            let yT = FL.yF; for (const rt of FL.roots) if (rt.depth === 0 && rt.y0) yT = Math.max(yT, rt.pts[0].y + rt.rs[0] * 1.3);
+            FL.yTop = yT + kF * 1.5; FL.k = kF; FL.tab = { rings: [] };
+          }
+        }
       }
     }
 
@@ -206,6 +215,9 @@ function buildBranches(T, p){
     // 埋め込み・溶接の枝は、長さ方向の模様の位置を親の節にそろえて始める
     let WR = null; const wrRings = new Set();
     let N = null, vlen = J && Math.abs(J.PF.tile - tileL) < 1e-6 ? J.PF.v : 0, aJ = 0, skH = 1;
+    // 根元の一体メッシュがあるとき、幹のチューブはこの輪から上だけ面を張る
+    let iTop = -1;
+    if (FL && FL.tab) { iTop = pts.findIndex(v => v.y > FL.yTop); if (iTop < 1) iTop = 1; FL.tab.seg = seg; FL.tab.nU = nU; FL.tab.tileL = tileL; FL.tab.iTop = iTop; }
     const prevT = new THREE.Vector3(), q = new THREE.Quaternion(), tan = new THREE.Vector3(), B = new THREE.Vector3();
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
@@ -247,10 +259,11 @@ function buildBranches(T, p){
           e3: 0.045 * a * vnoise1(KN.sd + 5, u * 1.3), p3: Math.PI * vnoise1(KN.sd + 13, u * 0.6) };
         KN.rings.add(i); if (!KN.base) KN.base = rs[i];   // 根元側の太さ。凸凹でこれより太くはしない（「幹の凸凹」を上げても、上が根元より太くならないように）
       }
+      const tabR = FL && FL.tab && i <= iTop + 1 ? (FL.tab.rings[i] = { c: pts[i].clone(), N: N.clone(), B: B.clone(), T: tan.clone(), v: vlen, r: new Float32Array(seg + 1) }) : null;
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
         const nx = N.x*c + B.x*sn, ny = N.y*c + B.y*sn, nz = N.z*c + B.z*sn;
-        let rr = rs[i];
+        let rr = rs[i], rT = 0;
         if (FL) {
           const y = Math.max(0, pts[i].y), e = Math.exp(-y / (FL.h * 0.42)), e2 = Math.exp(-y / (FL.h * 0.45));
           let L = 0;
@@ -262,10 +275,13 @@ function buildBranches(T, p){
           // 幹は根元で根に分かれて終わる：yF から下で細り、yB で消える。幹と根をなめらかに合わせた形（smooth union）なので、
           // 根と根の間は股（Y字の分かれ目）になる。根の向きでは根の中に隠れる
           if (p.roots && FL.fil) rr *= Math.sqrt(THREE.MathUtils.smoothstep(pts[i].y, FL.yB, FL.yF));   // 根が1本も無いときは細らせない
-          if (FL.fil) rr = FL.fil(pts[i], nx, ny, nz, rr);
+          rT = rr;
+          if (FL.fil && !(FL.tab && i < iTop)) rr = FL.fil(pts[i], nx, ny, nz, rr);   // 一体メッシュに置き換わる輪では計算しない
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
-        if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
+        if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)), kf = r => Math.min(r * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(r, KN.base * 0.97)); rr = kf(rr); rT = kf(rT); }
+        if (tabR) tabR.r[j] = rT;
+        if (FL && FL.tab && i === iTop) rr *= 1.006;   // 一体メッシュとの境の輪はわずかに太く（一体メッシュの縁を覆う）
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz, cf = 1;
         if (W && i < ringF.length) {
@@ -321,14 +337,14 @@ function buildBranches(T, p){
         const o = (base + i*S1 + j) * 3; nor[o] = n.x; nor[o+1] = n.y; nor[o+2] = n.z;
       }
     }
-    for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {
+    for (let i = Math.max(0, iTop); i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {
       const a = base + i*S1 + j, b = a + 1, c = a + S1, d = b + S1;
       idx.push(a, b, c, b, d, c); // 外向きが表になる巻き順
     }
   }
   // 根（055-roots.js）
   T.rootInfo = null;
-  if (p.roots) appendRoots(T, p, FL0, FRM[0], { pos, nor, idx, swa, swb, uvs, col, uv2, skI, skW }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
+  if (p.roots) appendRoots(T, p, FL0, FRM[0], { pos, nor, idx, swa, swb, uvs, col, uv2, skI, skW }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1], RG ? (x, y, z) => RG.ringSkin(0, x, y, z, 1) : null);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
