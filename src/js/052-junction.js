@@ -46,9 +46,19 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     // 近い高さの主枝が競合するときは開口の上下をずらし、横幅を優先する。
     const bottom=lo, top=hi;
     const offsets=limb ? [0,1,-1,2,-2] : [0];
+    // 同じ側に太い主枝が続くときは、先の切り口を越えて出口側へ移す。
+    // 分岐点を含む条件だけでは、幅が一セルまで潰れることがある。
+    const large=limb && radius>=0.5*g.rs[row];
+    const end=large ? nearest(g,center) : row;
+    if(large) for(let shift=3;shift<=Math.abs(end-row)+1;shift++)
+      offsets.push(Math.sign(end-row)*shift);
     for(let width=w;width>=1;width--) for(const offset of offsets){
       lo=bottom+offset; hi=top+offset;
-      if(lo<g.first || hi>g.last || lo>row || hi<row) continue;
+      if(lo<g.first || hi>g.last) continue;
+      if(lo>row || hi<row){
+        if(!large || lo>Math.max(row,end) || hi<Math.min(row,end)) continue;
+        if(g.pts[row+offset].distanceTo(g.pts[row])>radius*1.65) continue;
+      }
       const left=col-Math.floor(width/2), right=left+width;
       const cells=[];
       for(let i=lo;i<hi;i++) for(let j=left;j<right;j++) cells.push(g.at(i,j));
