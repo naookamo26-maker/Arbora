@@ -38,10 +38,16 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
   }
   for(const p of vertices){p.N.normalize();p.U.normalize();}
   // 近傍の向きを接平面に移し、細い三角形の向きのばらつきを抑える。
-  for(let pass=0;pass<6;pass++){
+  for(let pass=0;pass<10;pass++){
     for(const p of vertices){
       p.V.copy(p.U).multiplyScalar(p.links.length*0.5);
       for(const q of p.links) p.V.add(q.U);
+      // 同じ位置で分かれたUV同士は面の向きが近いときだけ皮目をそろえる。
+      for(let q=lookup[p.v];q;q=q.next){
+        if(p===q) continue;
+        const agreement=THREE.MathUtils.smoothstep(p.N.dot(q.N),0.45,0.95);
+        p.V.addScaledVector(q.U,agreement*p.links.length);
+      }
       p.V.addScaledVector(p.N,-p.N.dot(p.V)).normalize();
     }
     for(const p of vertices) p.U.copy(p.V);
@@ -68,7 +74,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       p.y=q.y=(p.y+q.y)*0.5;
     }
   }
-  for(let pass=0;pass<45;pass++){
+  for(let pass=0;pass<65;pass++){
     // 股の狭い切り口を無理に一周分まで伸ばさない。
     if(pass===10){
       for(let i=seams.length-1;i>=0;i--){
@@ -81,7 +87,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       if(!weight[p.v]) continue;
       let x=p.du,y=p.dv;
       for(const q of p.links){x+=q.x;y+=q.y;}
-      const t=weight[p.v]*0.997;
+      const t=weight[p.v]*0.999;
       p.x+=1.55*(p.u+t*(x/p.links.length-p.u)-p.x);
       p.y+=1.55*(p.w+t*(y/p.links.length-p.w)-p.y);
     }

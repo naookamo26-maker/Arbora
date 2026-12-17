@@ -22,22 +22,28 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     const seam=g.root?Math.floor(g.seg/2):0;
     g.at=(i,j)=>g.base+i*(g.seg+1)+(j+g.seg+seam)%g.seg;
     g.faces=[];
-    g.wrap=uv[2*(g.base+g.seg)];
+    const repeats=g.wrap??0;
     g.tile=trunk.tile;
-    if(g.root){
-      // 板根の扁平な断面も実際の周長を使い、細い根に一枚分を詰め込まない。
-      g.width=[];
-      for(let i=first;i<=g.last;i++){
-        let length=0;
-        for(let j=0;j<g.seg;j++){
-          const v=g.at(i,j);
-          uv[2*v]=length/g.tile;
-          length+=point(v).distanceTo(point(g.at(i,j+1)));
-        }
-        g.width[i]=length/g.tile;
+    // 板根の扁平な断面も実際の周長を使い、細い根に一枚分を詰め込まない。
+    g.width=[];
+    for(let i=first;i<=g.last;i++){
+      let length=0;
+      for(let j=0;j<g.seg;j++){
+        const v=g.at(i,j);
+        uv[2*v]=length/g.tile;
+        length+=point(v).distanceTo(point(g.at(i,j+1)));
       }
-      g.wrap=g.width[first];
+      const width=length/g.tile;
+      // 細くなるほど実測幅へ移行。断面の中央を固定して左右のせん断を抑える。
+      const keep=g.root?0:THREE.MathUtils.smoothstep(g.rs[i],0.055,0.13);
+      const offset=g.root?0:0.5*(repeats-width)*(1-keep);
+      for(let j=0;j<g.seg;j++){
+        const k=2*g.at(i,j);
+        uv[k]=offset+uv[k]*(1-keep)+keep*repeats*j/g.seg;
+      }
+      g.width[i]=offset+width*(1-keep)+keep*repeats;
     }
+    g.wrap=g.width[first];
     for(let j=0;j<g.seg;j++) g.faces.push([g.at(g.last,j),g.at(g.last,j+1),g.at(g.last+1,0)]);
     g.cuts=new Set();
   }
@@ -133,7 +139,8 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     let span=0;
     for(let i=0;i<m;i++) span+=point(edge(i)).distanceTo(point(ring(Math.round(i*n/m))));
     const bottom=top-Math.max(0.001,span/m)/child.tile;
-    const U=i=>child.wrap*i/m, V=j=>j===n?child.wrap:uv[2*ring(j)];
+    const left=uv[2*ring(0)];
+    const U=i=>left+(child.wrap-left)*i/m, V=j=>j===n?child.wrap:uv[2*ring(j)];
     for(let i=0,j=0;i<m || j<n;){
       if((i+1)*n <= (j+1)*m){
         g.faces.push(Object.assign([edge(i),edge(i+1),ring(j)],{chart:[U(i),bottom,U(i+1),bottom,V(j),top]}));
