@@ -27,6 +27,13 @@ cases.push({species:"マツ",age:60,seed:4990,breakage:true,
 const matrix=process.argv.includes('--uv-matrix');
 const samples=matrix ? Object.keys(SPECIES).flatMap(species=>
   [speciesDefaults(species).seed,17,42].map(seed=>({species,seed,breakage:true}))) : cases;
+if(process.argv.includes('--profile')){
+  const line=[[0,0,0],[0,2,0],[0,5,0],[0,10,0]];
+  samples.splice(0,samples.length,...Object.keys(SPECIES).map(species=>({
+    species,age:25,trunkCurveRest:line,trunkCurve:line,
+    trunkProfile:[[0,0],[60,90],[-30,-90],[0,0]]
+  })));
+}
 for (const options of samples) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),breakage:false,...options});

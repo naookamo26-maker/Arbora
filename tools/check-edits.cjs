@@ -75,3 +75,28 @@ for(const species of ['サクラ','マツ','ケヤキ','スギ']){
   compare(a,make());
   console.log(species,'断面・ねじれ・節間長・復元 OK');
 }
+// 強いねじれでも同じ股から伸びる枝同士の角度は維持する。
+for(const species of ['マツ','サクラ','スギ','ケヤキ']){
+  const {P,make,speciesDefaults}=fresh();
+  Object.assign(P,{species},speciesDefaults(species),{age:25});
+  P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,5,0],[0,10,0]];
+  const a=make();
+  P.trunkProfile=[[0,0],[60,90],[-30,-90],[0,0]];
+  const b=make();
+  let error=0,count=0;
+  for(let q=0;q<a.n;q++){
+    const kids=a.kids[q];
+    for(let j=1;j<kids.length;j++){
+      function cosine(t){
+        const vec=i=>['px','py','pz'].map(k=>t[k][i]-t[k][q]);
+        const u=vec(kids[0]),v=vec(kids[j]);
+        const norm=Math.hypot(...u)*Math.hypot(...v);
+        return norm<1e-8?0:u.reduce((s,x,i)=>s+x*v[i],0)/norm;
+      }
+      error=Math.max(error,Math.abs(cosine(a)-cosine(b)));
+      count++;
+    }
+  }
+  console.log(species,count,'分岐角の最大cos差',error);
+  assert.ok(count && error<1e-4);
+}
