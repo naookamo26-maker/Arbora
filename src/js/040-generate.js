@@ -158,7 +158,12 @@ function generate(p){
   if(p.breakage && (p.species==="マツ" || p.species==="サクラ")) retainSnags(tree,T,p);
   if(p.species==="ケヤキ") spreadZelkova(tree,p);
   sculptTree(tree,p);
+  const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
+    (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));
+  const before=monitor && {px:px.slice(),py:py.slice(),pz:pz.slice()};
   trunkBend(tree,p);
+  applyTrunkProfile(tree,p);
+  if(before) tree.contacts=editedLimbContacts(tree,before);
   return tree;
 }
 

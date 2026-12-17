@@ -5,11 +5,11 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 // 主な操作は「樹種・樹齢・広がり・枝の密度・葉の量」。細かい値は樹齢から自動で決まる
 const P = {
   heightScale:1, widthScale:1, crownDepth:1, branchDrop:0,
-  species: 'サクラ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, crown: null, useCrown: true, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
+  species: 'サクラ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
   tropism: 0.0, breakage: true, blossom: true,
   // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
   // trunkCurveMode：'bend' は育った木全体をカーブに沿って曲げる、'guide' は主軸がカーブに沿って育つ（成長の道しるべ）。trunkFollow は 'guide' で沿う強さ
-  trunkCurve: null, trunkCurveRest: null, trunkCurveMode: 'bend', useTrunkCurve: true, trunkFollow: 0.9,
+  trunkFollow: 0.9,
   twig: 0.005, flare: 1.0,
   // 根（055-roots.js）：表示、地表に見える範囲・幹を上る高さ・浮き上がり（樹種の値への倍率）、地表の形
   roots: true, rootCount: 6, rootDepth: 1.0, rootUnder: 1.0, rootDownMul: 1.0, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, rootLift: 1.0, rootSurface: 'ground', rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, trunkThick: 1.0, growthRelief: 1, knobby: 1.0,

@@ -1,20 +1,29 @@
-$('regen').onclick = () => { P.seed = 1 + Math.floor(Math.random() * 9998); resetCrown(); resetTrunkCurve(); gui.controllersRecursive().forEach(c => c.updateDisplay()); schedule(false); };
+$('regen').onclick = () => { P.seed = 1 + Math.floor(Math.random() * 9998); applyTreeChange(); };
 $('regen').disabled = false;
-// 成長を再生：1年目から今の樹齢まで、1年ずつ育つ様子を見せる（シミュレーションは1回だけ）
-{ const btn = $('play'); let playing = false;
-  btn.disabled = false;
-  btn.onclick = () => {
-    if (playing) { playing = false; return; }
-    playing = true; btn.textContent = '停止';
-    const end = P.age; let y = 1;
-    const step = () => {
-      if (!playing || y > end) { playing = false; btn.textContent = '成長を再生'; P.age = end; ageCtl.updateDisplay(); rebuild(); return; }
-      P.age = y; ageCtl.updateDisplay(); rebuild();
-      y++; setTimeout(() => requestAnimationFrame(step), 60);
-    };
-    step();
-  };
+// 再生中の木を切り替えたら、予約済みのフレームから新しい樹齢を上書きしない。
+let playback = null;
+function stopGrowth(restoreAge=true){
+  if(!playback) return;
+  if(restoreAge){ P.age=playback.end; ageCtl.updateDisplay(); }
+  playback=null;
+  $('play').textContent='成長を再生';
 }
+$('play').disabled=false;
+$('play').onclick=()=>{
+  if(playback){ stopGrowth(); rebuild(); return; }
+  const run=playback={end:P.age};
+  $('play').textContent='停止';
+  let y=1;
+  const step=()=>{
+    if(playback!==run) return;
+    P.age=y++;
+    ageCtl.updateDisplay();
+    rebuild();
+    if(y>run.end) stopGrowth();
+    else setTimeout(()=>requestAnimationFrame(step),60);
+  };
+  step();
+};
 { const info = document.querySelector('.info'), fb = $('fold');
   const setFold = f => { info.classList.toggle('folded', f); fb.setAttribute('aria-expanded', String(!f)); fb.textContent = f ? '▼' : '▲'; fb.title = f ? '開く' : '畳む'; };
   let f0 = innerWidth < 600; try { const v = localStorage.getItem('tree-info-folded'); if (v !== null) f0 = v === '1'; } catch {}

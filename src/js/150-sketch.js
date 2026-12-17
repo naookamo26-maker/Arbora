@@ -1,7 +1,5 @@
 /* ---------- 樹冠の輪郭スケッチ ----------
    正面（+z から見た図）に外形を描く。描いた領域を高さごとに左右の半幅へ直し、成長シミュレーションの「育ってよい範囲」にする */
-// シードを変えたら、描いた輪郭は消して元の育ち方に戻す
-function resetCrown(){ if (!P.crown) return; P.crown = null; crownCtl.show(false); SK.close(); $('msg').textContent = 'シードを変えたので、樹冠の輪郭をリセットしました'; }
 const SK = (() => {
   const cv = $('skcv'), ctx = cv.getContext('2d'), CW = cv.width, CH = cv.height;
   const mask = document.createElement('canvas'); mask.width = CW; mask.height = CH; const mx = mask.getContext('2d');
@@ -97,7 +95,7 @@ const SK = (() => {
     const C = toCrown(); if (!C) { $('skmsg').textContent = 'まだ何も描かれていません'; return; }
     P.crown = C; P.useCrown = true; crownCtl.show(true); refresh(); schedule(true);
     $('skmsg').textContent = '輪郭に合わせて育て直しました（樹齢 ' + P.age + ' 年でこの大きさになるように合わせています）';
-    setTimeout(() => { fr = frame(); fromCrown(P.crown); draw(); }, 400);
+    setTimeout(() => { if (P.crown !== C || !$("sketch").classList.contains("on")) return; fr = frame(); fromCrown(P.crown); draw(); }, 400);
   };
   $('skoff').onclick = () => { P.useCrown = false; refresh(); schedule(true); $('skmsg').textContent = '輪郭を使わずに育てています。描いた輪郭は残っています'; };
   $('skclose').onclick = () => close();
