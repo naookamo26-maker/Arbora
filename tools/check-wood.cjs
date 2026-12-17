@@ -36,7 +36,7 @@ if(process.argv.includes('--profile')){
 }
 if(process.argv.includes('--roots')){
   samples.splice(0,samples.length,...Object.keys(SPECIES).map(species=>({
-    species,age:25,rootEdits:[{seed:speciesDefaults(species).seed,slot:0,angle:-16,length:150,lift:65,thickness:120,bend:-10}]
+    species,age:25,rootEdits:[{seed:speciesDefaults(species).seed,slot:0,angle:-16,length:150,lift:65,thickness:120,bend:-10,burial:2.7}]
   })));
 }
 for (const options of samples) {

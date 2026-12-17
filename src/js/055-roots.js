@@ -271,8 +271,11 @@ function growRoots(T, p, FL){
     }
     if (pts.length >= 3) roots.push({ pts, rs, nrm, depth: q.depth, id: me, parent:q.par, rise, y0: q.y0 || 0 });
   }
+  for(const rt of roots) if(rt.y0) rt.handle=Math.max(0,rt.pts.findIndex(v=>Math.hypot(v.x,v.z)>2.1*R0));
+  for(const rt of roots) if(rt.y0) rt.original=Math.hypot(rt.pts[rt.handle].x,rt.pts[rt.handle].z);
   shapeRoots(roots,p,R0,S);
   T.mainRoots=roots.filter(rt=>rt.y0);
+  T.rootContacts=p.rootEdits?.some(e=>e.seed===p.seed)?rootContacts(T.mainRoots,R0):[];
   return roots;
 }
 

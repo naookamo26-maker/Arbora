@@ -110,3 +110,12 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   assert.equal(treeProject.save(),file);
   console.log('主根の復元・不正な露出値の拒否 OK');
 }
+{
+  const {P,treeProject}=fresh();
+  P.rootEdits=[{seed:P.seed,slot:2,angle:18,length:148,lift:0,thickness:100,bend:0,burial:2.7}];
+  const other=fresh();
+  other.treeProject.restore(treeProject.save());
+  assert.deepEqual(other.P.rootEdits,P.rootEdits);
+  P.rootEdits[0].burial=-4;
+  assert.throws(()=>other.treeProject.restore(treeProject.save()));
+}
