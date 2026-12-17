@@ -123,14 +123,21 @@ function growRoots(T, p, FL){
         load=Math.max(load,side**3*limb.weight*Math.exp(-limb.y/(10*R0)));
       }
       scale+=FL.pineAge*(0.39*load-0.09);
-      reach+=FL.pineAge*(0.27+0.74*load+0.25*Math.sin(a*2+p.seed));
+      // 地表を走る支持根と早く潜る根を混ぜ、根張りの外周を揃えない。
+      const site=Math.sin(2*a+p.seed)*0.35+0.65*vnoise1(p.seed+41,a*2);
+      if(!S.rock){
+        const dominance=THREE.MathUtils.clamp(0.42+site+0.45*load,0,1);
+        scale*=1+FL.pineAge*(0.21*dominance-0.22);
+        reach*=1+FL.pineAge*(1.65*dominance-0.36);
+      }else reach+=FL.pineAge*(0.27+0.74*load+0.25*Math.sin(a*2+p.seed));
     }
     // 写真のケヤキのように、主根は付け根で幹の半分ほどの太さ（本数が多いほど少し細く）
+    const rootHeight=FL.pineAge && !S.rock ? 1+FL.pineAge*(0.16*Math.min(2,reach)-0.34) : 1;
     const r0 = R0 * (0.24 + 0.19 * m) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N))) * thick * 1.4 * scale;   // 太さの標準は、以前の1.2倍のさらに1.4倍（ユーザーが選んだ値を 1 にした。幹とつながる所は swell でさらに太く）
     const c = Math.cos(a), sn = Math.sin(a);
     // 幹の表面のすぐ内側、根元の少し上から出す（rise が大きいほど高い所から立ち上がる）。
     // 降りる間は幹に沿って曲がる：高い所ほど急に（真下に近く）、地面に近づくと水平へ寝る（板根の凹んだ曲線）
-    const y0 = R0 * (0.25 + (0.55 + 0.4 * m) * rise) + r0 * 1.5, xs = R0 * 0.05;
+    const y0 = R0 * (0.25 + (0.55 + 0.4 * m) * rise * rootHeight) + r0 * 1.5, xs = R0 * 0.05;
     queue.push({ reach, p: new THREE.Vector3(c * xs, y0, sn * xs), d: new THREE.Vector3(c, -1.5, sn).normalize(), r: r0, depth: 0, s0: 0, sSoil: 0, par: -1, grace: 0, free: y0 * 1.6 + R0 * 0.4, y0 });
   }
   // 下へ向かう根（沈下根・直根）：幹の真下から斜め下へ。幹は横へ這う主根とこれらへ枝分かれして終わる（ユーザーの参考図）。
@@ -191,7 +198,7 @@ function growRoots(T, p, FL){
       d.copy(nd.normalize());
       v.addScaledVector(d, ds); s += ds;
       const sAll = q.s0 + s;
-      sSoil += ds * soil * (T.growth && q.reach ? (0.22 + 0.78*wSurf) / q.reach : (q.reach ? 1/q.reach : 1));   // 土の上を進んだ長さ（岩の上では潜らない）
+      sSoil += ds * soil * (q.reach && (T.growth || (FL.pineAge && !S.rock)) ? (0.22 + 0.78*wSurf) / q.reach : (q.reach ? 1/q.reach : 1));   // 土の上を進んだ長さ（岩の上では潜らない）
       // 根の中心の高さ（地表からの距離）。e = 1 で根の底が地表に接し、−1 で根の上が地表に並ぶ（見えなくなる）
       const hump = (q.depth ? 0.15 : 0.35) * vnoise1(sd, sAll / 0.6) * soil * (1 - Math.min(1, under * 3));   // ところどころ地表へ盛り上がる
       // 地表の長さ Lexp の間に、だんだん土へ潜っていく。終わりで急に潜る形（3乗）だと、それまで地面に無理に沿って這って見えた（ユーザーの指摘）

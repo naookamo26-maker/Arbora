@@ -12,7 +12,7 @@ for(let i=0;i<144;i+=6){
 }
 for(const species of ['サクラ','マツ']){
   const defaults=speciesDefaults(species);
-  for(const seed of [defaults.seed,12,17]){
+  for(const seed of (species==="マツ" ? [defaults.seed,12,17,4990] : [defaults.seed,12,17])){
     const p=derive({...P,...defaults,species,seed,blossom:false}),t=generate(p);
     const top=Math.max(...t.py), width=Math.max(...t.px)-Math.min(...t.px);
     assert.equal(Math.min(...t.py),0);
@@ -25,12 +25,20 @@ for(const species of ['サクラ','マツ']){
       assert.ok(width/top<1.55, "標準3個体の横枝が伸びすぎている");
       assert.ok(t.rad[0]*2>0.90 && t.rad[0]*2<0.96);
       assert.ok(Math.min(...t.rad)<0.006);
+      const length=new Float64Array(t.n);
+      for(let i=t.n-1;i>0;i--){
+        const q=t.par[i];
+        const run=length[i]+Math.hypot(t.px[i]-t.px[q],t.py[i]-t.py[q],t.pz[i]-t.pz[q]);
+        length[q]=Math.max(length[q],run);
+        if(t.order[i] && run>1.2) assert.ok(run/(2*t.rad[i])<85,'長い横枝の支持径 '+seed);
+      }
       for(let i=1;i<t.n;i++) assert.ok(t.rad[i]<=t.rad[t.par[i]]);
     }else{
       const bloom={...p,blossom:true};
       const geo=speciesLeafGeo(SPECIES[species],bloom);
       assert.ok(geo.attributes.color && geo.attributes.normal.array.every(Number.isFinite));
       const flowers=leafMatrices(t,bloom);
+      if(seed===defaults.seed) assert.ok(flowers.length>18000,'満開時の花房数');
       assert.ok(flowers.length>0 && flowers.length*geo.attributes.position.count/3<1450000);
       assert.ok(flowers.every(m=>m.elements.every(Number.isFinite)));
       assert.notEqual(geo,speciesLeafGeo(SPECIES[species],p));

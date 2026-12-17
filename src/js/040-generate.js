@@ -143,19 +143,22 @@ function generate(p){
       rad[i]+=transition*Math.max(0,support-rad[i]);
     }
   }
+  if(p.species==="マツ") supportPine({px,py,pz,par,rad,order:T.order,broken:T.broken});
   // 幹の太さ（倍率）：幹と枝を同じ割合で太く（細く）する。枝先の小枝（太さ twig の数倍まで）だけは元の太さへ戻していく。
   // 幹の太さの目標だけに掛けると、対数の補間で幹ばかり太くなり、枝が細く見えた（ユーザーの指摘）
   { const m = p.trunkThick ?? 1;
     if (Math.abs(m - 1) > 1e-3) for (let i = 0; i < n; i++) rad[i] *= 1 + (m - 1) * THREE.MathUtils.smoothstep(rad[i], p.twig * 1.5, p.twig * 6); }
   if(p.species==="ケヤキ") balanceLimbArea(rad,kids);
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
-  trunkBend({ n, px, py, pz, dx, dy, dz, par, cont, rad }, p);
   if(p.species==="マツ") bendOldPine({n,px,py,pz,par,dx,dy,dz,order:T.order},p);
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
-  const tree = { broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
+  const tree = { scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。
   tree.growth = growthProfile(tree,p);
+  if(p.breakage && (p.species==="マツ" || p.species==="サクラ")) retainSnags(tree,T,p);
   if(p.species==="ケヤキ") spreadZelkova(tree,p);
+  sculptTree(tree,p);
+  trunkBend(tree,p);
   return tree;
 }
 
@@ -183,7 +186,7 @@ function trunkBow(T, p){
   const th1 = 0.075 * amt, th2 = 0.035 * amt;   // 向きの振れ幅（rad）。曲率 = 振れ幅 × 2π/波長
   const ph = [0, 1, 2, 3].map(i => hs(i) * Math.PI * 2), dir1 = hs(4) * Math.PI * 2, dir2 = dir1 + (0.4 + hs(5)) * Math.PI;
   // ケヤキの下幹は根元と分岐を動かさず、中腹で緩く向きを変える。
-  const sweep = p.species==='ケヤキ' && !(p.useTrunkCurve && p.trunkCurve) ? amt*Math.min(0.18,top*0.009) : 0;
+  const sweep = p.species==='ケヤキ' ? amt*Math.min(0.18,top*0.009) : 0;
   const arcHeight = Math.min(4.5,top*0.24);
   // 受光の偏りで下幹を弓なりにし、分岐前で元の軸へ戻す。
   const lean = T.lean;
@@ -247,7 +250,8 @@ function trunkBow(T, p){
    成長シミュレーションは変えないので、点を動かしても速い */
 function trunkBend(T, p){
   if (!p.useTrunkCurve || p.trunkCurveMode === 'guide' || !p.trunkCurve || !p.trunkCurveRest || p.trunkCurve.length !== p.trunkCurveRest.length) return;
-  const V = q => new THREE.Vector3(q[0], q[1], q[2]);
+  if(p.trunkCurve.every((pt,i)=>pt.every((x,j)=>x===p.trunkCurveRest[i][j]))) return;
+  const collar=Math.max(0.32,T.rad[0]*1.65);
   // 幹の太さ（高さごと）。太い所ほど急には曲がらない
   const rAt = trunkRadiusFn(T);
   const LR0 = trunkCurveLen(p.trunkCurveRest); if (LR0 < 0.1) return;
@@ -260,7 +264,7 @@ function trunkBend(T, p){
     for (let i = 1; i <= N; i++) { q.setFromUnitVectors(Ts[i - 1], Ts[i]); Ns.push(Ns[i - 1].clone().applyQuaternion(q)); }
     return Ts.map((t, i) => new THREE.Matrix4().makeBasis(t, Ns[i], new THREE.Vector3().crossVectors(t, Ns[i]))); };
   const fR = frames(sR), fC = frames(sC), I = new THREE.Quaternion();
-  const rq = fR.map((m, i) => I.clone().slerp(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(fC[i], m.clone().transpose())), 0.5));
+  const rq = fR.map((m, i) => I.clone().slerp(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(fC[i], m.clone().transpose())), 0.16));
   const ys = new Float32Array(N + 1); let ym = -Infinity; for (let i = 0; i <= N; i++) { ym = Math.max(ym, sR[i].y); ys[i] = ym; }
   const tE = new THREE.Vector3().subVectors(sR[N], sR[N - 1]).normalize(), tEC = new THREE.Vector3().subVectors(sC[N], sC[N - 1]).normalize();
   const lenC = cC.getLength() / LR;
@@ -273,6 +277,9 @@ function trunkBend(T, p){
     else { let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ys[m] <= y) lo = m; else hi = m; } k = y - ys[lo] > ys[hi] - y ? hi : lo; }
     base.copy(sR[k]).addScaledVector(tE, ext);
     v.set(T.px[i], y, T.pz[i]).sub(base).applyQuaternion(rq[k]).add(sC[k]).addScaledVector(tEC, ext * lenC);
+    // 根張りの範囲は固定し、その上で変位を徐々に受け渡す。
+    const weight=THREE.MathUtils.smoothstep(y,collar,collar*3.6);
+    v.lerp(new THREE.Vector3(T.px[i],y,T.pz[i]),1-weight);
     mx[i] = v.x; my[i] = v.y; mz[i] = v.z; kk[i] = k;
   }
   // 枝ごとの「先の重心」（元の位置と M で動かした位置）と節の数。親は子より番号が小さい
@@ -290,7 +297,13 @@ function trunkBend(T, p){
   const d0 = new THREE.Vector3(), d1 = new THREE.Vector3(), qf = new THREE.Quaternion();
   for (let i = 0; i < n; i++) {
     const q = T.par[i];
-    if (trunk[i]) { nx[i] = mx[i]; ny[i] = my[i]; nz[i] = mz[i]; Q[i] = rq[kk[i]]; }   // 2. 幹はなめらかに曲げる
+    if (trunk[i]) { nx[i] = mx[i]; ny[i] = my[i]; nz[i] = mz[i]; Q[i] = rq[kk[i]];
+      if(q>=0){
+        const step=Math.hypot(T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]);
+        const delta=v.set(nx[i]-nx[q],ny[i]-ny[q],nz[i]-nz[q]);
+        delta.clampLength(0.65*step,1.35*step);
+        nx[i]=nx[q]+delta.x; ny[i]=ny[q]+delta.y; nz[i]=nz[q]+delta.z;
+      } }   // 2. 幹はなめらかに曲げる
     else if (T.cont[q] === i && !trunk[q]) {                                              // 3. 同じ枝の続き：同じ剛体の動き
       Q[i] = Q[q]; v.set(T.px[i] - T.px[q], T.py[i] - T.py[q], T.pz[i] - T.pz[q]).applyQuaternion(Q[i]);
       nx[i] = nx[q] + v.x; ny[i] = ny[q] + v.y; nz[i] = nz[q] + v.z;
@@ -299,11 +312,12 @@ function trunkBend(T, p){
       d0.set(ox[i] / c - T.px[q], oy[i] / c - T.py[q], oz[i] / c - T.pz[q]).applyQuaternion(qp);
       d1.set(tx[i] / c - nx[q], ty[i] / c - ny[q], tz[i] / c - nz[q]);
       let R = qp;
-      if (d0.lengthSq() > 1e-6 && d1.lengthSq() > 1e-6) { qf.setFromUnitVectors(d0.normalize(), d1.normalize()); R = I.clone().slerp(qf, Math.min(1, c / 60)).multiply(qp); }
+      if (d0.lengthSq() > 1e-6 && d1.lengthSq() > 1e-6) { qf.setFromUnitVectors(d0.normalize(), d1.normalize()); R = I.clone().slerp(qf, Math.min(0.22, c / 300, 0.20/Math.max(0.001,I.angleTo(qf)))).multiply(qp); }
       Q[i] = R; v.set(T.px[i] - T.px[q], T.py[i] - T.py[q], T.pz[i] - T.pz[q]).applyQuaternion(R);
       nx[i] = nx[q] + v.x; ny[i] = ny[q] + v.y; nz[i] = nz[q] + v.z;
     }
   }
+  if(!T.leafRest) saveLeafRest(T);
   for (let i = 0; i < n; i++) {
     T.px[i] = nx[i]; T.py[i] = ny[i]; T.pz[i] = nz[i];
     v.set(T.dx[i], T.dy[i], T.dz[i]).applyQuaternion(Q[i]); T.dx[i] = v.x; T.dy[i] = v.y; T.dz[i] = v.z;

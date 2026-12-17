@@ -18,6 +18,10 @@ cases.push({species:'サクラ',age:50},{species:'マツ',age:60});
 cases.push(...[12,17].map(seed=>({species:'マツ',age:60,seed,breakage:true})));
 for(const species of ['サクラ','マツ']) for(const knobby of [0,6])
   cases.push({species,age:60,seed:7,knobby,breakage:true});
+cases.push({species:'サクラ',age:50,breakage:true});
+cases.push({species:"マツ",age:60,seed:4990,breakage:true,
+  trunkCurveRest:[[0,0,0],[0,2,0],[0,5,0],[0,10,0]],
+  trunkCurve:[[0,0,0],[5,0.1,-3],[0,5,0],[0,10,0]]});
 for (const options of cases) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),breakage:false,...options});
@@ -31,6 +35,24 @@ for (const options of cases) {
   }else assert.equal(tree.broken.size,0);
   tree.rig=windRigOf(tree);
   const g=buildBranches(tree,p), count=g.attributes.position.count;
+  if(species==='サクラ' || species==='マツ'){
+    for(const a of tree.scars){
+      assert.ok(a.node>=0 && a.node<tree.n && a.year<=p.age && a.life>=4);
+    }
+    if(!p.knobby) assert.equal(g.userData.scarCount,undefined);
+    if(p.breakage && options.seed==null && p.age>=50){
+      const snags=[...tree.broken].filter(([,w])=>w.snag);
+      assert.ok(snags.length>0 && snags.length<=2);
+      assert.equal(g.userData.snagViews.length,snags.length);
+      for(const [j] of snags){
+        const i=tree.par[j];
+        const length=Math.hypot(...[tree.px,tree.py,tree.pz].map(coord=>coord[j]-coord[i]));
+        assert.ok(length>tree.rad[i] && length<3*tree.rad[i]);
+      }
+      assert.ok(g.userData.scarCount>0 && g.userData.scarCount<=12);
+      console.log(species,'落枝痕',g.userData.scarCount);
+    }
+  }
   assert.equal(!!tree.growth,species==='ケヤキ' && p.growthRelief>0);
   assert.equal(g.index.count%3,0);
   assert.ok(g.index.array.every(i=>i<count));

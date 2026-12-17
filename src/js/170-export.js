@@ -50,7 +50,7 @@ function exportScene(){
   const copyMaps = (src, dst) => { for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (src[k]) dst[k] = src[k]; dst.roughness = src.roughness; if (src.normalMap) dst.normalScale.copy(src.normalScale); return dst; };
   // 本体だけを選択できるよう、細枝と頂点配列も分離する。
   const split = trunk.geometry.userData.junctions?.start ?? 0;
-  const woodMat = copyMaps(barkMat, new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }));
+  const woodMat = copyMaps(barkMat, new THREE.MeshStandardMaterial({ color: barkMat.color, roughness: 0.9, vertexColors: true }));
   for (const [name,from,to] of [['trunk_main_roots',split,bg.index.count], ['branches',0,split]]) {
     if (from===to) continue;
     const mesh = asMesh(woodPart(bg,from,to),woodMat);

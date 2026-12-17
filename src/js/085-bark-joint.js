@@ -4,10 +4,13 @@ function jointPatch(mat){
   const prev=mat.onBeforeCompile, prevKey=mat.customProgramCacheKey;
   const tile={value:0.45};
   const detail={value:0};
+  const patina={value:0};
+  mat.userData.patina=patina;
   mat.userData.barkDetail=detail;
   mat.userData.barkTile=tile;
   mat.onBeforeCompile=(sh,r)=>{
     prev.call(mat,sh,r);
+    sh.uniforms.patina=patina;
     sh.uniforms.barkDetail=detail;
     sh.uniforms.barkTile=tile;
     const vary='varying vec3 woodP; varying vec3 woodN; varying vec3 fracture;\n';
@@ -17,6 +20,10 @@ function jointPatch(mat){
     sh.fragmentShader=vary+`
       uniform float barkTile;
       uniform float barkDetail;
+      uniform float patina;
+      float oldWood(){
+        return patina*(1.0-smoothstep(0.4,5.6,woodP.y))*(1.0-smoothstep(0.0,0.8,fracture.z));
+      }
       vec3 barkCoord(){
         vec3 p=woodP/barkTile;
         // 大きなうねりで同じ剥離模様の縦並びを崩す。
@@ -32,6 +39,16 @@ function jointPatch(mat){
       }
       vec4 woodColor(sampler2D tex){
         vec4 base=barkSample(tex);
+        // 地際ほど黒ずみ、古い外皮が縦に割れる。静止座標で風揺れに追従。
+        if(oldWood()>0.0){
+          vec3 q=woodP;
+          float streak=sin(21.0*q.x+17.0*q.z+2.3*sin(3.0*q.y+q.x*9.0));
+          float scale=sin(39.0*q.z-52.0*q.x+4.0*sin(streak+q.y*5.0));
+          float wear=smoothstep(-0.2,1.1,streak+0.6*scale);
+          vec3 crust=texture2D(tex,vec2(q.x+q.z*0.71,q.y*0.33)*1.7).rgb;
+          base.rgb=mix(base.rgb,crust*vec3(0.64,0.50,0.43),oldWood()*wear*0.66);
+          base.rgb*=1.0-oldWood()*(0.16+0.29*(1.0-smoothstep(0.0,0.8,q.y)));
+        }
         if(fracture.z<0.01) return base;
         vec2 q=fracture.xy;
         float r=length(q+vec2(0.08,0.04));
@@ -46,7 +63,7 @@ function jointPatch(mat){
         #ifdef USE_ROUGHNESSMAP
           float relief=(texelRoughness.b-0.5)*barkDetail*(1.0-smoothstep(0.1,0.8,fracture.z));
           diffuseColor.rgb*=1.0+relief;
-          roughnessFactor=clamp(roughnessFactor-0.48*relief,0.08,1.0);
+          roughnessFactor=clamp(roughnessFactor-0.48*relief+0.12*oldWood(),0.08,1.0);
         #endif
       `)
       .replace('#include <aomap_fragment>',C.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )','barkSample(aoMap)'))
@@ -59,7 +76,7 @@ function jointPatch(mat){
             // 異なる縮尺の法線を重ね、表皮の細かな凹凸を足す。
             if(barkDetail>0.0){
               vec2 micro=texture2D(normalMap,pWood.${uv}*2.73+vec2(0.32,0.71)).xy*2.0-1.0;
-              sampleN.xy+=micro*barkDetail*sampleN.z;
+              sampleN.xy+=micro*barkDetail*(1.0+oldWood())*sampleN.z;
               sampleN=normalize(sampleN);
               sampleN=mix(sampleN,vec3(0.,0.,1.),smoothstep(0.1,0.8,fracture.z));
             }

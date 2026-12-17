@@ -103,7 +103,7 @@ const TC = (() => {
   const end = () => {
     if (!drag) return;
     const moved = drag.moved; drag = null; controls.enabled = true; canvas.style.cursor = hover > 0 ? 'grab' : ''; redraw();
-    if (moved) { regrow(); msg('カーブに沿って育て直しました'); }
+    if (moved) { regrow(); msg(P.trunkCurveMode==='guide' ? 'カーブに沿って育て直しました' : '枝葉を保って幹を曲げました'); }
   };
   canvas.addEventListener('pointerup', end, true); canvas.addEventListener('pointercancel', end, true);
 
@@ -133,6 +133,7 @@ const TC = (() => {
     SK.close();
     if (!P.trunkCurve) { P.trunkCurve = fromTree(); P.trunkCurveRest = P.trunkCurve.map(q => q.slice()); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
     else msg(P.useTrunkCurve ? '' : 'いまはカーブを使っていません。点を動かすと、カーブに沿って育て直します');
+    if(innerWidth<600) gui.close();
     open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcShow(); redraw();
   }
   function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').classList.remove('on'); }

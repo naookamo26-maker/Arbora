@@ -2,7 +2,7 @@
 // 履歴は変更しない。節間を積み直してから長さ・太さ・接合部を求める。
 function shapeHabit(T,p){
   const pine=p.species==='マツ';
-  if((!pine && p.species!=='サクラ') || p.crown || (p.trunkCurve && p.useTrunkCurve)) return;
+  if((!pine && p.species!=='サクラ') || p.crown || p.sim?.tc) return;
   const {px,py,pz,dx,dy,dz,par,order,young}=T;
   const smooth=THREE.MathUtils.smoothstep, n=px.length;
   const source=Array.from({length:n},(_,i)=>new THREE.Vector3(px[i],py[i],pz[i]));
@@ -13,6 +13,20 @@ function shapeHabit(T,p){
   const arm=pine ? new Int32Array(n) : null;
   const reach=pine ? new Float32Array(n) : null;
   const height=pine ? py.reduce((h,y)=>Math.max(h,y),0) : 0;
+  // 元の主軸が早期に失われた個体では、生き残った樹頂への経路を主幹として扱う。
+  // 元のシミュレーションの次数は変更しない。
+  if(pine && height>0){
+    const main=py.reduce((h,y,i)=>order[i] ? h : Math.max(h,y),0);
+    if(main<0.38*height){
+      const axis=new Uint8Array(n);
+      for(let i=py.indexOf(height);i>0;i=par[i]) axis[i]=1;
+      const original=order.slice();
+      for(let i=1;i<n;i++){
+        const q=par[i];
+        order[i]=axis[i] ? 0 : order[q]+(axis[q] || original[i]>original[q] ? 1 : 0);
+      }
+    }
+  }
   // 枝先の新梢を数え、太い軸とそれを支える分岐を特定する。
   const shoots=pine ? new Uint32Array(n) : null;
   if(pine) for(let i=n-1;i>0;i--){
@@ -167,6 +181,7 @@ function shortenPineSnags(T,p){
     out.order.push(order[i]); out.young.push(young[i]);
     if(broken.has(i)) out.broken.set(map[i],broken.get(i));
   }
+  out.scars=(T.scars||[]).filter(a=>keep[a.node]).map(a=>({...a,node:map[a.node]}));
   return out;
 }
 
@@ -174,7 +189,7 @@ function shortenPineSnags(T,p){
 function bendOldPine(T,p){
   const bend=p.trunkBend??1;
   const amount=THREE.MathUtils.smoothstep(p.age,12,64)*(bend<=1 ? bend : 1+0.25*(bend-1));
-  if(!amount || p.crown || p.sim?.tc || (p.useTrunkCurve && p.trunkCurve)) return;
+  if(!amount || p.crown || p.sim?.tc) return;
   const {px,py,pz,par,order,dx,dy,dz}=T;
   const R=rng(p.seed*731+97), angle=R()*Math.PI*2;
   const x=Math.cos(angle), z=Math.sin(angle);
@@ -197,4 +212,34 @@ function bendOldPine(T,p){
     const len=Math.hypot(u,v,w)||1;
     dx[i]=u/len; dy[i]=v/len; dz[i]=w/len;
   }
+}
+
+// 横枝の曲げ負荷を、支える最長経路とその傾きで近似する。
+// 細長さが極端な場合だけ節間を短縮し、残った長さに応じて基部を太らせる。
+function supportPine(T){
+  const {px,py,pz,par,rad,order,broken}=T,n=par.length;
+  const smooth=THREE.MathUtils.smoothstep;
+  const reach=new Float64Array(n), factor=new Float64Array(n).fill(1);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q];
+    const length=Math.hypot(x,y,z), lateral=Math.hypot(x,z)/(length||1);
+    if(order[i] && !broken.has(i)){
+      const run=reach[i]+length;
+      const excess=smooth(run/(2*rad[i]),90,180)*smooth(run,0.8,2.2);
+      factor[i]=1-0.28*excess*(0.45+0.55*lateral);
+      const load=reach[i]+length*factor[i];
+      const floor=load/(156-36*lateral);
+      rad[i]+=smooth(load,0.35,1.15)*Math.max(0,floor-rad[i]);
+    }
+    // 芯を引き継いだ細い親にも荷重を伝え、分岐直前のくびれを防ぐ。
+    if(q>0) rad[q]=Math.max(rad[q],rad[i]);
+    reach[q]=Math.max(reach[q],reach[i]+length*factor[i]);
+  }
+  // 子の座標がまだ元の状態であるうちに、短縮分を算出する。
+  for(const axis of [px,py,pz]){
+    const shift=new Float64Array(n);
+    for(let i=1;i<n;i++) shift[i]=shift[par[i]]+(axis[i]-axis[par[i]])*(factor[i]-1);
+    for(let i=1;i<n;i++) axis[i]+=shift[i];
+  }
+  for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
 }

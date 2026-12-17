@@ -214,15 +214,14 @@ const bark2Cache = {};
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };
 const bark2Name = () => BARK2_OF[P.species];
 function barkTint(){
-  const c = new THREE.Color(P.barkColor);
-  if (!(P.textures && bark2Name())) return c;
-  const b = new THREE.Color(SPECIES[P.species].barkColor);
-  return new THREE.Color(Math.min(2, c.r / Math.max(0.02, b.r)), Math.min(2, c.g / Math.max(0.02, b.g)), Math.min(2, c.b / Math.max(0.02, b.b)));
+  return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
 }
 function applyTextures(){
+  barkMat.userData.patina.value=({サクラ:1,マツ:0.75})[P.species]*THREE.MathUtils.smoothstep(P.age,12,65) || 0;
   barkMat.userData.barkDetail.value=({サクラ:0.26,マツ:0.34})[P.species]??0;
   barkMat.userData.barkTile.value=BARK2.tile(bark2Name());
   const blooming=P.species==='サクラ' && P.blossom;
+  U.uBloom.value=blooming ? 1 : 0;
   const photo = !blooming && photoLeafOn(SPECIES[P.species]);
   const key = [P.textures, P.species, blooming, photo, !!LEAFTEX.tex].join('|');
   if (key === MAT.key) { barkMat.color.copy(barkTint()); return; }

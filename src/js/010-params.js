@@ -4,6 +4,7 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 /* ---------- パラメータ ---------- */
 // 主な操作は「樹種・樹齢・広がり・枝の密度・葉の量」。細かい値は樹齢から自動で決まる
 const P = {
+  heightScale:1, widthScale:1, crownDepth:1, branchDrop:0,
   species: 'サクラ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, crown: null, useCrown: true, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
   tropism: 0.0, breakage: true, blossom: true,
   // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
@@ -13,7 +14,7 @@ const P = {
   // 根（055-roots.js）：表示、地表に見える範囲・幹を上る高さ・浮き上がり（樹種の値への倍率）、地表の形
   roots: true, rootCount: 6, rootDepth: 1.0, rootUnder: 1.0, rootDownMul: 1.0, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, rootLift: 1.0, rootSurface: 'ground', rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, trunkThick: 1.0, growthRelief: 1, knobby: 1.0,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
-  barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
+  barkTintColor: '#ffffff', barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
   windOn: true, wind: 0.5, windSpeed: 1.0, gust: 0.6, limbSway: 1.0, showBones: false, exportBones: true, branchSway: 1.0, leafFlutter: 0.1, windDir: 30, trunkSway: 1.0, translucency: 0.9, hdri: '晴れ時々くもりの空', hdriBg: true, envLight: 0.85, selfAO: 0.5,
 };
 // 樹種ごとの性質。スライダー（枝の立ち上がり・主幹の強さ）は 0.5 が各樹種の標準
@@ -36,6 +37,7 @@ const SPECIES = {
 const SPECIES_PRESET = { 'ケヤキ': { age: 50, seed: 12 }, 'サクラ': { age: 50, seed: 3 }, 'マツ': { age: 60, seed: 7 }, 'スギ': { age: 60, seed: 7 } };
 // 樹形だけを復元する。樹齢・シード・手描きデータ・表示設定は別に管理。
 const shapeKeys = [
+  'heightScale','widthScale','crownDepth','branchDrop','leafAmount',
   'upright','leader','open','sunTop','rough','prune','density','tipDensity','bend','tropism',
   'trunkThick','trunkBend','growthRelief','knobby','twig','flare','trunkFollow',
   'rootCount','rootDepth','rootUnder','rootDownMul','rootThick','rootExpose','rootRise','rootLift'
@@ -46,7 +48,7 @@ function shapeDefaults(k){
 }
 function speciesDefaults(k){
   const S = SPECIES[k];
-  return { ...shapeDefaults(k), leafColor:S.leafColor, barkColor:S.barkColor,
+  return { ...shapeDefaults(k), leafColor:S.leafColor, barkTintColor:'#ffffff', barkColor:S.barkColor,
     leafSize:S.leafSize, ...SPECIES_PRESET[k] };
 }
 Object.assign(P, speciesDefaults(P.species));
