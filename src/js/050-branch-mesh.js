@@ -217,7 +217,7 @@ function buildBranches(T, p){
     let N = null, vlen = J && Math.abs(J.PF.tile - tileL) < 1e-6 ? J.PF.v : 0, aJ = 0, skH = 1;
     // 根元の一体メッシュがあるとき、幹のチューブはこの輪から上だけ面を張る
     let iTop = -1;
-    if (FL && FL.tab) { iTop = pts.findIndex(v => v.y > FL.yTop); if (iTop < 1) iTop = 1; FL.tab.seg = seg; FL.tab.nU = nU; FL.tab.tileL = tileL; FL.tab.iTop = iTop; }
+    if (FL && FL.tab) { iTop = pts.findIndex(v => v.y > FL.yTop); if (iTop < 1) iTop = 1; FL.tab.seg = seg; FL.tab.nU = nU; FL.tab.tileL = tileL; FL.tab.iTop = iTop; FL.tab.vBase = base + iTop * S1; }   // vBase：境の輪の頂点の位置（一体メッシュの縁へ寄せ直す）
     const prevT = new THREE.Vector3(), q = new THREE.Quaternion(), tan = new THREE.Vector3(), B = new THREE.Vector3();
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
@@ -281,7 +281,6 @@ function buildBranches(T, p){
         }
         if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)), kf = r => Math.min(r * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(r, KN.base * 0.97)); rr = kf(rr); rT = kf(rT); }
         if (tabR) tabR.r[j] = rT;
-        if (FL && FL.tab && i === iTop) rr *= 1.006;   // 一体メッシュとの境の輪はわずかに太く（一体メッシュの縁を覆う）
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz, cf = 1;
         if (W && i < ringF.length) {

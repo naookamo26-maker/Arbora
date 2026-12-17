@@ -338,7 +338,7 @@ function appendRoots(T, p, FL, F0, A, sk, skinAt){
     const L = pts.length, dEnd = pts[L - 1].clone().sub(pts[L - 2]).normalize();
     pts.push(pts[L - 1].clone().addScaledVector(dEnd, rs[L - 1] * 2)); rs.push(0); nrm.push(nrm[L - 1]);
     rt.G = rootRings(rt, R0, S); rt.cut = 0;
-    rt.seg = Math.min(16, Math.max(5, Math.round(2 * Math.PI * rs[0] / 0.05)));
+    rt.seg = Math.min(rt.depth === 0 ? 28 : 16, Math.max(5, Math.round(2 * Math.PI * rs[0] / 0.05)));   // 主根は根元の一体メッシュの縁に合わせるので細かく
     rt.tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, rs[0] * 4)); rt.nU = Math.max(1, Math.round(2 * Math.PI * rs[0] / rt.tileL));
   }
   // 根元の一体メッシュ（056-root-base.js）
@@ -376,7 +376,8 @@ function appendRoots(T, p, FL, F0, A, sk, skinAt){
           if (fv > -0.02) { const dy = (fv + 0.02) * wv; py -= dy; dropped = true; uOff = (th < Math.PI ? 1 : -1) * dy / (Math.PI * 2 * Math.max(1e-3, rr)); }
         }
         // 一体メッシュとの境の輪：一体メッシュの形の表面へ寄せて、すき間なくつなぐ
-        if (RB && i === i0 && i0 > 0) { const q = RB.snap(px, py, pz, G.T[i]); px = q[0]; py = q[1]; pz = q[2]; nx = q[3]; ny = q[4]; nz = q[5]; }
+        if (RB && i === i0 && i0 > 0) { const q = RB.ring(rt, N.x * c * syj + B.x * sn * sx, N.y * c * syj + B.y * sn * sx, N.z * c * syj + B.z * sn * sx) || RB.snap(px, py, pz, G.T[i]); px = q[0]; py = q[1]; pz = q[2]; nx = q[3]; ny = q[4]; nz = q[5]; }
+        if (RB && i0 > 0 && i === i0 + 1) { const q = RB.snap(px, py, pz, G.T[i]); px = (px + q[0]) / 2; py = (py + q[1]) / 2; pz = (pz + q[2]) / 2; }   // 次の輪も半分だけ寄せて、折れを和らげる
         A.pos.push(px, py, pz); A.nor.push(nx / nl, ny / nl, nz / nl);
         if (RB && i === i0 && i0 > 0) { const o = A.nor.length - 3; A.nor[o] = nx; A.nor[o + 1] = ny; A.nor[o + 2] = nz; }
         // 地面に接する所は土で暗く
