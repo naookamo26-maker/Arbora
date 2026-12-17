@@ -14,7 +14,7 @@ function growConifer(p, R0){
   for (let y = seg; y <= p.H; y += seg) {
     const lx = (R()-0.5) * 0.02, lz = (R()-0.5) * 0.02;
     if (TC) {
-      trunkCurveAt(TC, s + 2 * seg, q); const w = TC.w * Math.exp(-Math.max(0, s - TC.L) / 3);
+      trunkCurveAt(TC, s + 2 * seg, q); const w = TC.w * THREE.MathUtils.smoothstep(s,0.65,1.9) * Math.exp(-Math.max(0, s - TC.L) / 3);
       let ux = (q[0] - cx) * w + lx * seg * (1 - w), uy = (q[1] - cy) * w + seg * (1 - w), uz = (q[2] - cz) * w + lz * seg * (1 - w);
       const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
       if (uy < 0.2) { uy = 0.2; const l2 = Math.hypot(ux, uy, uz); ux /= l2; uy /= l2; uz /= l2; }   // 下向きには伸ばさない（段の高さがずれるため）

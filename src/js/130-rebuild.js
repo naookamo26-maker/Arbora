@@ -49,8 +49,14 @@ function rebuild(){
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
   person.position.set(w * 0.5 + 1.2, 0, w * 0.15);
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
-  const tris = trunk.geometry.index.count / 3;
-  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['枝の三角形', tris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '）']];
+  const span=a=>a.reduce((s,x)=>Math.max(s,x),-Infinity)-a.reduce((s,x)=>Math.min(s,x),Infinity);
+  const crownWidth=Math.max(span(tree.px),span(tree.pz));
+  // 樹木のみ。葉と花はインスタンス数を掛け、影・地面・人型は含めない。
+  const triangles=g=>(g.index?.count ?? g.attributes.position.count)/3;
+  const tris=triangles(trunk.geometry);
+  const canopyTris=leaves ? triangles(leaves.geometry)*leaves.count : 0;
+  measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m　△ '+(tris+canopyTris).toLocaleString('ja-JP');
+  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '）']];
   if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
   $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
   return top;

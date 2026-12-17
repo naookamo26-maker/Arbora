@@ -209,7 +209,7 @@ function twigGeo(srcs, opp, seed){
 // 一つの短枝から三輪。花柄の先で向きと開き方を変える。
 function cherryBlossoms(){
   const pos=[], colors=[], uv=[];
-  const base=new THREE.Color('#b44769'), edge=new THREE.Color('#fff4f7');
+  const base=new THREE.Color('#ed91ac'), edge=new THREE.Color('#fff9fc');
   const gold=new THREE.Color('#eabb69'), stem=new THREE.Color('#884659');
   function tri(a,b,c,x,y,z){
     for(const v of [a,b,c]) pos.push(v.x,v.y,v.z);
@@ -219,8 +219,8 @@ function cherryBlossoms(){
   const V=THREE.Vector3;
   for(let k=0;k<3;k++){
     const angle=k*2.39996;
-    const axis=new V(Math.cos(angle),1.25+0.35*k,Math.sin(angle)).normalize();
-    const center=axis.clone().multiplyScalar(0.46+k*0.08);
+    const axis=new V(Math.cos(angle),0.8+0.44*k,Math.sin(angle)).normalize();
+    const center=axis.clone().multiplyScalar(0.60+k*0.17);
     const x=new V(-Math.sin(angle),0,Math.cos(angle));
     const z=new V().crossVectors(x,axis);
     const origin=new V();
@@ -228,11 +228,12 @@ function cherryBlossoms(){
     const point=(a,r,h)=>center.clone().addScaledVector(x,r*Math.cos(a)).addScaledVector(z,r*Math.sin(a)).addScaledVector(axis,h);
     for(let j=0;j<5;j++){
       const a=2*Math.PI*j/5+angle;
-      const ring=[[-0.59,0.20,0.035],[-0.46,0.31,0.09],[-0.17,0.36,0.105],
-                  [0,0.307,0.085],[0.17,0.36,0.11],[0.46,0.31,0.08],[0.59,0.20,0.048]]
+      // 5枚の切れ込みを保ちつつ、花弁を4面にして花房の数に配分する。
+      const ring=[[-0.64,0.25,0.04],[-0.31,0.39,0.105],[0,0.33,0.075],
+                  [0.31,0.39,0.11],[0.64,0.25,0.055]]
         .map(([delta,r,h])=>point(a+delta,r,h*(0.85+k*0.2)));
       for(let i=1;i<ring.length;i++) tri(center,ring[i],ring[i-1],base,edge,edge);
-      tri(point(a,0.01,0.015),point(a+0.25,0.096,0.09),point(a-0.25,0.096,0.09),base,gold,gold);
+      if(j===0) tri(point(a,0.01,0.015),point(a+0.25,0.096,0.09),point(a-0.25,0.096,0.09),base,gold,gold);
     }
   }
   const g=new THREE.BufferGeometry();

@@ -58,3 +58,28 @@ console.log('4樹種・枝折れの再生と無効化 OK');
   assert.equal(tree.pz[3],tree.pz[2]);
   assert.deepEqual(tree.py,make().py);
 }
+
+// 造形操作で独立した寸法、節番号、太さを保つ。
+for(const species of Object.keys(SPECIES)){
+  const settings={...P,...speciesDefaults(species),species,age:25};
+  const make=edit=>generate(derive({...settings,...edit}));
+  const original=make({});
+  const top=t=>Math.max(...t.py);
+  const width=t=>Math.max(...['px','pz'].map(k=>Math.max(...t[k])-Math.min(...t[k])));
+  const high=make({heightScale:1.35}),wide=make({widthScale:0.72});
+  assert.deepEqual(high.px,original.px);
+  assert.deepEqual(high.pz,original.pz);
+  assert.deepEqual(wide.py,original.py);
+  assert.ok(Math.abs(top(high)/top(original)-1.35)<1e-5,species);
+  assert.ok(Math.abs(width(wide)/width(original)-0.72)<0.01,species);
+  for(const edit of [{crownDepth:1.4},{branchDrop:1},{branchDrop:-1}]){
+    const t=make(edit);
+    assert.equal(width(t),width(original));
+    assert.ok(Math.abs(top(t)-top(original))<1e-5);
+    assert.deepEqual(t.rad,original.rad);
+    assert.deepEqual(t.par,original.par);
+    assert.ok(t.py.some((y,i)=>Math.abs(y-original.py[i])>0.01));
+    assert.ok(t.py.every(y=>Number.isFinite(y) && y>=0));
+  }
+  console.log(species,'造形の寸法・分岐 OK');
+}

@@ -427,7 +427,7 @@ function simYear(st, p){
       // 主軸の位置が変わるだけなので、側芽の向き・枝の出方・日当たりは、曲がった幹に合わせてシミュレーションがそのまま決める
       if (ord === 0 && st.tc) {
         trunkSteer(st.tc, st, T.px[j], T.py[j], T.pz[j], len, tcv);
-        const w = tcv[3]; ux = ux * (1 - w) + tcv[0] * w; uy = uy * (1 - w) + tcv[1] * w; uz = uz * (1 - w) + tcv[2] * w;
+        const w = tcv[3]*THREE.MathUtils.smoothstep(T.py[j],0.65,1.9); ux = ux * (1 - w) + tcv[0] * w; uy = uy * (1 - w) + tcv[1] * w; uz = uz * (1 - w) + tcv[2] * w;
         const l2 = Math.hypot(ux, uy, uz) || 1; ux /= l2; uy /= l2; uz /= l2;
       }
       // 孤立木の側枝は、樹冠の下端より下へ垂れ下がる手前で伸びを止める（先端の芽を失い、勢いは途中の側枝へ回る）。
@@ -571,11 +571,18 @@ function bendYear(st, p, y){
 function viewAt(st, year){
   const T = st.T, n = T.px.length, map = new Int32Array(n).fill(-1), U2 = newTree();
   U2.lean = st.lean;
+  U2.scars=[];
   U2.young = [];
   if(st.pineStem) U2.pineStem=[];
   U2.order = [];
   U2.broken = new Map();
   for (let i = 0; i < n; i++) {
+    // 生きている母枝に直接ついていた側枝だけを記録する。
+    const q=T.par[i];
+    if(q>=0 && map[q]>=0 && T.dead[i]<=year && T.ord[i]>T.ord[q] && T.ord[q]<=1){
+      const life=T.dead[i]-T.born[i];
+      if(life>=4) U2.scars.push({node:map[q],life,year:T.dead[i],x:T.dx[i],y:T.dy[i],z:T.dz[i]});
+    }
     if (T.born[i] > year || T.dead[i] <= year) continue;
     if (i && map[T.par[i]] < 0) continue;
     map[i] = U2.add(T.px[i], T.py[i], T.pz[i], i ? map[T.par[i]] : -1, T.dx[i], T.dy[i], T.dz[i]);

@@ -10,7 +10,10 @@ function leafGeometry(){
 }
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
-function leafMatrices(T, p){
+function leafMatrices(tree, p){
+  if(p.leafAmount===0) return [];
+  // 配置判定と乱数は編集前と共通。葉の取り付け位置だけを枝に追従させる。
+  const T=tree.leafRest ? {...tree,...tree.leafRest} : tree;
   const R = rng(p.seed * 31 + 5);
   const out = [];
   const t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3(), o = new THREE.Vector3(), ax = new THREE.Vector3(), side = new THREE.Vector3(), nn = new THREE.Vector3();
@@ -72,7 +75,9 @@ function leafMatrices(T, p){
   const apex=i=>THREE.MathUtils.smoothstep(T.py[i]/pineTop,0.70,0.94);
   const pineLoad=i=>1/Math.sqrt(1+0.22*(shoots.get(clumpOf[i])-1));
   const rawBase = i => isSpur(i) ? spur * (shellOf ? shellOf(i) : 1) * (1 - 0.5 * T.young[i] / (spurAge + 1)) : (p.leafPer + (T.kids[i].length ? 0 : 1)) * (T.light ? 0.4 + 0.6 * T.light[i] : 1) * (T.young ? Math.max(0.3, 1 - 0.18 * T.young[i]) : 1) * (shellOf ? shellOf(i) : 1) * (T.tips[i] <= 2 ? tipB : tipO);
-  const rawOf=i=>rawBase(i)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
+  // 満開時は若い短枝の周囲にも房を重ね、枝ごとに花の濃淡を作る。
+  const bloomWeight=i=>(isSpur(i) ? 2.8 : 1)*(1+0.23*Math.sin(clumpOf[i]*1.73+p.seed));
+  const rawOf=i=>rawBase(i)*(blooming ? bloomWeight(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
   // 葉の上限を超えるときは、途中で打ち切らずに全体を同じ割合で減らす（樹冠の一部だけ葉がなくなるのを防ぐ）
   let sum = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) sum += rawOf(i);
   // 小枝：1つに葉が twigLeaves 枚。葉の総数は房のときと同じにして、置く数を減らす
@@ -96,7 +101,11 @@ function leafMatrices(T, p){
       const th = k * GOLDEN;
       o.copy(n).multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th));
       ax.copy(o).multiplyScalar(Math.sin(tilt)).addScaledVector(t, Math.cos(tilt));
-      if (blooming) ax.addScaledVector(t,0.25);
+      if (blooming) {
+        // 花柄を枝の周囲に開き、枝先ほど外側へ向ける。
+        ax.addScaledVector(t,0.24+0.32*Math.cos(th*0.37));
+        ax.y+=0.27*Math.sin(th*0.73);
+      }
       if (TW && m === 0 && !T.kids[i].length) ax.copy(t).addScaledVector(o, 0.25);   // 枝先の小枝は枝の延長に付く
       if(pine){
         // 針葉を支える新梢は枝の上面から光へ立ち上がる。
@@ -125,7 +134,7 @@ function leafMatrices(T, p){
       side.crossVectors(ax, o); if (side.lengthSq() < 1e-6) side.set(1,0,0); side.normalize();
       nn.crossVectors(side, ax).normalize();
       }
-      const sc = (pine ? 0.82+0.16*pineLoad(i)+0.12*apex(i) : 1) * (blooming ? 0.135 : p.leafSize) * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
+      const sc = (pine ? 0.82+0.16*pineLoad(i)+0.12*apex(i) : 1) * (blooming ? 0.16 : p.leafSize) * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
       const m4 = new THREE.Matrix4().makeBasis(side.clone().multiplyScalar(sc), ax.clone().multiplyScalar(sc), nn.clone().multiplyScalar(sc));
       const f = R();
       if(pine || cherry){
@@ -139,6 +148,12 @@ function leafMatrices(T, p){
       }
       if (p.crown && p.crownS * crownMargin(p.crown, m4.elements[12] / p.crownS, m4.elements[13] / p.crownS, m4.elements[14] / p.crownS) < -1.5) continue;   // 輪郭から大きくはみ出す葉だけ付けない（縁は枝先の葉のままにする）
       m4.node = i; m4.clump = clumpOf[i];
+      if(tree.leafRest){
+        const q=T.par[i], u=pine ? 0.96*f : f;
+        for(const [k,key] of ['px','py','pz'].entries()){
+          m4.elements[12+k]+=(tree[key][i]-T[key][i])*(1-u)+(tree[key][q]-T[key][q])*u;
+        }
+      }
       out.push(m4);
       if (out.length >= 60000) break;
     }

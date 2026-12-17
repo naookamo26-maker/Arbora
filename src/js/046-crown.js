@@ -3,7 +3,7 @@
 function spreadZelkova(T,p){
   const smooth=THREE.MathUtils.smoothstep;
   const maturity=smooth(p.age,8,38);
-  if(!maturity || p.crown || (p.trunkCurve && p.useTrunkCurve)) return;
+  if(!maturity || p.crown || p.sim?.tc) return;
   const {n,par,kids,px,py,pz,dx,dy,dz,tips}=T;
   const pos=Array.from({length:n},(_,i)=>new THREE.Vector3(px[i],py[i],pz[i]));
   const centers=pos.map((v,i)=>kids[i].length ? new THREE.Vector3() : v.clone());
