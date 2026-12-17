@@ -238,8 +238,9 @@ function buildBranches(T, p){
     const KNb = (SPECIES[p.species]?.knob ?? 1) * relief * THREE.MathUtils.smoothstep(r0, 0.02, 0.08);
     const KN = KNb > 0.01 ? { a: KNb, sd: (p.seed * 977 + s * 131 + speciesHash(p.species) * 61) % 100003, lam: Math.min(3, Math.max(0.6, r0 * 9)), al: 0, rings: new Set() } : null;
     const base = pos.length / 3, S1 = seg + 1;
-    // 周方向は整数回で一周、長さ方向は樹種ごとの実寸で繰り返す。
+    // 細枝は各断面の周長に合わせる。主枝は接合時に実測する。
     const tileL = BARK2.tile(BARK2_OF[p.species]), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
+    const perimeterScale=2*seg*Math.sin(Math.PI/seg)/tileL;
     // 埋め込み・溶接の枝は、長さ方向の模様の位置を親の節にそろえて始める
     let WR = null; const wrRings = new Set();
     let N = null, vlen = J && Math.abs(J.PF.tile - tileL) < 1e-6 ? J.PF.v : 0, aJ = 0, skH = 1;
@@ -391,7 +392,7 @@ function buildBranches(T, p){
         pos.push(px, py, pz);
         nor.push(qx, qy, qz); col.push(cf, endFace ? cf*0.76 : cf, endFace ? cf*0.48 : cf);
         swa.push(...PA[i]); swb.push(...PB[i]);
-        uvs.push(j / seg * nU, vlen / tileL);
+        uvs.push(nU*0.5+(j/seg-0.5)*perimeterScale*rs[i], vlen / tileL);
         if(endFace){
           // 木口のローカル座標。負の第3成分で通常の樹皮から区別する。
           const rim=i===pts.length-2 ? 1 : 0;
@@ -424,7 +425,7 @@ function buildBranches(T, p){
     }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
-      trunkGrid = {pts, rs, seg, base, tile:tileL, barkStrength:pineAge*Math.min(1.25,relief/3), buried:!!FL?.hasRoots};
+      trunkGrid = {pts, rs, seg, base, wrap:nU, tile:tileL, barkStrength:pineAge*Math.min(1.25,relief/3), buried:!!FL?.hasRoots};
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
         trunkGrid.relief=basalRelief(FL.roots,maxR,Math.min(0.42,FL.F*(0.23+0.31*maturity)));
@@ -435,7 +436,7 @@ function buildBranches(T, p){
         T.rad[s] >= Math.max(0.025, maxR*0.16) ||
         (T.rad[s] >= 0.04 && T.rad[s] > T.rad[parent]*0.25));
     if (main || (limbAt.has(parent) && T.rad[s]>=Math.max(0.025,maxR*0.11))) {
-      const limb={pts,rs,seg,base,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
+      const limb={pts,rs,seg,base,wrap:nU,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
       joins.push(limb);
       if(main) for(let node=s;node>=0;node=T.cont[node]) limbAt.set(node,limb);
       continue;

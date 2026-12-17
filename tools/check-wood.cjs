@@ -7,8 +7,8 @@ const code = fs.readdirSync(__dirname + '/../src/js').sort()
 const mat = read('100-materials.js');
 const bark = mat.slice(mat.indexOf('function BARK2_FACTORY'),mat.indexOf('const BARK2 = BARK2_FACTORY();'))
   + 'const BARK2 = BARK2_FACTORY();\n' + mat.match(/^const BARK2_OF = .*$/m)[0];
-const {P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
-  new Function('THREE',code+'\n'+bark+'\nreturn {P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
+const {BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
+  new Function('THREE',code+'\n'+bark+'\nreturn {BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
 const woodRenderUV=new Function('THREE',read('085-bark-joint.js')+'\nreturn woodRenderUV')(require('three'));
 const cases=Object.keys(SPECIES).map(species=>({species,age:25}));
 cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:0.54})),
@@ -23,7 +23,11 @@ cases.push({species:'サクラ',age:50,breakage:true});
 cases.push({species:"マツ",age:60,seed:4990,breakage:true,
   trunkCurveRest:[[0,0,0],[0,2,0],[0,5,0],[0,10,0]],
   trunkCurve:[[0,0,0],[5,0.1,-3],[0,5,0],[0,10,0]]});
-for (const options of cases) {
+// --uv-matrix は全樹種の標準樹齢で標準シードと共通の2シードを比較する。
+const matrix=process.argv.includes('--uv-matrix');
+const samples=matrix ? Object.keys(SPECIES).flatMap(species=>
+  [speciesDefaults(species).seed,17,42].map(seed=>({species,seed,breakage:true}))) : cases;
+for (const options of samples) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),breakage:false,...options});
   const tree=generate(p);
@@ -76,7 +80,7 @@ for (const options of cases) {
   if(species==='ケヤキ' && options.age===36 && options.seed===12){
     checkFirstFork(g,tree);
   }
-  if(options.seed==null && (options.age===25 || options.age>=50)) checkWoodUV(g);
+  if(matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p);
   console.log(species, '根', roots, '主枝', branches);
 }
 
@@ -150,7 +154,7 @@ function checkFirstFork(g,tree){
 }
 
 // 描画用の切れ目を元の番号へ戻すと、FBXに渡す全三角形が一致すること。
-function checkWoodUV(g){
+function checkWoodUV(g,p){
   const original=g.index.array.slice(), count=g.attributes.position.count;
   woodRenderUV(g);
   const {start,seamSources}=g.userData.junctions;
@@ -166,6 +170,52 @@ function checkWoodUV(g){
     const a=ix[i],b=ix[i+1],c=ix[i+2];
     const x=uv.getX(b)-uv.getX(a),y=uv.getY(b)-uv.getY(a);
     const z=uv.getX(c)-uv.getX(a),w=uv.getY(c)-uv.getY(a);
-    assert.notEqual(x*w-y*z,0,'接合部のUVが退化');
+    assert.ok(x*w-y*z>0,'接合部のUVが退化または反転');
   }
+  checkDensity(position,uv,ix,start,p);
+  if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
+    checkCherryStretch(position,uv,ix,start);
+}
+
+// 7784 の最初の股。三角形上のUV変換の特異値比が3を超える面積を測る。
+function checkCherryStretch(pos,uv,ix,start){
+  const V=require('three').Vector3,A=new V(),B=new V(),C=new V(),N=new V();
+  let area=0, stretched=0;
+  for(let i=start;i<ix.length;i+=3){
+    const a=ix[i],b=ix[i+1],c=ix[i+2];
+    A.fromBufferAttribute(pos,a);
+    if(A.y<=1.65 || A.y>=3.12 || Math.hypot(A.x,A.z)>=1.1) continue;
+    B.fromBufferAttribute(pos,b).sub(A); C.fromBufferAttribute(pos,c).sub(A);
+    const size=N.crossVectors(B,C).length();
+    const x=uv.getX(b)-uv.getX(a),y=uv.getY(b)-uv.getY(a);
+    const z=uv.getX(c)-uv.getX(a),w=uv.getY(c)-uv.getY(a);
+    const trace=(x*x+y*y)*C.lengthSq()+(z*z+w*w)*B.lengthSq()-2*(x*z+y*w)*B.dot(C);
+    if(trace>(3+1/3)*size*Math.abs(x*w-y*z)) stretched+=size;
+    area+=size;
+  }
+  console.log('サクラ7784 分岐のUV伸長面積率',stretched/area);
+  assert.ok(stretched/area<0.02);
+}
+
+// 地上の一体メッシュ。UV面積と実面積の比の平方根を線密度とする。
+function checkDensity(pos,uv,ix,start,p){
+  const V=require('three').Vector3,A=new V(),B=new V(),C=new V();
+  const tile=BARK2.tile(BARK2_OF[p.species]);
+  let area=0,good=0;
+  for(let i=start;i<ix.length;i+=3){
+    const a=ix[i],b=ix[i+1],c=ix[i+2];
+    A.fromBufferAttribute(pos,a);
+    if(A.y<=0.4) continue;
+    B.fromBufferAttribute(pos,b).sub(A); C.fromBufferAttribute(pos,c).sub(A);
+    const size=B.cross(C).length();
+    const x=uv.getX(b)-uv.getX(a),y=uv.getY(b)-uv.getY(a);
+    const z=uv.getX(c)-uv.getX(a),w=uv.getY(c)-uv.getY(a);
+    const density=tile*Math.sqrt(Math.abs(x*w-y*z)/size);
+    if(density>=0.8 && density<=1.25) good+=size;
+    area+=size;
+  }
+  console.log(p.species,p.seed,'基準密度内の面積率',good/area);
+  if(matrix) assert.ok(good/area>0.80,p.species+' '+p.seed);
+  if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
+    assert.ok(good/area>0.90);
 }
