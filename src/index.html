@@ -47,6 +47,9 @@
   <div class="row"><select id="tclayer" aria-label="編集対象"><option value="base">全体</option><option value="local">局所</option></select><button id="tcundo">戻す</button><button id="tcredo">やり直す</button><button id="tcflatten">局所を解除</button></div>
   <label>影響半径 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
   <div class="row bendrow">曲がり<button id="tcsoften">緩める</button><button id="tcsharpen">強める</button></div>
+  <div class="row bendrow">太さ<output id="tcsize"></output><button id="tcthin">−10%</button><button id="tcthick">＋10%</button></div>
+  <div class="row bendrow">ねじれ<output id="tcangle"></output><button id="tcleft">−15°</button><button id="tcright">＋15°</button></div>
+  <div class="row"><button id="tcneutral">選択点の太さとねじれを戻す</button></div>
   <div class="row"><button id="tcadd">点を増やす</button><button id="tcdel">点を減らす</button><button id="tcstraight">まっすぐに戻す</button><button id="tcnow">元の形に戻す</button></div>
   <div class="row"><button id="tcoff">カーブを使わない</button></div>
   <p id="tcmsg" role="status"></p>

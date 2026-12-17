@@ -84,7 +84,7 @@ const TC = (() => {
     };
   }
   const undo=[], redo=[];
-  const snapshot=()=>JSON.stringify([P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve,P.trunkPins]);
+  const snapshot=()=>JSON.stringify([P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve,P.trunkPins,P.trunkProfile]);
   function remember(state=snapshot()){
     undo.push(state);
     if(undo.length>60) undo.shift();
@@ -93,7 +93,7 @@ const TC = (() => {
   function restore(from,to){
     if(drag || !from.length) return;
     selected.clear(); to.push(snapshot());
-    [P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve,P.trunkPins]=JSON.parse(from.pop());
+    [P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve,P.trunkPins,P.trunkProfile]=JSON.parse(from.pop());
     redraw(); refresh(); schedule(false); msg('幹の編集履歴を反映しました');
   }
   $('tcundo').onclick=()=>restore(undo,redo);
@@ -139,7 +139,28 @@ const TC = (() => {
     const collapsed=$('tcpanel').classList.toggle('mini');
     $('tcmini').textContent=collapsed?'展開':'畳む';
   };
+  const profileActions={tcthin:[0,-10],tcthick:[0,10],tcleft:[1,-15],tcright:[1,15],tcneutral:null};
+  for(const [id,op] of Object.entries(profileActions)) $(id).onclick=()=>{
+    if(drag || !selected.size) return;
+    const next=P.trunkCurve.map((_,i)=>{
+      const q=P.trunkProfile?.[i]?.slice() || [0,0];
+      if(!i || !selected.has(i) || P.trunkPins.includes(i)) return q;
+      if(!op) return [0,0];
+      const [k,d]=op;
+      q[k]=THREE.MathUtils.clamp(q[k]+d,k?-90:-30,k?90:60);
+      return q;
+    });
+    if(JSON.stringify(next)===JSON.stringify(P.trunkProfile)) return;
+    remember(); P.trunkProfile=next;
+    redraw(); regrow(); msg('選択点の値を隣の点まで滑らかにつなぎます');
+  };
   function redraw(){
+    for(const id of Object.keys(profileActions)) $(id).disabled=!!drag || !selected.size;
+    for(const [k,id] of ['tcsize','tcangle'].entries()){
+      const values=new Set([...selected].map(i=>P.trunkProfile?.[i]?.[k]||0));
+      const value=[...values][0];
+      $(id).textContent=!values.size?'—':values.size>1?'混在':k?value+'°':(100+value)+'%';
+    }
     action.disabled=!!drag;
     $('tcundo').disabled=!undo.length || !!drag;
     $('tcredo').disabled=!redo.length || !!drag;
@@ -231,6 +252,10 @@ const TC = (() => {
     remember();
     const c = curveOf(a); let bi = 0, bl = -1;
     for (let i = 0; i < a.length - 1; i++) { const l = Math.hypot(a[i+1][0] - a[i][0], a[i+1][1] - a[i][1], a[i+1][2] - a[i][2]); if (l > bl) { bl = l; bi = i; } }
+    if(P.trunkProfile){
+      const pr=P.trunkProfile;
+      pr.splice(bi+1,0,pr[bi].map((v,k)=>(v+pr[bi+1][k])/2));
+    }
     selected.clear(); P.trunkPins=P.trunkPins.map(k=>k>bi?k+1:k);
     const u = (bi + 0.5) / (a.length - 1), m = P.trunkCurveMode !== 'guide' ? new THREE.Vector3(...a[bi]).lerp(new THREE.Vector3(...a[bi + 1]), 0.5) : c.getPoint(u); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]);
     // 基準の形（木全体を曲げるときの元の形）にも、同じ位置に点を足す
@@ -247,6 +272,7 @@ const TC = (() => {
     let bi = a.length - 1, bd = Infinity;
     for (let i = 1; i < a.length - 1; i++) { const p0 = a[i-1], p1 = a[i+1], q = a[i], m = [0, 1, 2].map(k => (p0[k] + p1[k]) / 2), d = Math.hypot(q[0] - m[0], q[1] - m[1], q[2] - m[2]); if (d < bd) { bd = d; bi = i; } }
     selected.clear(); remember(); if(P.trunkLocal) P.trunkLocal.splice(bi,1);
+    P.trunkProfile?.splice(bi,1);
     a.splice(bi, 1); if (P.trunkCurveRest) P.trunkCurveRest.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
   };
   $('tcstraight').onclick = () => { remember(); P.trunkLocal=null; const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };

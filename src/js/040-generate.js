@@ -159,6 +159,7 @@ function generate(p){
   if(p.species==="ケヤキ") spreadZelkova(tree,p);
   sculptTree(tree,p);
   trunkBend(tree,p);
+  applyTrunkProfile(tree,p);
   return tree;
 }
 

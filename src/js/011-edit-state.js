@@ -1,7 +1,7 @@
 /* 手描きは樹種ごとに保持。従来の編集画面と derive の入力は P のままにする。 */
 const treeProject = (() => {
   const empty = () => ({
-    trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
+    trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
     crown:null, useCrown:true
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
@@ -26,7 +26,7 @@ const treeProject = (() => {
       base:Object.fromEntries(keys.map(k=>[k,P[k]])),
       edits:{
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
-          pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
+          profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
         crown:{enabled:P.useCrown, outline:P.crown}
       }
     },null,2);
@@ -66,7 +66,7 @@ const treeProject = (() => {
       base=d.base;
       const t=d.edits?.trunk, c=d.edits?.crown;
       check(t?.rootLocked===true && c);
-      edit={trunkPins:t.pins??[],trunkLocal:t.local??null,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
+      edit={trunkProfile:t.profile??null,trunkPins:t.pins??[],trunkLocal:t.local??null,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
         useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
     }
     check(base && layers.has(base.species));
@@ -77,6 +77,10 @@ const treeProject = (() => {
     check(['bend','guide'].includes(edit.trunkCurveMode));
     const points=curve(edit.trunkCurve), rest=curve(edit.trunkCurveRest);
     check(points?.length===rest?.length);
+    const profile=edit.trunkProfile;
+    if(profile!==null) check(Array.isArray(profile) && profile.length===points?.length &&
+      profile.every((q,i)=>Array.isArray(q) && q.length===2 && range(q[0],-30,60) &&
+        range(q[1],-90,90) && (i || (!q[0] && !q[1]))));
     const pins=edit.trunkPins;
     check(Array.isArray(pins) && pins.length<=9 && new Set(pins).size===pins.length &&
       pins.every(i=>Number.isInteger(i) && i>0 && i<points?.length));

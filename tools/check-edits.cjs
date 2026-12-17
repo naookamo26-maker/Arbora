@@ -50,3 +50,28 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   assert.equal(P.crown,null);
   console.log(species,'復元・切替・不正入力 OK');
 }
+for(const species of ['サクラ','マツ','ケヤキ','スギ']){
+  const {P,treeProject,make,speciesDefaults}=fresh();
+  Object.assign(P,{species},speciesDefaults(species),{age:25});
+  P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,6,0]];
+  const a=make();
+  P.trunkProfile=[[0,0],[40,0],[0,0]];
+  const thick=make();
+  for(const k of ["px","py","pz"]) assert.deepEqual(a[k],thick[k]);
+  P.trunkProfile=[[0,0],[40,45],[0,0]];
+  const b=make();
+  assert.equal(a.rad[0],b.rad[0]);
+  assert.deepEqual(a.par,b.par);
+  assert.ok(b.rad.some((r,i)=>r>a.rad[i]*1.05));
+  assert.notDeepEqual(a.px,b.px);
+  for(let i=1;i<a.n;i++){
+    const len=t=>Math.hypot(...['px','py','pz'].map(k=>t[k][i]-t[k][t.par[i]]));
+    assert.ok(Math.abs(len(a)-len(b))<.00001);
+  }
+  const other=fresh();
+  other.treeProject.restore(treeProject.save());
+  compare(b,other.make());
+  P.useTrunkCurve=false;
+  compare(a,make());
+  console.log(species,'断面・ねじれ・節間長・復元 OK');
+}
