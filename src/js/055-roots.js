@@ -289,10 +289,9 @@ function rootEnv(rt, R0){
   return hd => Hb * Math.exp(-Math.max(0, hd - R0 * 0.9) / Lb) + add;
 }
 
-// 根のチューブを、枝メッシュの配列（A）へ足す。F0 は幹の根元の断面（樹皮の模様を幹から根へ続けるため）
-function appendRoots(T, p, FL, F0, A, sk){
+// 根のチューブを、枝メッシュの配列（A）へ足す。
+function appendRoots(T, p, FL, A, sk){
   const roots = FL && FL.roots ? FL.roots : growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
-  const c0 = new THREE.Vector3(T.px[0], T.py[0], T.pz[0]);
   let tris = 0;
   for (const rt of roots) {
     const { pts, rs, nrm } = rt;
@@ -300,14 +299,13 @@ function appendRoots(T, p, FL, F0, A, sk){
     const L = pts.length, dEnd = pts[L - 1].clone().sub(pts[L - 2]).normalize();
     pts.push(pts[L - 1].clone().addScaledVector(dEnd, rs[L - 1] * 2)); rs.push(0); nrm.push(nrm[L - 1]);
     const r0 = rs[0], seg = Math.min(16, Math.max(5, Math.round(2 * Math.PI * r0 / 0.05)));
-    const tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, r0 * 4)), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
+    const tileL = BARK2.tile(BARK2_OF[p.species]), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
     const base = A.pos.length / 3, S1 = seg + 1;
     const tan = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
     const fC = pts.map(v => S.f(v.x, v.y, v.z));   // 根の中心の地表からの高さ
     // 板根の上の縁の高さ（地表から）。幹の表面で Hb、離れると指数で下がる
     const env = rootEnv(rt, R0), envK = R0 * 0.15;
     const main = rt.depth === 0, Htop = rt.y0 ? Infinity : R0 * (0.5 + 1.0 * Math.min(rt.rise, 1));   // 主根は出だしを細くしてあるので、上側を切らない（切ると棚のような平らな面が出た）
-    const d0 = pts[1].clone().sub(pts[0]), thC = F0 ? Math.atan2(d0.dot(F0.B), d0.dot(F0.N)) : 0;
     let along = 0, dropped = false;
     for (let i = 0; i < pts.length; i++) {
       tan.subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
@@ -325,8 +323,6 @@ function appendRoots(T, p, FL, F0, A, sk){
       const syE = rt.y0 ? 1 + (sy - 1) * THREE.MathUtils.smoothstep(along, 0, R0 * 1.2) * flat : sy;
       const wD = main && rt.y0 && fC[i] > 0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 3, R0 * 6) : 0;   // 下の面を地面まで下ろす強さ
       const wB = main && rt.y0 ? Math.exp(-along / (R0 * (2 + 1.5 * Math.min(rt.rise, 2)))) : 0;
-      // 幹の模様からの混ぜ具合（主根の付け根だけ）
-      const jw = main && F0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 0.4, R0 * 1.6) : 0;
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
         // 地中側（下半分）は縦に伸ばさない：地面の下に余計な肉を作らない
@@ -355,13 +351,7 @@ function appendRoots(T, p, FL, F0, A, sk){
         A.col.push(cf, cf, cf);
         A.swa.push(0, 0, 0); A.swb.push(0, 0, 0);
         A.uvs.push(j / seg * nU, along / tileL);
-        if (jw > 0 && F0) { // 幹の樹皮UV：その点を幹の円柱へ写した位置
-          const wx = px - c0.x, wy = py - c0.y, wz = pz - c0.z, h = wx * F0.T.x + wy * F0.T.y + wz * F0.T.z;
-          const rx = wx - F0.T.x * h, ry = wy - F0.T.y * h, rz = wz - F0.T.z * h;
-          let a = Math.atan2(rx * F0.B.x + ry * F0.B.y + rz * F0.B.z, rx * F0.N.x + ry * F0.N.y + rz * F0.N.z) - thC;
-          a = thC + Math.atan2(Math.sin(a), Math.cos(a));
-          A.uv2.push(a / (Math.PI * 2) * F0.nU, (F0.v + h) / F0.tile, jw);
-        } else A.uv2.push(0, 0, 0);
+        A.uv2.push(0,0,0);
         A.skI.push(sk[0], sk[1], 0, 0); A.skW.push(1 - sk[2], sk[2], 0, 0);
       }
     }

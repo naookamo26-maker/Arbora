@@ -104,6 +104,8 @@ function BARK2_FACTORY(){
       const wu = u + 0.035 * fbm(u, v, 7, 3, 3, 2), wv = v + 0.1 * fbm(u, v, 3, 5, 3, 5);
       const w = wor(wu, wv, 12, 3, 9, 1.0), e = w.f2 - w.f1, id = w.id;
       const jag = 0.14 * fbm(u, v, 55, 28, 4, 71, 0.6);                          // 板のふちをぎざぎざにする
+      // wor は作業領域を再利用するため、小板を求める前に板内の位置を保存。
+      const across=wu*12-w.cx, along=wv*3-w.cy;
       const gap = 0.012 + 0.048 * (0.5 + 0.5 * fbm(u, v, 4, 6, 2, 3));              // 割れ目の幅は場所で変わる
       const plate = ss(gap, gap + 0.085, e + jag);
       // 板の中にも小さな割れ（小板に分かれる）
@@ -128,7 +130,16 @@ function BARK2_FACTORY(){
       // 松の樹皮の小板に縦方向の繊維を通す。
       const fibres=fbm(wu,wv,68,13,3,86);
       o.h+=0.035*chips-0.065*(1-sub2)*plate+0.046*plate*fibres;
-      o.r=0.97-0.20*plate+0.08*fine+0.06*fibres;
+      // 板ごとに傾きと厚みを変え、片側だけ浮いた縁に欠けと露出面を作る。
+      const tilt=along*(id-0.5)+across*(fr(id*17)-0.5);
+      const rim=plate*(1-ss(gap+0.05,gap+0.24,e+jag));
+      const lift=rim*ss(-0.06,0.25,tilt+0.16*m);
+      const loss=rim*ss(0.12,0.42,m+0.32*fine+0.18*(id2-0.5));
+      const lip=lift*(1-loss)*sub2;
+      o.h+=plate*(0.20*(id-0.5)+0.14*tilt+0.09*(id2-0.5))+0.14*lip-0.23*loss;
+      lerp3(o.c,o.c,hex('#b6a18b'),lip*0.37);
+      lerp3(o.c,o.c,hex('#74432b'),loss*0.65);
+      o.r=0.97-0.20*plate+0.08*fine+0.06*fibres+0.09*lip-0.08*loss;
     } },
     // スギ：赤褐色。縦に長い繊維状の帯が細く裂けて剥がれ、表面は風化して灰色がかる
     sugi: { tile: 0.45, ns: 2.2, f(u, v, o){
@@ -180,18 +191,38 @@ function BARK2_FACTORY(){
       for(let i=0;i<H.length;i++)
         O[4*i+2]=255*cl(0.5+gain*(H[i]-0.65*B[i]-0.35*broad[i]));
     }
-    return { C, N, O, R, tile: S.tile };
+    return { C, N, O, R, tile: S.tile, height: H };
+  }
+  // 同一解像度のRGBA8画像を樹皮用に変換。単独マップは赤を使用。
+  // 標準ORMの青は金属度なので無視し、内部の青には高さだけを格納する。
+  function adaptMaps({baseColor,normal,ao,roughness,height,orm},R){
+    const size=4*R*R;
+    if(!Number.isInteger(R)||R<1||!baseColor||[baseColor,normal,ao,roughness,height,orm]
+      .some(a=>a!=null && (!(a instanceof Uint8ClampedArray || a instanceof Uint8Array)||a.length!==size)))
+      throw new RangeError('樹皮マップには同じサイズの正方形RGBA8画像が必要です');
+    const O=new Uint8ClampedArray(size), N=normal || new Uint8ClampedArray(size);
+    for(let i=0;i<size;i+=4){
+      if(!normal){ N[i]=N[i+1]=128; N[i+2]=N[i+3]=255; }
+      O[i]=ao?.[i] ?? orm?.[i] ?? 255;
+      O[i+1]=roughness?.[i] ?? orm?.[i+1] ?? 230;
+      O[i+2]=height?.[i] ?? 128;
+      O[i+3]=255;
+    }
+    return {C:baseColor,N,O,R};
   }
   const toCanvas = (d, R) => { const c = document.createElement('canvas'); c.width = c.height = R; c.getContext('2d').putImageData(new ImageData(d, R, R), 0, 0); return c; };
-  return { build, toCanvas, has: n => !!SP[n], tile: n => SP[n] ? SP[n].tile : 0.5 };
+  return { build, adaptMaps, toCanvas, has: n => !!SP[n], tile: n => SP[n] ? SP[n].tile : 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
 // 樹皮は大きい（1024px）ので別スレッド（Worker）で作り、できたら貼り替える。その間も操作は止まらない
+function barkCanvases({C,N,O,R}){
+  return {map:BARK2.toCanvas(C,R),normal:BARK2.toCanvas(N,R),orm:BARK2.toCanvas(O,R)};
+}
 const bark2Worker = (() => {
   try {
     const src = `const B = (${BARK2_FACTORY.toString()})(); onmessage = e => { const r = B.build(e.data.name, e.data.R); postMessage({ name: e.data.name, C: r.C, N: r.N, O: r.O, R: r.R }, [r.C.buffer, r.N.buffer, r.O.buffer]); };`;
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => { const d = e.data; bark2Cache[d.name] = { map: BARK2.toCanvas(d.C, d.R), normal: BARK2.toCanvas(d.N, d.R), orm: BARK2.toCanvas(d.O, d.R) }; delete bark2Pending[d.name]; if (bark2Name() === d.name) { MAT.key = ''; applyTextures(); } };
+    w.onmessage = e => { const d = e.data; bark2Cache[d.name] = barkCanvases(d); delete bark2Pending[d.name]; if (bark2Name() === d.name) { MAT.key = ''; applyTextures(); } };
     w.onerror = () => { bark2Fail = true; for (const k in bark2Pending) delete bark2Pending[k]; MAT.key = ''; applyTextures(); };
     return w;
   } catch (e) { return null; }
@@ -208,7 +239,7 @@ function bark2Get(nm){
     return null;
   }
   const r = BARK2.build(nm, 1024);
-  return (bark2Cache[nm] = { map: BARK2.toCanvas(r.C, r.R), normal: BARK2.toCanvas(r.N, r.R), orm: BARK2.toCanvas(r.O, r.R) });
+  return (bark2Cache[nm] = barkCanvases(r));
 }
 const bark2Cache = {};
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };
@@ -217,9 +248,6 @@ function barkTint(){
   return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
 }
 function applyTextures(){
-  barkMat.userData.patina.value=({サクラ:1,マツ:0.75})[P.species]*THREE.MathUtils.smoothstep(P.age,12,65) || 0;
-  barkMat.userData.barkDetail.value=({サクラ:0.26,マツ:0.34})[P.species]??0;
-  barkMat.userData.barkTile.value=BARK2.tile(bark2Name());
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
   const photo = !blooming && photoLeafOn(SPECIES[P.species]);

@@ -9,6 +9,7 @@ const bark = mat.slice(mat.indexOf('function BARK2_FACTORY'),mat.indexOf('const 
   + 'const BARK2 = BARK2_FACTORY();\n' + mat.match(/^const BARK2_OF = .*$/m)[0];
 const {P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
   new Function('THREE',code+'\n'+bark+'\nreturn {P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
+const woodRenderUV=new Function('THREE',read('085-bark-joint.js')+'\nreturn woodRenderUV')(require('three'));
 const cases=Object.keys(SPECIES).map(species=>({species,age:25}));
 cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:0.54})),
   {species:'ケヤキ',age:25,seed:12,growthRelief:0},
@@ -61,6 +62,13 @@ for (const options of cases) {
     assert.equal(a.count,count);
     assert.ok(a.array.every(Number.isFinite));
   }
+  if(species==='マツ' && p.knobby>0){
+    const weights=g.attributes.skinWeight;
+    for(let i=0;i<count;i++){
+      const total=weights.getX(i)+weights.getY(i)+weights.getZ(i)+weights.getW(i);
+      assert.ok(Math.abs(total-1)<1e-5,'樹皮の風揺れウェイト');
+    }
+  }
   const {roots,branches}=g.userData.junctions;
   assert.ok(roots>0 && branches>0);
   assert.equal(roots,tree.rootInfo.n);
@@ -68,6 +76,7 @@ for (const options of cases) {
   if(species==='ケヤキ' && options.age===36 && options.seed===12){
     checkFirstFork(g,tree);
   }
+  if(options.seed==null && (options.age===25 || options.age>=50)) checkWoodUV(g);
   console.log(species, '根', roots, '主枝', branches);
 }
 
@@ -138,4 +147,25 @@ function checkFirstFork(g,tree){
   }
   console.log({faces,sharp,reversed});
   assert.ok(faces>1000 && sharp<=5 && reversed===0,'分岐の折れ込み');
+}
+
+// 描画用の切れ目を元の番号へ戻すと、FBXに渡す全三角形が一致すること。
+function checkWoodUV(g){
+  const original=g.index.array.slice(), count=g.attributes.position.count;
+  woodRenderUV(g);
+  const {start,seamSources}=g.userData.junctions;
+  const {uv,position}=g.attributes;
+  assert.ok(seamSources.length && uv.array.every(Number.isFinite));
+  assert.equal(position.count,count+seamSources.length);
+  const ix=g.index.array;
+  for(let i=0;i<ix.length;i++){
+    const v=ix[i];
+    assert.equal(original[i],v<count?v:seamSources[v-count]);
+  }
+  for(let i=start;i<ix.length;i+=3){
+    const a=ix[i],b=ix[i+1],c=ix[i+2];
+    const x=uv.getX(b)-uv.getX(a),y=uv.getY(b)-uv.getY(a);
+    const z=uv.getX(c)-uv.getX(a),w=uv.getY(c)-uv.getY(a);
+    assert.notEqual(x*w-y*z,0,'接合部のUVが退化');
+  }
 }

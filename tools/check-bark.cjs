@@ -23,3 +23,9 @@ for(const name of ['keyaki','sakura','matsu','sugi']){
   if(process.argv[2]) fs.writeFileSync(process.argv[2]+name+'.rgba',C);
   console.log(name,'OK');
 }
+const baseColor=Uint8Array.of(48,30,24,255), orm=Uint8Array.of(88,190,255,255);
+const maps=bark.adaptMaps({baseColor,orm},1);
+assert.deepEqual([...maps.N],[128,128,255,255]);
+assert.deepEqual([...maps.O],[88,190,128,255]);
+assert.deepEqual([...bark.adaptMaps({baseColor,orm,roughness:baseColor,height:orm},1).O],[88,48,88,255]);
+assert.throws(()=>bark.adaptMaps({baseColor},2),RangeError);

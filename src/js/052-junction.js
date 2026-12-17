@@ -2,6 +2,7 @@
 function trunkJunctions(pos, nor, idx, trunk, children, channels){
   const point = i => new THREE.Vector3().fromArray(pos,3*i);
   const stats = {start:idx.length, roots:0, branches:0};
+  const uv=channels[2][0], charts=stats.charts=new Map();
   const roots = new Map();
   const grids = [trunk];
   const nearest = (grid, v) => {
@@ -17,8 +18,26 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   function prepare(g, first){
     g.first=first;
     g.last=g.pts.length-2;
-    g.at=(i,j)=>g.base+i*(g.seg+1)+(j+g.seg)%g.seg;
+    // 根の縦の切れ目は土に向く側に置く。
+    const seam=g.root?Math.floor(g.seg/2):0;
+    g.at=(i,j)=>g.base+i*(g.seg+1)+(j+g.seg+seam)%g.seg;
     g.faces=[];
+    g.wrap=uv[2*(g.base+g.seg)];
+    g.tile=trunk.tile;
+    if(g.root){
+      // 板根の扁平な断面も実際の周長を使い、細い根に一枚分を詰め込まない。
+      g.width=[];
+      for(let i=first;i<=g.last;i++){
+        let length=0;
+        for(let j=0;j<g.seg;j++){
+          const v=g.at(i,j);
+          uv[2*v]=length/g.tile;
+          length+=point(v).distanceTo(point(g.at(i,j+1)));
+        }
+        g.width[i]=length/g.tile;
+      }
+      g.wrap=g.width[first];
+    }
     for(let j=0;j<g.seg;j++) g.faces.push([g.at(g.last,j),g.at(g.last,j+1),g.at(g.last+1,0)]);
     g.cuts=new Set();
   }
@@ -109,9 +128,20 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       if(sum<cost){cost=sum; offset=s;}
     }
     const edge=i=>rim[(offset+i)%m];
+    // 親の切り口を子の円筒の一段手前に展開。周回の最後だけ U を折り返す。
+    const top=uv[2*ring(0)+1];
+    let span=0;
+    for(let i=0;i<m;i++) span+=point(edge(i)).distanceTo(point(ring(Math.round(i*n/m))));
+    const bottom=top-Math.max(0.001,span/m)/child.tile;
+    const U=i=>child.wrap*i/m, V=j=>j===n?child.wrap:uv[2*ring(j)];
     for(let i=0,j=0;i<m || j<n;){
-      if((i+1)*n <= (j+1)*m){g.faces.push([edge(i),edge(i+1),ring(j)]); i++;}
-      else {g.faces.push([edge(i),ring(j+1),ring(j)]); j++;}
+      if((i+1)*n <= (j+1)*m){
+        g.faces.push(Object.assign([edge(i),edge(i+1),ring(j)],{chart:[U(i),bottom,U(i+1),bottom,V(j),top]}));
+        i++;
+      }else{
+        g.faces.push(Object.assign([edge(i),ring(j+1),ring(j)],{chart:[U(i),bottom,V(j+1),top,V(j),top]}));
+        j++;
+      }
     }
   }
 
@@ -146,12 +176,45 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     const {first,last,at,seg}=g;
     for(let i=first;i<last;i++) for(let j=0;j<seg;j++){
       const a=at(i,j), b=at(i,j+1), c=at(i+1,j), d=at(i+1,j+1);
-      if(!g.cuts.has(a)) idx.push(a,b,c,b,d,c);
+      if(g.cuts.has(a)) continue;
+      if(j===seg-1){
+        const u=uv[2*a],v=uv[2*a+1],w=uv[2*c+1];
+        const right=g.width?.[i]??g.wrap, next=g.width?.[i+1]??g.wrap;
+        charts.set(idx.length,[u,v,right,v,uv[2*c],w]);
+        charts.set(idx.length+3,[right,v,next,w,uv[2*c],w]);
+      }
+      idx.push(a,b,c,b,d,c);
     }
 
-    for(const face of g.faces) idx.push(...face);
+    for(const face of g.faces){
+      // 端面は円盤状に展開する。
+      const [a,b,c]=face;
+      if(face.chart) charts.set(idx.length,face.chart);
+      else{
+        const r=Math.max(0.001,g.rs[a===bottom?first:last])/g.tile;
+        const angle=v=>2*Math.PI*((v-g.base)%(seg+1))/seg;
+        const disk=v=>[r*Math.cos(angle(v)),r*Math.sin(angle(v))];
+        charts.set(idx.length,a===bottom?[0,0,...disk(b),...disk(c)]:[...disk(a),...disk(b),0,0]);
+      }
+      idx.push(a,b,c);
+    }
   }
-  refineWood(pos,nor,idx,stats.start,blend,channels,trunk.relief,grids);
+  refineWood(pos,nor,idx,stats.start,blend,channels,trunk.relief,grids,charts);
+  // 股の短辺縮約で潰れたUVだけ、実寸の三角形へ展開し直す。
+  const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
+  for(let i=stats.start;i<idx.length;i+=3){
+    const f=charts.get(i),a=idx[i],b=idx[i+1],c=idx[i+2];
+    const u=Math.fround(f?f[0]:uv[2*a]),v=Math.fround(f?f[1]:uv[2*a+1]);
+    const x=Math.fround(f?f[2]:uv[2*b])-u,y=Math.fround(f?f[3]:uv[2*b+1])-v;
+    const z=Math.fround(f?f[4]:uv[2*c])-u,w=Math.fround(f?f[5]:uv[2*c+1])-v;
+    if(x*w!==y*z && Math.max(Math.abs(x),Math.abs(z),Math.abs(x-z))<=0.6) continue;
+    A.fromArray(pos,3*a);
+    B.fromArray(pos,3*b).sub(A); C.fromArray(pos,3*c).sub(A);
+    const len=B.length()/trunk.tile;
+    B.normalize();
+    const along=C.dot(B)/trunk.tile, side=C.cross(B).length()/trunk.tile;
+    charts.set(i,[0,0,len,0,along,side]);
+  }
   return stats;
 }
 function compactWood(idx, channels){
@@ -171,7 +234,23 @@ function compactWood(idx, channels){
 }
 
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
-function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
+function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
+  const strength=grids[0].barkStrength;
+
+  // 接合前に外皮の範囲を記録し、根・細枝・股の内側は保護する。
+  const mask=new Map(), smooth=THREE.MathUtils.smoothstep;
+  if(strength) for(const g of grids){
+    if(g.root) continue;
+    for(let i=g.first;i<=g.last;i++){
+      const weight=smooth(g.rs[i],0.06,0.19);
+      if(!weight) continue;
+      for(let j=0;j<g.seg;j++){
+        const v=g.at(i,j);
+        if(!blend.has(v) && pos[3*v+1]>0)
+          mask.set(v,weight*smooth(pos[3*v+1],0,0.32));
+      }
+    }
+  }
   let count=pos.length/3;
   const mid=new Map();
   const key=(a,b)=>Math.min(a,b)*count+Math.max(a,b);
@@ -180,6 +259,7 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
     if(mid.has(id)) return;
     const v=pos.length/3;
     mid.set(id,v);
+    if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
     for(let j=0;j<3;j++) pos.push((pos[3*a+j]+pos[3*b+j])*0.5);
     nor.push(0,0,0);
     for(const [attr,size] of channels){
@@ -202,20 +282,37 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
     if(!blend.has(a)&&!blend.has(b)&&!blend.has(c)) continue;
     split(a,b); split(b,c); split(c,a);
   }
-  function triangulate(end){
-    for(let i=start;i<end;i+=3){
+  function triangulate(end,active){
+    const n=active ? active.length : (end-start)/3;
+    for(let f=0;f<n;f++){
+      const i=active ? active[f] : start+3*f;
       let a=idx[i],b=idx[i+1],c=idx[i+2];
       let x=mid.get(key(a,b)),y=mid.get(key(b,c)),z=mid.get(key(c,a));
       if(!x&&!y&&!z) continue;
+      let chart=charts.get(i);
       while(!x || (!y&&z)) {
+        if(chart) chart=chart.slice(2).concat(chart.slice(0,2));
         [a,b,c]=[b,c,a]; [x,y,z]=[y,z,x];
+      }
+      if(chart){
+        const A=chart.slice(0,2),B=chart.slice(2,4),C=chart.slice(4);
+        const half=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2];
+        const X=half(A,B),Y=half(B,C),Z=half(C,A),k=idx.length;
+        charts.set(i,A.concat(X,z?Z:C));
+        charts.set(k,X.concat(B,y?Y:C));
+        if(z){
+          charts.set(k+3,Y.concat(C,Z));
+          charts.set(k+6,X.concat(Y,Z));
+        }else if(y) charts.set(k+3,X.concat(Y,C));
       }
       idx[i]=a; idx[i+1]=x; idx[i+2]=z||c;
       if(z) idx.push(x,b,y,y,c,z,x,y,z);
       else if(y) idx.push(x,b,y,x,y,c);
       else idx.push(x,b,c);
     }
-    for(const v of mid.values()) blend.add(v);
+    if(active){
+      for(let i=end;i<idx.length;i+=3) active.push(i);
+    }else for(const v of mid.values()) blend.add(v);
   }
   triangulate(end);
   // 外側の一周も含めて滑らかにし、細分割の境界に筋が残るのを防ぐ。
@@ -328,7 +425,7 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
     triangulate(idx.length);
   }
   unfoldForks(pos,idx,start,blend,forks);
-  if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks); }
+  if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -346,6 +443,62 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
   normalize();
   for(let pass=0;pass<5;pass++){relax(nor,0.55);normalize();}
   fairForkSurface(forks,pos,nor,idx,start);
+  if(!strength) return;
+  // マスクに触れる全ての面を保持し、辺を共有する両面を同時に分割する。
+  const active=[];
+  for(let i=start;i<idx.length;i+=3){
+    if(mask.has(idx[i])||mask.has(idx[i+1])||mask.has(idx[i+2])) active.push(i);
+  }
+  if(!active.length) return;
+  const limit=pos.length/3+42000;
+  for(let pass=0;pass<7;pass++){
+    count=pos.length/3;
+    mid.clear();
+    function refine(a,b){
+      const w=((mask.get(a)||0)+(mask.get(b)||0))*0.5;
+      if(w<0.08) return;
+      const step=0.018+0.058*(1-w)+0.075*smooth(pos[3*a+1]+pos[3*b+1],4,13);
+      if(A.fromArray(pos,3*a).distanceToSquared(B.fromArray(pos,3*b))<=step*step) return;
+      split(a,b);
+      const v=mid.get(key(a,b));
+
+      A.fromArray(nor,3*a).add(B.fromArray(nor,3*b)).normalize().toArray(nor,3*v);
+    }
+    for(const i of active){
+      if(pos.length/3>=limit) break;
+      const a=idx[i],b=idx[i+1],c=idx[i+2];
+      // 最長辺から割り、縦長の三角形に横縞が出るのを抑える。
+      A.fromArray(pos,3*a);B.fromArray(pos,3*b);C.fromArray(pos,3*c);
+      const x=A.distanceToSquared(B),y=B.distanceToSquared(C),z=C.distanceToSquared(A);
+      if(x>=y&&x>=z) refine(a,b);
+      else if(y>=z) refine(b,c);
+      else refine(c,a);
+    }
+    if(!mid.size) break;
+    triangulate(idx.length,active);
+  }
+  // UVの継ぎ目は片側の高さだけで共有頂点を変位させる。
+  const sample=pineHeightSampler(), uv=channels[2][0], local=new Map();
+  for(const [i,chart] of charts) for(let j=0;j<3;j++){
+    const v=idx[i+j];
+    if(mask.has(v)) local.set(v,sample(chart[2*j],chart[2*j+1]));
+  }
+  for(const [v,w] of mask){
+    A.fromArray(pos,3*v); B.fromArray(nor,3*v);
+    const h=local.get(v)??sample(uv[2*v],uv[2*v+1]);
+    A.addScaledVector(B,0.022*strength*w*(h-0.52)).toArray(pos,3*v);
+    nor.fill(0,3*v,3*v+3);
+  }
+  for(const i of active){
+    const a=idx[i],b=idx[i+1],c=idx[i+2];
+    A.fromArray(pos,3*a); B.fromArray(pos,3*b); C.fromArray(pos,3*c);
+    B.sub(A).cross(C.sub(A));
+    for(let j=i;j<i+3;j++){
+      const v=idx[j];
+      if(mask.has(v)) A.fromArray(nor,3*v).add(B).toArray(nor,3*v);
+    }
+  }
+  for(const v of mask.keys()) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);
 }
 // 細分割と平滑化で縮んだ枝の輪を、骨格の太さと実測面積から補正する。
 // 幹との境界は固定し、中点には両端の変位を補間して段差を作らない。
@@ -555,7 +708,7 @@ function unfoldForks(pos,idx,start,blend,forks){
 
 // 折り返しが残る極小三角形は、両端の共通隣接点が対頂点の2個だけのときに限り
 // 短辺を縮約する。離れた表面を近さだけで結合しない。
-function cleanForkEdges(pos,idx,start,blend,forks){
+function cleanForkEdges(pos,idx,start,blend,forks,charts){
   const size=pos.length/3, scale=new Float32Array(size);
   const faces=[], neighbors=new Map();
   for(const v of blend){
@@ -608,7 +761,29 @@ function cleanForkEdges(pos,idx,start,blend,forks){
   let out=start;
   for(let i=start;i<idx.length;i+=3){
     const a=idx[i],b=idx[i+1],c=idx[i+2];
-    if(a!==b&&b!==c&&a!==c){idx[out++]=a;idx[out++]=b;idx[out++]=c;}
+    const chart=charts.get(i);
+    if(chart) charts.delete(i);
+    if(a!==b&&b!==c&&a!==c){
+      if(chart) charts.set(out,chart);
+      idx[out++]=a;idx[out++]=b;idx[out++]=c;
+    }
   }
   idx.length=out;
+}
+
+// CanvasTexture の上下反転に合わせてUVから高さを読む。
+let pineHeightCache;
+function pineHeightSampler(){
+  const R=128;
+  if(!pineHeightCache){
+    pineHeightCache=BARK2.build('matsu',R).height;
+  }
+  const height=pineHeightCache;
+  function read(u,v){
+    const x=u*R-0.5,y=-v*R-0.5,i=Math.floor(x),j=Math.floor(y);
+    const a=i&127,b=(i+1)&127,c=(j&127)*R,d=((j+1)&127)*R;
+    return (height[c+a]*(1-x+i)+height[c+b]*(x-i))*(1-y+j)
+      +(height[d+a]*(1-x+i)+height[d+b]*(x-i))*(y-j);
+  }
+  return read;
 }

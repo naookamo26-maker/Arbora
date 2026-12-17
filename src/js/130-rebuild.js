@@ -11,7 +11,7 @@ function rebuild(){
   clearLeafChunks();
   if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
   tree.rig = windRigOf(tree);   // 風の骨（幹と主枝）
-  trunk = new THREE.SkinnedMesh(buildBranches(tree, Q), barkMat);
+  trunk = new THREE.SkinnedMesh(woodRenderUV(buildBranches(tree, Q)), barkMat);
   windAttach(trunk, tree.rig);
   trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);
   scene.add(trunk);
