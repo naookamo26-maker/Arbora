@@ -18,3 +18,19 @@ function moveTrunk(points,weights,delta){
     return +(k===1?Math.max(Math.min(v,.1),v+change):v+change).toFixed(4);
   }));
 }
+
+// 隣接点を結ぶ線からのずれを増減。区間の長さが異なる直線上の点は動かさない。
+function adjustTrunkBend(points,selected,pins,factor){
+  return points.map((p,i)=>{
+    if(!i || i===points.length-1 || !selected.has(i) || pins.includes(i)) return p;
+    const a=points[i-1], b=points[i+1];
+    const distance=q=>Math.hypot(...p.map((v,k)=>v-q[k]));
+    const l=distance(a), r=distance(b);
+    if(Math.min(l,r)<.001) return p;
+    return p.map((v,k)=>{
+      const center=a[k]+(b[k]-a[k])*l/(l+r);
+      const x=v+(v-center)*factor;
+      return +(k===1?Math.max(Math.min(v,.1),x):x).toFixed(6);
+    });
+  });
+}

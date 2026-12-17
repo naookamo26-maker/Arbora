@@ -74,3 +74,13 @@ for(const [id,key] of [['tcside','x'],['tctop','y'],['tcfront','z']]){
   assert.ok(Math.abs(camera.position[key]-10)<1e-6);
 }
 console.log('固定・複数選択・視点切替 OK');
+const adjust=new Function(read('012-soft')+'\nreturn adjustTrunkBend')();
+const curve=[[0,0,0],[1,2,0],[0,4,0],[0,8,0]];
+const selection=new Set([0,1,2,3]);
+for(const [factor,x] of [[.2,1.2],[-.2,.8]]){
+  const out=adjust(curve,selection,[2],factor);
+  assert.deepEqual(out,[curve[0],[x,2,0],curve[2],curve[3]]);
+}
+const line=[[0,0,0],[0,1,0],[0,7,0]];
+assert.deepEqual(adjust(line,selection,[],.2),line);
+console.log('曲がりの増減・固定・不等間隔の直線 OK');

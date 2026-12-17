@@ -121,6 +121,24 @@ const TC = (() => {
     geo.setFromPoints(points);
     geo.computeBoundingSphere();
   }
+  function changeBend(factor){
+    const old=P.trunkCurve;
+    const next=adjustTrunkBend(old,selected,P.trunkPins,factor);
+    if(!next.some((p,i)=>p.some((v,k)=>Math.abs(v-old[i][k])>1e-6))){
+      msg('直線上の点は、先にドラッグして曲げてください'); return;
+    }
+    remember();
+    if(layer.value==='local') P.trunkLocal=next.map((p,i)=>p.map((v,k)=>
+      +(v-old[i][k]+(P.trunkLocal?.[i][k]||0)).toFixed(6)));
+    P.trunkCurve=next;
+    redraw(); regrow(); msg(factor>0?'選択箇所の曲がりを強めました':'選択箇所の曲がりを緩めました');
+  }
+  $('tcsoften').onclick=()=>changeBend(-.2);
+  $('tcsharpen').onclick=()=>changeBend(.2);
+  $('tcmini').onclick=()=>{
+    const collapsed=$('tcpanel').classList.toggle('mini');
+    $('tcmini').textContent=collapsed?'展開':'畳む';
+  };
   function redraw(){
     action.disabled=!!drag;
     $('tcundo').disabled=!undo.length || !!drag;
@@ -128,6 +146,9 @@ const TC = (() => {
     $('tcflatten').disabled=!P.trunkLocal || !!drag || !!P.trunkPins.length;
     for(const id of ['tcadd','tcdel','tcstraight','tcnow']) $(id).disabled=!!drag || (id!=='tcadd' && !!P.trunkPins.length);
     const a = P.trunkCurve; if (!a) return;
+    const editable=[...selected].some(i=>i>0 && i<a.length-1 && !P.trunkPins.includes(i));
+    $('tcsoften').disabled=$('tcsharpen').disabled=!!drag || !editable;
+    $('tccount').textContent=selected.size+'点選択';
     // 木全体を曲げるときは、点を結ぶ折れ線の角を丸めた線（小さな角はなめらかに、大きな角は節で折れたように）。点どうしは点線で結ぶ
     const bend = P.trunkCurveMode !== 'guide';
     updateLine(lineGeo,bend ? elbowPoints(a, trunkRadiusFn(tree)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
@@ -169,7 +190,8 @@ const TC = (() => {
     }
     if(P.trunkPins.includes(i)){ msg('「固定・解除」で固定を外せます'); return; }
     const multi=action.value==='multi', already=selected.has(i);
-    if(multi) selected.add(i);
+    if(!multi) selected.clear();
+    selected.add(i);
     const q = P.trunkCurve[i], n = camera.getWorldDirection(new THREE.Vector3());
     drag = { i, multi, already, x:e.clientX, y:e.clientY, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(q[0], q[1], q[2])), moved: false };
     if(!onRay(e,drag.plane)){drag=null;return;}
