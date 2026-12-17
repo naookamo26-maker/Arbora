@@ -43,3 +43,34 @@ assert.equal(P.trunkLocal.length,5);
 $('tcundo').onclick();
 $('tcundo').onclick();
 assert.equal(treeProject.save(),saved);
+TC.close();
+P.trunkLocal=null;
+P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,4,0],[0,6,0],[0,8,0]];
+TC.open();
+function mode(v){$('tcaction').value=v; $('tcaction').onchange();}
+function tap(y){
+  const e={pointerId:1,button:0,clientX:200,clientY:y,stopImmediatePropagation:noop,preventDefault:noop};
+  canvas.pointerdown(e); canvas.pointerup({...e,type:'pointerup'});
+}
+mode('pin'); tap(320);
+const pinned=treeProject.save();
+treeProject.clear(); treeProject.restore(pinned);
+assert.deepEqual(P.trunkPins,[1]);
+mode('multi'); tap(240); tap(160);
+drag('base',200);
+assert.deepEqual(P.trunkCurve.map(q=>q[0]),[0,0,1,1,.5]);
+$('tcundo').onclick();
+assert.deepEqual(P.trunkCurve,P.trunkCurveRest);
+$('tcadd').onclick();
+assert.deepEqual(P.trunkPins,[2]);
+$('tcundo').onclick();
+assert.deepEqual(P.trunkPins,[1]);
+mode('pin'); tap(320);
+assert.deepEqual(P.trunkPins,[]);
+scope.controls.target=new THREE.Vector3();
+scope.controls.update=noop;
+for(const [id,key] of [['tcside','x'],['tctop','y'],['tcfront','z']]){
+  $(id).onclick();
+  assert.ok(Math.abs(camera.position[key]-10)<1e-6);
+}
+console.log('固定・複数選択・視点切替 OK');
