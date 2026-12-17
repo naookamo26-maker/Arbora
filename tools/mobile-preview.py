@@ -144,7 +144,7 @@ h1{font:44px Georgia;margin:0}p{margin:10px 0 20px}a{display:block;color:inherit
 section{display:grid;grid-template-columns:1fr 1fr;gap:12px}img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:12px;margin-bottom:8px;background:#373c40}
 b{font-weight:600}footer a{background:#234438;color:white;border-radius:12px;text-align:center;padding:12px;margin:12px 0}footer{margin-top:22px}small{color:#53665d}
 </style><h1>Arbora</h1><p>白いクレイで、幹から根までの流れを観察する。</p>
-<section><a href="clay.html?v=40"><img src="keyaki.jpg" alt="ケヤキの根張り"><b>地際の根張り ↗</b><br><small>樹齢36年・成長による隆起</small></a>
-<a href="clay.html?v=40#fork"><img src="fork.jpg" alt="ケヤキの分岐"><b>主枝の分岐 ↗</b><br><small>樹齢36年・分岐の曲面</small></a></section>
-<footer><a href="sakura.html?v=40#bloom">開花したサクラを見る</a><a href="sakura.html?v=40">サクラを見る</a><a href="matsu.html?v=40">マツを見る</a><a href="wood.html?v=40#trunk">樹皮と折れ跡を見る</a><a href="canopy.html?v=40#top">葉を真上から見る</a><a href="light.html?v=40#whole">軽量版で調整する</a><a href="full.html?v=40">通常版で葉・樹皮・風を見る</a></footer>
+<section><a href="clay.html?v=41"><img src="keyaki.jpg" alt="ケヤキの根張り"><b>地際の根張り ↗</b><br><small>樹齢36年・成長による隆起</small></a>
+<a href="clay.html?v=41#fork"><img src="fork.jpg" alt="ケヤキの分岐"><b>主枝の分岐 ↗</b><br><small>樹齢36年・分岐の曲面</small></a></section>
+<footer><a href="sakura.html?v=41#bloom">開花したサクラを見る</a><a href="sakura.html?v=41">サクラを見る</a><a href="matsu.html?v=41">マツを見る</a><a href="wood.html?v=41#trunk">樹皮と折れ跡を見る</a><a href="canopy.html?v=41#top">葉を真上から見る</a><a href="light.html?v=41#whole">軽量版で調整する</a><a href="full.html?v=41">通常版で葉・樹皮・風を見る</a></footer>
 <small>ドラッグで回転、2本指で拡大できます。3D表示にはWebGL 2が必要です。</small></html>""")

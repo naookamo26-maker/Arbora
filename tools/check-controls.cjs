@@ -7,7 +7,7 @@ const code = fs.readdirSync(dir).filter(n => /^0[1-4]/.test(n)).sort()
 const {bendOldPine,P,SPECIES,shapeDefaults,speciesDefaults,derive,generate} =
   new Function('THREE',code+'\nreturn {bendOldPine,P,SPECIES,shapeDefaults,speciesDefaults,derive,generate}')(require('three'));
 assert.equal(P.species,'サクラ');
-assert.equal(P.seed,7079);
+assert.equal(P.seed,7784);
 assert.ok(P.blossom && P.leaves && P.windOn && P.breakage);
 Object.assign(P,{species:'ケヤキ'},speciesDefaults('ケヤキ'));
 for (const species of Object.keys(SPECIES)) {
