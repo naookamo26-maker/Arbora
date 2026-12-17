@@ -14,6 +14,7 @@ function applyTrunkProfile(T,p){
   const travel=new Float64Array(T.n), reach=new Float64Array(T.n);
   const originalRadius=rad.slice();
   const twist=profile.some(([,angle])=>angle!==0);
+  if(twist) T.leafYaw=new Float32Array(T.n);
   if(twist && !T.leafRest) saveLeafRest(T);
   for(let i=1;i<T.n;i++){
     const parent=par[i], point=old[i];
@@ -46,6 +47,8 @@ function applyTrunkProfile(T,p){
     // 親からのベクトルを回すことで節間長を維持。
     // 同じ分岐から出る全ての節間に共通の回転を使い、股の開き角を保つ。
     const outgoing=rotations[parent];
+    // Y軸の回転だけを葉に渡し、日照方向に対する傾きは保つ。
+    T.leafYaw[i]=2*Math.atan2(outgoing.y,outgoing.w);
     v.subVectors(point,old[parent]).applyQuaternion(outgoing);
     px[i]=px[parent]+v.x; py[i]=py[parent]+v.y; pz[i]=pz[parent]+v.z;
     v.set(dx[i],dy[i],dz[i]).applyQuaternion(outgoing);

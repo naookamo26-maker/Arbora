@@ -12,7 +12,7 @@ const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
 function leafMatrices(tree, p){
   if(p.leafAmount===0) return [];
-  // 配置判定と乱数は編集前と共通。葉の取り付け位置だけを枝に追従させる。
+  // 配置判定と乱数は編集前と共通。
   const T=tree.leafRest ? {...tree,...tree.leafRest} : tree;
   const R = rng(p.seed * 31 + 5);
   const out = [];
@@ -150,6 +150,17 @@ function leafMatrices(tree, p){
       m4.node = i; m4.clump = clumpOf[i];
       if(tree.leafRest){
         const q=T.par[i], u=pine ? 0.96*f : f;
+        if(tree.leafYaw?.[i]){
+          // 葉の付け根を軸に水平回転。行列のY成分と各軸の長さは変えない。
+          const e=m4.elements, angle=tree.leafYaw[i], cs=Math.cos(angle), sn=Math.sin(angle);
+          const x0=T.px[i]*(1-u)+T.px[q]*u, z0=T.pz[i]*(1-u)+T.pz[q]*u;
+          e[12]-=x0; e[14]-=z0;
+          for(let j=0;j<=12;j+=4){
+            const x=e[j],z=e[j+2];
+            e[j]=cs*x+sn*z; e[j+2]=cs*z-sn*x;
+          }
+          e[12]+=x0; e[14]+=z0;
+        }
         for(const [k,key] of ['px','py','pz'].entries()){
           m4.elements[12+k]+=(tree[key][i]-T[key][i])*(1-u)+(tree[key][q]-T[key][q])*u;
         }

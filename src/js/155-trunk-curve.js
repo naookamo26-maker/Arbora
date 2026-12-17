@@ -289,5 +289,16 @@ const TC = (() => {
     open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcShow(); redraw();
   }
   function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').classList.remove('on'); }
-  return { open, close, redraw };
+  const alerts=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({
+    color:0xff2742,size:16,map:dot,alphaTest:.5,sizeAttenuation:false,depthTest:false,transparent:true,toneMapped:false
+  }));
+  alerts.visible=false; alerts.renderOrder=998; group.add(alerts);
+  function contacts(points=[]){
+    alerts.visible=points.length>0;
+    alerts.geometry.dispose();
+    alerts.geometry=new THREE.BufferGeometry().setFromPoints(points);
+    $('tccontacts').hidden=!points.length;
+    $('tccontacts').textContent='赤い点は主枝が干渉する可能性のある位置です（'+points.length+'か所）';
+  }
+  return { open, close, redraw, contacts };
 })();

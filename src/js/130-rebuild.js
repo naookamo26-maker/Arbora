@@ -5,6 +5,7 @@ function rebuild(){
   const t0 = performance.now();
   const Q = derive(P);
   tree = generate(Q);
+  TC.contacts(tree.contacts);
   if(ground.material.userData.soilRadius) ground.material.userData.soilRadius.value=Math.max(0.35,tree.rad[0]*5.2);
   const t1 = performance.now();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }

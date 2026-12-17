@@ -66,3 +66,4 @@ button:disabled{opacity:.5;cursor:default}
   #tcpanel p{font-size:13px}
   body:has(#tcpanel.on) .info :is(#infobody,#fold){display:none}
 }
+#tcpanel #tccontacts{background:#ffe2e5;color:#8b1427;padding:6px 10px;border-radius:6px}

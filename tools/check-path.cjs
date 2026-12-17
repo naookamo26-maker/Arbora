@@ -29,5 +29,29 @@ for(const species of ['マツ','サクラ','ケヤキ','スギ']){
     for(let k=0;k<12;k++) assert.equal(a[i].elements[k],b[i].elements[k]);
     assert.ok(b[i].elements.every(Number.isFinite));
   }
+  const spin=generate(derive({...settings,trunkCurveRest:rest,trunkCurve:rest,
+    trunkProfile:[[0,0],[0,75],[0,-45],[0,35]]}));
+  const leaves=leafMatrices(spin,p);
+  assert.equal(leaves.length,a.length);
+  let turned=0;
+  for(let i=0;i<a.length;i++){
+    const x=a[i].elements,y=leaves[i].elements;
+    assert.equal(a[i].node,leaves[i].node);
+    assert.ok(y.every(Number.isFinite));
+    for(const k of [0,4,8]){
+      assert.equal(y[k+1],x[k+1]);
+      assert.ok(Math.abs(Math.hypot(y[k],y[k+2])-Math.hypot(x[k],x[k+2]))<1e-7);
+    }
+    if(Math.abs(x[0]-y[0])>1e-6) turned++;
+  }
+  assert.ok(turned>0);
+  console.log(species,'葉の回転',turned,'曲げの干渉候補',moved.contacts.length);
   console.log(species,'樹高',Math.max(...original.py).toFixed(1),'葉',a.length);
 }
+const contacts=new Function('THREE',src+'\nreturn editedLimbContacts')(require('three'));
+const base={n:5,par:[-1,0,1,0,3],rad:[.12,.1,.1,.1,.1],px:[0,-1,1,0,0],
+  py:[-3,0,0,-1,1],pz:[0,0,0,1,1]};
+const crossed={...base,pz:[0,0,0,0,0]};
+assert.equal(contacts(base,base).length,0);
+assert.ok(contacts(crossed,base).some(v=>v.length()<.01));
+assert.equal(contacts(crossed,crossed).length,0);
