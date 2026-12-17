@@ -12,7 +12,7 @@ for(let i=0;i<144;i+=6){
 }
 for(const species of ['サクラ','マツ']){
   const defaults=speciesDefaults(species);
-  for(const seed of (species==="マツ" ? [defaults.seed,12,17,4990] : [defaults.seed,12,17])){
+  for(const seed of (species==="マツ" ? [defaults.seed,12,17,4990,4555,1629,9299] : [defaults.seed,12,17])){
     const p=derive({...P,...defaults,species,seed,blossom:false}),t=generate(p);
     const top=Math.max(...t.py), width=Math.max(...t.px)-Math.min(...t.px);
     assert.equal(Math.min(...t.py),0);
@@ -22,6 +22,11 @@ for(const species of ['サクラ','マツ']){
       assert.ok(forks.length>=2 && Math.min(...forks)<3.5);
     }
     if(species==='マツ'){
+      if([4555,1629,9299].includes(seed)){
+        const tips=t.py.filter((_,i)=>t.young[i]<=2).sort((a,b)=>a-b);
+        assert.ok(top>11 && tips[Math.floor(tips.length*0.9)]>8);
+        assert.ok(tips[Math.floor(tips.length*0.5)]>4.5);
+      }
       assert.ok(width/top<1.55, "標準3個体の横枝が伸びすぎている");
       assert.ok(t.rad[0]*2>0.90 && t.rad[0]*2<0.96);
       assert.ok(Math.min(...t.rad)<0.006);

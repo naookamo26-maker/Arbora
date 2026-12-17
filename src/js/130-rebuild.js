@@ -5,6 +5,7 @@ function rebuild(){
   const t0 = performance.now();
   const Q = derive(P);
   tree = generate(Q);
+  if(ground.material.userData.soilRadius) ground.material.userData.soilRadius.value=Math.max(0.35,tree.rad[0]*5.2);
   const t1 = performance.now();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   clearLeafChunks();
@@ -69,7 +70,7 @@ function schedule(frame){
   pending = setTimeout(() => requestAnimationFrame(() => {
     const top = rebuild();
     $('busy').classList.remove('on');
-    if (frame) { controls.target.set(0, top * 0.5, 0); const d = Math.max(top, tree.width) * 2.1; camera.position.set(d * 0.55, top * 0.35, d * 0.85); }
+    if (frame) { controls.target.set(0, top * 0.5, 0); const d = Math.max(top, tree.width) * 2.1 * Math.max(1, 0.72 / camera.aspect); camera.position.set(d * 0.55, top * 0.35, d * 0.85); }
   }), 30);
 }
 
