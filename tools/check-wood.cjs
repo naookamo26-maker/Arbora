@@ -23,7 +23,11 @@ cases.push({species:'サクラ',age:50,breakage:true});
 cases.push({species:"マツ",age:60,seed:4990,breakage:true,
   trunkCurveRest:[[0,0,0],[0,2,0],[0,5,0],[0,10,0]],
   trunkCurve:[[0,0,0],[5,0.1,-3],[0,5,0],[0,10,0]]});
-for (const options of cases) {
+// --uv-matrix は全樹種の標準樹齢で標準シードと共通の2シードを比較する。
+const matrix=process.argv.includes('--uv-matrix');
+const samples=matrix ? Object.keys(SPECIES).flatMap(species=>
+  [speciesDefaults(species).seed,17,42].map(seed=>({species,seed,breakage:true}))) : cases;
+for (const options of samples) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),breakage:false,...options});
   const tree=generate(p);
@@ -76,7 +80,7 @@ for (const options of cases) {
   if(species==='ケヤキ' && options.age===36 && options.seed===12){
     checkFirstFork(g,tree);
   }
-  if(options.seed==null && (options.age===25 || options.age>=50)) checkWoodUV(g,p);
+  if(matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p);
   console.log(species, '根', roots, '主枝', branches);
 }
 
@@ -211,6 +215,7 @@ function checkDensity(pos,uv,ix,start,p){
     area+=size;
   }
   console.log(p.species,p.seed,'基準密度内の面積率',good/area);
+  if(matrix) assert.ok(good/area>0.80,p.species+' '+p.seed);
   if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
     assert.ok(good/area>0.90);
 }
