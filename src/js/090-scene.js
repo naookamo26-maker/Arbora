@@ -149,26 +149,87 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.Sha
   fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; varying vec3 vP; void main(){ float h = max(normalize(vP).y, 0.0); vec3 c = mix(bot, mid, smoothstep(0.0, 0.18, h)); c = mix(c, top, smoothstep(0.18, 0.75, h)); gl_FragColor = vec4(c, 1.0); }'
 }));
 sky.renderOrder = -1; scene.add(sky);
-// 地面：明るい草地。色むらと、ところどころの白い花を頂点色で描く
+// 4m四方の草と枯れ葉を一度だけ描く。細い葉はミップマップで遠景に馴染ませる。
 const ground = (() => {
-  const g = new THREE.PlaneGeometry(3000, 3000, 160, 160); g.rotateX(-Math.PI / 2);
-  const pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
-  const a = new THREE.Color(0x7fae4a), b = new THREE.Color(0xa6c766);
-  const GR = rng(99);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const n = 0.5 + 0.25 * Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2) + 0.25 * Math.sin(z * 0.13 + Math.cos(x * 0.05) * 2);
-    c.copy(a).lerp(b, Math.min(1, Math.max(0, n)));
-    c.offsetHSL(0, 0, (GR() - 0.5) * 0.03);
-    col[i*3] = c.r; col[i*3+1] = c.g; col[i*3+2] = c.b;
+  const canvas=document.createElement('canvas'), size=768;
+  canvas.width=canvas.height=size;
+  const ctx=canvas.getContext('2d'), random=rng(934);
+  ctx.fillStyle='#788254';
+  ctx.fillRect(0,0,size,size);
+  const palette=['#3c5030','#566b38','#82934e','#657940','#a0a65f','#b7ac72','#5c613b'];
+  for(let i=0;i<12000;i++){
+    const x=size*random(),y=size*random(),angle=6.28*random();
+    const color=palette[Math.floor(random()*palette.length)];
+    const blade=5+12*random();
+    // 境界に掛かる株は反対側にも描く。
+    const path=new Path2D();
+    for(let j=0;j<6;j++){
+      const a=angle+2.6*(random()-0.5),len=blade*(0.45+random()*0.55);
+      const u=Math.cos(a),v=Math.sin(a),w=0.45+random()*0.95;
+      path.moveTo(-w*v,w*u);
+      path.quadraticCurveTo(len*u*0.5-2*w*v,len*v*0.5+2*w*u,len*u,len*v);
+      path.lineTo(w*v,-w*u);path.closePath();
+    }
+    ctx.fillStyle=color;
+    for(const dx of [0,x<20?size:x>size-20?-size:null]){
+      for(const dy of [0,y<20?size:y>size-20?-size:null]){
+        if(dx===null||dy===null) continue;
+        ctx.setTransform(1,0,0,1,x+dx,y+dy);
+        ctx.fill(path);
+      }
+    }
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-  m.receiveShadow = true; return m;
+  const map=new THREE.CanvasTexture(canvas);
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+  const g=new THREE.PlaneGeometry(3000,3000);
+  g.rotateX(-Math.PI/2);
+  const uv=g.attributes.uv;
+  for(let i=0;i<uv.count;i++) uv.setXY(i,(uv.getX(i)-0.5)*750,(uv.getY(i)-0.5)*750);
+  const material=new THREE.MeshStandardMaterial({map,bumpMap:map,bumpScale:0.006,roughness:1});
+  const radius={value:1};
+  material.userData.soilRadius=radius;
+  material.onBeforeCompile=sh=>{
+    sh.uniforms.soilRadius=radius;
+    sh.fragmentShader=`
+      uniform float soilRadius;
+      float grassHash(vec2 p){
+        vec3 v=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
+        v+=dot(v,v.yzx+33.33);
+        return fract((v.x+v.y)*v.z);
+      }
+      float grassNoise(vec2 p){
+        vec2 i=floor(p),u=fract(p);
+        u=u*u*(3.0-2.0*u);
+        return mix(mix(grassHash(i),grassHash(i+vec2(1,0)),u.x),
+                   mix(grassHash(i+vec2(0,1)),grassHash(i+vec2(1,1)),u.x),u.y);
+      }
+    `+sh.fragmentShader.replace('#include <map_fragment>',`
+      vec2 p=vMapUv*4.0;
+      float meadow=grassNoise(p*0.16+5.3);
+      float grassPatch=grassNoise(p*0.87)+0.5*grassNoise(p*3.2)+0.23*grassNoise(p*11.7);
+      float turf=smoothstep(0.35,1.45,grassPatch+0.43*(meadow-0.5));
+      vec3 grain=texture2D(map,vMapUv).rgb;
+      vec3 thatch=texture2D(map,mat2(0.57,0.83,-0.83,0.57)*vMapUv*1.73).rgb;
+      vec3 grass=mix(grain,thatch,0.34)*mix(vec3(0.72,0.80,0.78),vec3(1.16,1.25,1.20),turf);
+      grass*=mix(vec3(0.74,0.89,1.22),vec3(0.98,1.04,1.07),meadow);
+      float edge=length(p)/soilRadius+0.52*(grassPatch-0.85);
+      float cover=smoothstep(0.43,1.28,edge);
+      vec3 soil=vec3(0.135,0.084,0.049)*(0.44+0.58*grassPatch+1.15*grain.r);
+      diffuseColor.rgb=mix(soil,grass,cover);
+      diffuseColor.rgb*=0.57+0.43*smoothstep(0.08,0.88,edge);
+    `).replace('#include <aomap_fragment>',`#include <aomap_fragment>
+       reflectedLight.indirectDiffuse*=0.51;`)
+      .replace('#include <opaque_fragment>',`
+       outgoingLight=mix(outgoingLight,vec3(0.51,0.58,0.62),0.52*smoothstep(60.0,420.0,length(vViewPosition)));
+       #include <opaque_fragment>`);
+  };
+  const mesh=new THREE.Mesh(g,material);
+  mesh.receiveShadow=true;
+  return mesh;
 })();
 scene.add(ground);
-// 草地は環境光を控えめに（白っぽく飛ばず、木の影も見えるように）
-ground.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse *= 0.35;'); };
 applyTheme();
 new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);

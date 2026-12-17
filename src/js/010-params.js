@@ -34,7 +34,7 @@ const SPECIES = {
 // 樹種を選んだときにスライダーへ入れる値
 // 樹種を選んだときの初期値（その樹種らしさがいちばん出る樹齢とシード）。樹齢は各樹種の成木らしい姿になる年数、
 // シードは各3通りを描いて比べ、資料・写真の樹形にいちばん近いものを選んだ（HANDOFF.md 参照）
-const SPECIES_PRESET = { 'ケヤキ': { age: 50, seed: 12 }, 'サクラ': { age: 50, seed: 3 }, 'マツ': { age: 60, seed: 7 }, 'スギ': { age: 60, seed: 7 } };
+const SPECIES_PRESET = { 'ケヤキ': { age: 50, seed: 12 }, 'サクラ': { age: 50, seed: 7079 }, 'マツ': { age: 60, seed: 7 }, 'スギ': { age: 60, seed: 7 } };
 // 樹形だけを復元する。樹齢・シード・手描きデータ・表示設定は別に管理。
 const shapeKeys = [
   'heightScale','widthScale','crownDepth','branchDrop','leafAmount',

@@ -17,7 +17,7 @@ function shapeHabit(T,p){
   // 元のシミュレーションの次数は変更しない。
   if(pine && height>0){
     const main=py.reduce((h,y,i)=>order[i] ? h : Math.max(h,y),0);
-    if(main<0.38*height){
+    if(main<0.46*height){
       const axis=new Uint8Array(n);
       for(let i=py.indexOf(height);i>0;i=par[i]) axis[i]=1;
       const original=order.slice();
@@ -153,6 +153,25 @@ function shapeHabit(T,p){
     px[i]=px[q]+edge.x*length*scale;
     py[i]=py[q]+edge.y*length*scale;
     pz[i]=pz[q]+edge.z*length*scale;
+  }
+  // 芯が立っていても、周囲の側枝だけが水平な一段に潰れることがある。
+  // 新梢の中央80%と樹頂を調べ、潰れたときだけ成長時の高低差を戻す。
+  if(pine && age && height>0){
+    const tips=py.filter((_,i)=>young[i]<=2 && !T.broken.has(i)).sort((a,b)=>a-b);
+    if(tips.length<20) return;
+    const at=u=>tips[Math.floor(u*tips.length)];
+    const top=py.reduce((a,b)=>Math.max(a,b),0);
+    const flat=Math.max(1-smooth((at(0.9)-at(0.1))/top,0.22,0.39),
+      1-smooth(at(0.5)/top,0.26,0.39),1-smooth(top/height,0.45,0.63));
+    const weight=age*flat*0.76;
+    if(!weight) return;
+    for(let i=1;i<n;i++){
+      const q=par[i], y=source[i].y;
+      const lift=0.25*height*smooth(y/height,0.4,0.96)*smooth(py[i]/top,0.08,0.38)*(1-smooth(py[i]/top,0.62,1));
+      py[i]+=weight*lift;
+      edge.set(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]).normalize();
+      dx[i]=edge.x; dy[i]=edge.y; dz[i]=edge.z;
+    }
   }
 }
 
