@@ -57,16 +57,63 @@ const TC = (() => {
   const rebuildTop = () => { let t = 0; if (tree) for (const y of tree.py) t = Math.max(t, y); return t; };
   const straight = (h, n = 5) => Array.from({ length: n }, (_, k) => [0, +(h * k / (n - 1)).toFixed(3), 0]);
 
+  const undo=[], redo=[];
+  const snapshot=()=>JSON.stringify([P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve]);
+  function remember(state=snapshot()){
+    undo.push(state);
+    if(undo.length>60) undo.shift();
+    redo.length=0;
+  }
+  function restore(from,to){
+    if(drag || !from.length) return;
+    to.push(snapshot());
+    [P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve]=JSON.parse(from.pop());
+    redraw(); refresh(); schedule(false); msg('幹の編集履歴を反映しました');
+  }
+  $('tcundo').onclick=()=>restore(undo,redo);
+  $('tcredo').onclick=()=>restore(redo,undo);
+  $('tcflatten').onclick=()=>{
+    if(!P.trunkLocal || drag) return;
+    remember();
+    P.trunkCurve=P.trunkCurve.map((q,i)=>q.map((v,k)=>+(v-P.trunkLocal[i][k]).toFixed(6)));
+    P.trunkLocal=null;
+    redraw(); regrow(); msg('全体の曲がりを残して局所調整を解除しました');
+  };
+  const radius=$('tcradius'), layer=$('tclayer');
+  radius.oninput=()=>{ $('tcvalue').textContent=+radius.value?radius.value+'%':'1点'; redraw(); };
+  layer.onchange=()=>{
+    radius.value=layer.value==='local'?0:50;
+    radius.oninput();
+    msg(layer.value==='local'?'この調整は「局所を解除」で取り除けます':'局所の調整を残して全体を曲げます');
+  };
+
+  function updateLine(geo,points){
+    if(geo.attributes.position && geo.attributes.position.count!==points.length){
+      geo.dispose();
+      geo.deleteAttribute('position');
+    }
+    geo.setFromPoints(points);
+    geo.computeBoundingSphere();
+  }
   function redraw(){
+    $('tcundo').disabled=!undo.length || !!drag;
+    $('tcredo').disabled=!redo.length || !!drag;
+    $('tcflatten').disabled=!P.trunkLocal || !!drag;
+    for(const id of ['tcadd','tcdel','tcstraight','tcnow']) $(id).disabled=!!drag;
     const a = P.trunkCurve; if (!a) return;
     // 木全体を曲げるときは、点を結ぶ折れ線の角を丸めた線（小さな角はなめらかに、大きな角は節で折れたように）。点どうしは点線で結ぶ
     const bend = P.trunkCurveMode !== 'guide';
-    lineGeo.setFromPoints(bend ? elbowPoints(a, trunkRadiusFn(tree)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
-    cageGeo.setFromPoints(a.map(q => new THREE.Vector3(q[0], q[1], q[2]))); cage.computeLineDistances(); cage.visible = bend;
+    updateLine(lineGeo,bend ? elbowPoints(a, trunkRadiusFn(tree)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
+    updateLine(cageGeo,a.map(q => new THREE.Vector3(q[0], q[1], q[2]))); cage.computeLineDistances(); cage.visible = bend;
     const pos = new Float32Array(a.length * 3), col = new Float32Array(a.length * 3);
-    a.forEach((q, i) => { pos.set(q, i * 3); (i === 0 ? C_BASE : (drag && drag.i === i) || hover === i ? C_ON : C_PT).toArray(col, i * 3); });
+    const weights=drag?.weights || (hover>0?trunkWeights(P.trunkCurveRest,hover,+radius.value/100):[]);
+    a.forEach((q,i)=>{
+      pos.set(q,i*3);
+      (i?C_PT.clone().lerp(C_ON,weights[i]||0):C_BASE).toArray(col,i*3);
+    });
+    ptGeo.dispose();
     ptGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ptGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    ptGeo.computeBoundingSphere(); lineGeo.computeBoundingSphere();
+    ptGeo.computeBoundingSphere();
   }
   // 編集したら、カーブに沿って育て直す（カメラはそのまま）
   const regrow = () => { P.useTrunkCurve = true; tcShow(); refresh(); schedule(false); };
@@ -84,21 +131,33 @@ const TC = (() => {
   const onRay = (e, plane) => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, camera); return ray.ray.intersectPlane(plane, hit); };
   // OrbitControls より先に受け取る（capture）。点をつかんだときだけ、視点の回転を止める
   canvas.addEventListener('pointerdown', e => {
-    if (!open_ || !P.trunkCurve || e.button !== 0) return;
+    if (drag || !open_ || !P.trunkCurve || e.button !== 0) return;
     const i = pick(e); if (i < 0) return;
     e.stopImmediatePropagation(); e.preventDefault();
     const q = P.trunkCurve[i], n = camera.getWorldDirection(new THREE.Vector3());
     drag = { i, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(q[0], q[1], q[2])), moved: false };
+    if(!onRay(e,drag.plane)){drag=null;return;}
+    Object.assign(drag,{id:e.pointerId,start:hit.clone(),before:snapshot(),points:P.trunkCurve,
+      local:P.trunkLocal,detail:layer.value==='local',weights:trunkWeights(P.trunkCurveRest,i,+radius.value/100)});
     controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; redraw();
   }, true);
   canvas.addEventListener('pointermove', e => {
     if (!open_ || !P.trunkCurve) return;
     if (!drag) { const h = pick(e); if (h !== hover) { hover = h; canvas.style.cursor = h > 0 ? 'grab' : ''; redraw(); } return; }
-    if (!onRay(e, drag.plane)) return;
-    P.trunkCurve[drag.i] = [+hit.x.toFixed(3), +Math.max(0.1, hit.y).toFixed(3), +hit.z.toFixed(3)]; drag.moved = true; redraw();
+    if(e.pointerId!==drag.id || !onRay(e,drag.plane)) return;
+    const delta=hit.clone().sub(drag.start).toArray();
+    P.trunkCurve=moveTrunk(drag.points,drag.weights,delta);
+    if(drag.detail) P.trunkLocal=P.trunkCurve.map((q,i)=>q.map((v,k)=>
+      +(v-drag.points[i][k]+(drag.local?.[i][k]||0)).toFixed(6)));
+    drag.moved=true;
+    redraw();
   }, true);
-  const end = () => {
-    if (!drag) return;
+  const end = e => {
+    if (!drag || e.pointerId!==drag.id) return;
+    if(e.type==='pointercancel'){
+      P.trunkCurve=drag.points; P.trunkLocal=drag.local; drag.moved=false;
+    }
+    if(drag.moved) remember(drag.before);
     const moved = drag.moved; drag = null; controls.enabled = true; canvas.style.cursor = hover > 0 ? 'grab' : ''; redraw();
     if (moved) { regrow(); msg(P.trunkCurveMode==='guide' ? 'カーブに沿って育て直しました' : '枝葉を保って幹を曲げました'); }
   };
@@ -106,28 +165,33 @@ const TC = (() => {
 
   $('tcadd').onclick = () => {
     const a = P.trunkCurve; if (a.length >= 10) { msg('点は10個までです'); return; }
-    // いちばん長い区間の真ん中（カーブ上）に足す。形は変わらないので育て直さない
+    remember();
     const c = curveOf(a); let bi = 0, bl = -1;
     for (let i = 0; i < a.length - 1; i++) { const l = Math.hypot(a[i+1][0] - a[i][0], a[i+1][1] - a[i][1], a[i+1][2] - a[i][2]); if (l > bl) { bl = l; bi = i; } }
     const u = (bi + 0.5) / (a.length - 1), m = P.trunkCurveMode !== 'guide' ? new THREE.Vector3(...a[bi]).lerp(new THREE.Vector3(...a[bi + 1]), 0.5) : c.getPoint(u); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]);
     // 基準の形（木全体を曲げるときの元の形）にも、同じ位置に点を足す
     if (P.trunkCurveRest) { const R0 = P.trunkCurveRest, r = P.trunkCurveMode !== 'guide' ? new THREE.Vector3(...R0[bi]).lerp(new THREE.Vector3(...R0[bi + 1]), 0.5) : curveOf(R0).getPoint(u); P.trunkCurveRest.splice(bi + 1, 0, [+r.x.toFixed(3), +r.y.toFixed(3), +r.z.toFixed(3)]); }
-    redraw(); msg('点を増やしました（' + a.length + '個）');
+    if(P.trunkLocal){
+      const l=P.trunkLocal;
+      l.splice(bi+1,0,l[bi].map((v,k)=>(v+l[bi+1][k])/2));
+    }
+    redraw(); regrow(); msg('点を増やしました（' + a.length + '個）');
   };
   $('tcdel').onclick = () => {
     const a = P.trunkCurve; if (a.length <= 2) { msg('これ以上は減らせません'); return; }
     // 先端の点を残し、両隣を結ぶ線からのずれがいちばん小さい途中の点を消す
     let bi = a.length - 1, bd = Infinity;
     for (let i = 1; i < a.length - 1; i++) { const p0 = a[i-1], p1 = a[i+1], q = a[i], m = [0, 1, 2].map(k => (p0[k] + p1[k]) / 2), d = Math.hypot(q[0] - m[0], q[1] - m[1], q[2] - m[2]); if (d < bd) { bd = d; bi = i; } }
+    remember(); if(P.trunkLocal) P.trunkLocal.splice(bi,1);
     a.splice(bi, 1); if (P.trunkCurveRest) P.trunkCurveRest.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
   };
-  $('tcstraight').onclick = () => { const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
-  $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('カーブを作ったときの形に戻しました'); };
+  $('tcstraight').onclick = () => { remember(); P.trunkLocal=null; const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
+  $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; remember(); P.trunkLocal=null; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('カーブを作ったときの形に戻しました'); };
   $('tcoff').onclick = () => { P.useTrunkCurve = false; refresh(); schedule(false); close(); $('msg').textContent = '幹のカーブを使わずに育てています。描いたカーブは残っています'; };
   $('tcclose').onclick = () => close();
 
   function open(){
-    SK.close();
+    SK.close(); undo.length=redo.length=0;
     if (!P.trunkCurve) { P.trunkCurve = fromTree(); P.trunkCurveRest = P.trunkCurve.map(q => q.slice()); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
     else msg(P.useTrunkCurve ? '' : 'いまはカーブを使っていません。点を動かすと、カーブに沿って育て直します');
     if(innerWidth<600) gui.close();

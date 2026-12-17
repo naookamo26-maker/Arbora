@@ -42,7 +42,9 @@
 </div>
 <div id="tcpanel" role="dialog" aria-label="幹のカーブ">
   <b>幹のカーブ</b>
-  <p>点をドラッグして幹を曲げます。根元は固定され、曲がりはその上から徐々に反映されます。「枝葉を保つ」は今の枝葉を移動し、「育て直す」は枝葉の配置も変わります。</p>
+  <p>根元は固定。点をドラッグして曲げます。半径は幹の長さに対する割合です。</p>
+  <div class="row"><select id="tclayer" aria-label="編集対象"><option value="base">全体</option><option value="local">局所</option></select><button id="tcundo">戻す</button><button id="tcredo">やり直す</button><button id="tcflatten">局所を解除</button></div>
+  <label>影響半径 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
   <div class="row"><button id="tcadd">点を増やす</button><button id="tcdel">点を減らす</button><button id="tcstraight">まっすぐに戻す</button><button id="tcnow">元の形に戻す</button></div>
   <div class="row"><button id="tcoff">カーブを使わない</button><button class="main" id="tcclose">閉じる</button></div>
   <p id="tcmsg" role="status"></p>

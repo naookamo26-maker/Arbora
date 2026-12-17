@@ -1,7 +1,7 @@
 /* 手描きは樹種ごとに保持。従来の編集画面と derive の入力は P のままにする。 */
 const treeProject = (() => {
   const empty = () => ({
-    trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
+    trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
     crown:null, useCrown:true
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
@@ -26,7 +26,7 @@ const treeProject = (() => {
       base:Object.fromEntries(keys.map(k=>[k,P[k]])),
       edits:{
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
-          rest:P.trunkCurveRest, points:P.trunkCurve},
+          local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
         crown:{enabled:P.useCrown, outline:P.crown}
       }
     },null,2);
@@ -66,7 +66,7 @@ const treeProject = (() => {
       base=d.base;
       const t=d.edits?.trunk, c=d.edits?.crown;
       check(t?.rootLocked===true && c);
-      edit={trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
+      edit={trunkLocal:t.local??null,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
         useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
     }
     check(base && layers.has(base.species));
@@ -77,6 +77,7 @@ const treeProject = (() => {
     check(['bend','guide'].includes(edit.trunkCurveMode));
     const points=curve(edit.trunkCurve), rest=curve(edit.trunkCurveRest);
     check(points?.length===rest?.length);
+    if(edit.trunkLocal!==null) check(curve(edit.trunkLocal).length===points?.length);
     edit.crown=outline(edit.crown);
     // 全項目の検証が終わるまで編集中の木に触れない。
     layers.set(base.species,edit);
