@@ -29,9 +29,9 @@ function page(name,hint){
   };
   return group;
 }
-const growthUI=page('育成','樹種・個体を変えると手描きの形がリセットされます。');
+const growthUI=page('育成','手描きは樹種ごとに保持されます。シードや樹齢を変えて比較できます。');
 const shape=page('造形','1倍が自然な寸法です。枝のつながりと葉の配置を保ちます。');
-const drawing=page('手描き','幹の線や樹冠の輪郭を直接編集します。');
+const drawing=page('手描き','現在の木の育成・造形・手描きを保存できます。ページを閉じる前に保存してください。');
 const sceneUI=page('環境','風・光・表示を調整します。');
 function refresh(){
   syncOptions();
@@ -39,12 +39,16 @@ function refresh(){
 }
 const slider=(group,key,min,max,label,fn=re,step=0.01)=>
   group.add(P,key,min,max,step).name(label).onFinishChange(fn);
+function applyTreeChange(keepNewAge=false){
+  stopGrowth(!keepNewAge);
+  SK.close(); TC.close(); refresh(); reF();
+}
 growthUI.add(P,'species',Object.keys(SPECIES)).name('樹種').onChange(v=>{
   Object.assign(P,speciesDefaults(v));
-  resetCrown(); resetTrunkCurve(); refresh(); reF();
+  applyTreeChange(true);
 });
-const ageCtl=slider(growthUI,'age',1,150,'樹齢（年）',reF,1);
-slider(growthUI,'seed',1,9999,'個体（シード）',()=>{resetCrown();resetTrunkCurve();refresh();reF();},1);
+const ageCtl=slider(growthUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(true),1);
+slider(growthUI,'seed',1,9999,'個体（シード）',()=>applyTreeChange(),1);
 slider(growthUI,'density',0.5,1.6,'枝の密度',reF);
 growthUI.add(P,'breakage').name('成長中の枝折れ').onChange(reF);
 const blossomCtl=growthUI.add(P,'blossom').name('サクラの満開').onChange(()=>{syncOptions();re();});
@@ -72,7 +76,39 @@ const tcCtl=drawing.add(P,'useTrunkCurve').name('パスを使う').onChange(()=>
 const tcModeCtl=drawing.add(P,'trunkCurveMode',{'枝葉を保つ':'bend','育て直す':'guide'}).name('パスの反映').onChange(()=>{tcShow();TC.redraw();re();});
 const crownBtn=drawing.add({edit:()=>{if(innerWidth<600)gui.close();SK.open();}},'edit').name('樹冠の輪郭を描く');
 const crownCtl=drawing.add(P,'useCrown').name('輪郭に合わせる').onChange(reF);
+const projectFile=document.createElement('input');
+projectFile.type='file';
+projectFile.accept='.json,application/json';
+projectFile.onchange=async()=>{
+  const file=projectFile.files[0];
+  projectFile.value='';
+  if(!file) return;
+  if(file.size>1024*1024) return alert('1 MB以下の樹形JSONを選んでください。');
+  try {
+    treeProject.restore(await file.text());
+  } catch {
+    return alert('樹形を読み込めませんでした。JSONの内容とバージョンを確認してください。');
+  }
+  applyTreeChange(true);
+};
+drawing.add({save(){
+  const a=document.createElement('a');
+  const blob=new Blob([treeProject.save()],{type:'application/json'});
+  a.href=URL.createObjectURL(blob);
+  a.download='Arbora-'+P.species+'-'+P.seed+'.json';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}},'save').name('現在の木を保存（JSON）');
+drawing.add({load:()=>projectFile.click()},'load').name('木を読み込む（JSON）');
+const clearDrawing=drawing.add({clear(){
+  if(!confirm(P.species+'の幹のパスと樹冠の輪郭を消しますか？')) return;
+  treeProject.clear();
+  applyTreeChange();
+}},'clear').name('この樹種の手描きを消去');
 function tcShow(){
+  clearDrawing.show(!!(P.trunkCurve || P.crown));
   const active=!!P.trunkCurve && P.useTrunkCurve;
   tcCtl.show(!!P.trunkCurve);
   tcModeCtl.show(active);

@@ -1,0 +1,86 @@
+/* 手描きは樹種ごとに保持。従来の編集画面と derive の入力は P のままにする。 */
+const treeProject = (() => {
+  const empty = () => ({
+    trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
+    crown:null, useCrown:true
+  });
+  const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
+  for (const key of Object.keys(empty())) Object.defineProperty(P,key,{
+    enumerable:true,
+    get(){ return layers.get(P.species)[key]; },
+    set(value){ layers.get(P.species)[key]=value; }
+  });
+
+  // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
+  const limits = {
+    seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
+    widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
+    trunkThick:[.3,3], trunkBend:[0,3], knobby:[0,6], rootThick:[.2,3],
+    rootExpose:[0,3], leafAmount:[0,2.5], leafSize:[.05,.6]
+  };
+  const flags = ['breakage','blossom','roots','leaves'];
+  const keys = ['species',...Object.keys(limits),...flags];
+  function save(){
+    return JSON.stringify({
+      format:'Arbora', version:1, units:'m', axes:'XYZ-Y-up', origin:'root',
+      base:Object.fromEntries(keys.map(k=>[k,P[k]])),
+      edits:{
+        trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
+          rest:P.trunkCurveRest, points:P.trunkCurve},
+        crown:{enabled:P.useCrown, outline:P.crown}
+      }
+    },null,2);
+  }
+  function check(ok){ if(!ok) throw new Error('樹形データの形式または値が不正です'); }
+  const range=(x,min,max)=>Number.isFinite(x) && min<=x && x<=max;
+  function curve(a){
+    if(a===null) return null;
+    check(Array.isArray(a) && a.length>=2 && a.length<=10);
+    for(const p of a) check(Array.isArray(p) && p.length===3 && p.every(v=>range(v,-1000,1000)));
+    check(a[0].every(v=>v===0));
+    return a;
+  }
+  function outline(c){
+    if(c===null) return null;
+    const {n,H,L,R,age}=c;
+    check(Number.isInteger(n) && range(n,2,4096) && range(H,.01,1000) && range(age,1,150));
+    for(const side of [L,R]) check(Array.isArray(side) && side.length===n && side.every(v=>range(v,0,1000)));
+    const result={n,H,L,R,age};
+    result.top=crownTop(result);
+    return result;
+  }
+  function restore(text){
+    const d=JSON.parse(text);
+    check(d && typeof d==='object');
+    const legacy=!('format' in d || 'version' in d);
+    let base, edit;
+    if(legacy){
+      check('trunkCurve' in d || 'crown' in d);
+      const species=d.species??P.species;
+      check(layers.has(species));
+      base={...P,...(species===P.species?{}:speciesDefaults(species)),...d};
+      edit={...empty()};
+      for(const k of Object.keys(edit)) if(k in d) edit[k]=d[k];
+    } else {
+      check(d.format==='Arbora' && d.version===1 && d.units==='m' && d.axes==='XYZ-Y-up' && d.origin==='root');
+      base=d.base;
+      const t=d.edits?.trunk, c=d.edits?.crown;
+      check(t?.rootLocked===true && c);
+      edit={trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
+        useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
+    }
+    check(base && layers.has(base.species));
+    for(const [k,bounds] of Object.entries(limits)) check(range(base[k],...bounds));
+    check(Number.isInteger(base.seed) && Number.isInteger(base.age));
+    for(const k of flags) check(typeof base[k]==='boolean');
+    check(typeof edit.useCrown==='boolean' && typeof edit.useTrunkCurve==='boolean');
+    check(['bend','guide'].includes(edit.trunkCurveMode));
+    const points=curve(edit.trunkCurve), rest=curve(edit.trunkCurveRest);
+    check(points?.length===rest?.length);
+    edit.crown=outline(edit.crown);
+    // 全項目の検証が終わるまで編集中の木に触れない。
+    layers.set(base.species,edit);
+    Object.assign(P,speciesDefaults(base.species),Object.fromEntries(keys.map(k=>[k,base[k]])));
+  }
+  return {save,restore,clear(){ layers.set(P.species,empty()); }};
+})();
