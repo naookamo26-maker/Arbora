@@ -200,14 +200,14 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     }
   }
   refineWood(pos,nor,idx,stats.start,blend,channels,trunk.relief,grids,charts);
-  // 股の短辺縮約で潰れたUVだけ、実寸の三角形へ展開し直す。
+  // 短辺縮約や平滑化後に潰れ・反転が残るUVを、実寸の三角形へ展開し直す。
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
   for(let i=stats.start;i<idx.length;i+=3){
     const f=charts.get(i),a=idx[i],b=idx[i+1],c=idx[i+2];
     const u=Math.fround(f?f[0]:uv[2*a]),v=Math.fround(f?f[1]:uv[2*a+1]);
     const x=Math.fround(f?f[2]:uv[2*b])-u,y=Math.fround(f?f[3]:uv[2*b+1])-v;
     const z=Math.fround(f?f[4]:uv[2*c])-u,w=Math.fround(f?f[5]:uv[2*c+1])-v;
-    if(x*w!==y*z && Math.max(Math.abs(x),Math.abs(z),Math.abs(x-z))<=0.6) continue;
+    if(x*w>y*z && Math.max(Math.abs(x),Math.abs(z),Math.abs(x-z))<=0.6) continue;
     A.fromArray(pos,3*a);
     B.fromArray(pos,3*b).sub(A); C.fromArray(pos,3*c).sub(A);
     const len=B.length()/trunk.tile;
@@ -236,6 +236,14 @@ function compactWood(idx, channels){
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
 function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
   const strength=grids[0].barkStrength;
+  const forkUV=[];
+  for(const g of grids){
+    if(g.root) continue;
+    for(let i=g.first;i<=g.last;i++){
+      const w=THREE.MathUtils.smoothstep(g.rs[i],0.055,0.13);
+      if(w) for(let j=0;j<g.seg;j++) forkUV[g.at(i,j)]=w;
+    }
+  }
 
   // 接合前に外皮の範囲を記録し、根・細枝・股の内側は保護する。
   const mask=new Map(), smooth=THREE.MathUtils.smoothstep;
@@ -259,6 +267,7 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
     if(mid.has(id)) return;
     const v=pos.length/3;
     mid.set(id,v);
+    forkUV[v]=((forkUV[a]||0)+(forkUV[b]||0))*0.5;
     if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
     for(let j=0;j<3;j++) pos.push((pos[3*a+j]+pos[3*b+j])*0.5);
     nor.push(0,0,0);
@@ -443,6 +452,7 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
   normalize();
   for(let pass=0;pass<5;pass++){relax(nor,0.55);normalize();}
   fairForkSurface(forks,pos,nor,idx,start);
+  relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile);
   if(!strength) return;
   // マスクに触れる全ての面を保持し、辺を共有する両面を同時に分割する。
   const active=[];
