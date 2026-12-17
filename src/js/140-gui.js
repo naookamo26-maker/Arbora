@@ -41,7 +41,7 @@ const slider=(group,key,min,max,label,fn=re,step=0.01)=>
   group.add(P,key,min,max,step).name(label).onFinishChange(fn);
 function applyTreeChange(keepNewAge=false){
   stopGrowth(!keepNewAge);
-  SK.close(); TC.close(); refresh(); reF();
+  rootEditor.close(); SK.close(); TC.close(); refresh(); reF();
 }
 growthUI.add(P,'species',Object.keys(SPECIES)).name('樹種').onChange(v=>{
   Object.assign(P,speciesDefaults(v));
@@ -71,10 +71,11 @@ shape.add({reset(){
   for(const c of shape.controllersRecursive()) if(c.object===P) P[c.property]=defaults[c.property]??true;
   refresh(); reF();
 }},'reset').name('造形だけを標準に戻す');
-drawing.add({edit:()=>TC.open()},'edit').name('幹のパスを編集');
+drawing.add({edit:()=>{rootEditor.close(); TC.open();}},'edit').name('幹のパスを編集');
+const rootBtn=drawing.add({edit:()=>rootEditor.open()},'edit').name('主根を編集');
 const tcCtl=drawing.add(P,'useTrunkCurve').name('パスを使う').onChange(()=>{tcShow();re();});
 const tcModeCtl=drawing.add(P,'trunkCurveMode',{'枝葉を保つ':'bend','育て直す':'guide'}).name('パスの反映').onChange(()=>{tcShow();TC.redraw();re();});
-const crownBtn=drawing.add({edit:()=>{if(innerWidth<600)gui.close();SK.open();}},'edit').name('樹冠の輪郭を描く');
+const crownBtn=drawing.add({edit:()=>{rootEditor.close();if(innerWidth<600)gui.close();SK.open();}},'edit').name('樹冠の輪郭を描く');
 const crownCtl=drawing.add(P,'useCrown').name('輪郭に合わせる').onChange(reF);
 const projectFile=document.createElement('input');
 projectFile.type='file';
@@ -103,19 +104,20 @@ drawing.add({save(){
 }},'save').name('現在の木を保存（JSON）');
 drawing.add({load:()=>projectFile.click()},'load').name('木を読み込む（JSON）');
 const clearDrawing=drawing.add({clear(){
-  if(!confirm(P.species+'の幹のパスと樹冠の輪郭を消しますか？')) return;
+  if(!confirm(P.species+'の全シードの根・幹・樹冠の編集を消しますか？')) return;
   treeProject.clear();
   applyTreeChange();
 }},'clear').name('この樹種の手描きを消去');
 function tcShow(){
-  clearDrawing.show(!!(P.trunkCurve || P.crown));
+  rootBtn.show(P.roots);
+  clearDrawing.show(!!(P.trunkCurve || P.crown || P.rootEdits.length));
   const active=!!P.trunkCurve && P.useTrunkCurve;
   tcCtl.show(!!P.trunkCurve);
   tcModeCtl.show(active);
   bendCtl.show(!(active && P.trunkCurveMode==='guide'));
 }
 sceneUI.add(P,'person').name('人型（1.7m）').onChange(v=>{person.visible=v;shadowDirty=true;});
-sceneUI.add(P,'roots').name('根を表示').onChange(()=>{syncOptions();re();});
+sceneUI.add(P,'roots').name('根を表示').onChange(()=>{rootEditor.close();syncOptions();re();});
 sceneUI.add(P,'textures').name('樹皮と葉の質感').onChange(re);
 sceneUI.add(P,'hdriBg').name('空を表示').onChange(applyBackground);
 sceneUI.add(P,'hdri',Object.keys(HDRIS)).name('環境光').onChange(setHDRI);

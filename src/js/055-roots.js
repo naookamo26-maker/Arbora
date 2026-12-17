@@ -271,6 +271,8 @@ function growRoots(T, p, FL){
     }
     if (pts.length >= 3) roots.push({ pts, rs, nrm, depth: q.depth, id: me, parent:q.par, rise, y0: q.y0 || 0 });
   }
+  shapeRoots(roots,p,R0,S);
+  T.mainRoots=roots.filter(rt=>rt.y0);
   return roots;
 }
 

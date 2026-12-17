@@ -34,6 +34,11 @@ if(process.argv.includes('--profile')){
     trunkProfile:[[0,0],[60,90],[-30,-90],[0,0]]
   })));
 }
+if(process.argv.includes('--roots')){
+  samples.splice(0,samples.length,...Object.keys(SPECIES).map(species=>({
+    species,age:25,rootEdits:[{seed:speciesDefaults(species).seed,slot:0,angle:-16,length:150,lift:65,thickness:120,bend:-10}]
+  })));
+}
 for (const options of samples) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),breakage:false,...options});
@@ -79,6 +84,16 @@ for (const options of samples) {
       const total=weights.getX(i)+weights.getY(i)+weights.getZ(i)+weights.getW(i);
       assert.ok(Math.abs(total-1)<1e-5,'樹皮の風揺れウェイト');
     }
+  }
+  if(options.rootEdits){
+    const other=generate(p);
+    other.rig=windRigOf(other);
+    buildBranches(other,{...p,rootEdits:[{...p.rootEdits[0],seed:9999}]});
+    const first=tree.mainRoots[0], ref=other.mainRoots[0];
+    assert.equal(first.pts.length,ref.pts.length);
+    assert.ok(first.pts.some((v,i)=>v.distanceTo(ref.pts[i])>.01));
+    for(let i=1;i<tree.mainRoots.length;i++)
+      assert.deepEqual(tree.mainRoots[i].pts,other.mainRoots[i].pts);
   }
   const {roots,branches}=g.userData.junctions;
   assert.ok(roots>0 && branches>0);

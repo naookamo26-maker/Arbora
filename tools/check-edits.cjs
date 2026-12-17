@@ -100,3 +100,13 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   console.log(species,count,'分岐角の最大cos差',error);
   assert.ok(count && error<1e-4);
 }
+{
+  const {P,treeProject}=fresh();
+  P.rootEdits=[{seed:P.seed,slot:1,angle:15,length:130,lift:35,thickness:110,bend:-5}];
+  const file=treeProject.save(), other=fresh();
+  other.treeProject.restore(file);
+  assert.deepEqual(other.P.rootEdits,P.rootEdits);
+  assert.throws(()=>treeProject.restore(file.replace('"lift": 35','"lift": 500')));
+  assert.equal(treeProject.save(),file);
+  console.log('主根の復元・不正な露出値の拒否 OK');
+}

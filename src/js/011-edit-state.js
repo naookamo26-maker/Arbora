@@ -1,7 +1,7 @@
 /* 手描きは樹種ごとに保持。従来の編集画面と derive の入力は P のままにする。 */
 const treeProject = (() => {
   const empty = () => ({
-    trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
+    rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
     crown:null, useCrown:true
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
@@ -24,7 +24,7 @@ const treeProject = (() => {
     return JSON.stringify({
       format:'Arbora', version:1, units:'m', axes:'XYZ-Y-up', origin:'root',
       base:Object.fromEntries(keys.map(k=>[k,P[k]])),
-      edits:{
+      edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
         crown:{enabled:P.useCrown, outline:P.crown}
@@ -66,7 +66,7 @@ const treeProject = (() => {
       base=d.base;
       const t=d.edits?.trunk, c=d.edits?.crown;
       check(t?.rootLocked===true && c);
-      edit={trunkProfile:t.profile??null,trunkPins:t.pins??[],trunkLocal:t.local??null,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
+      edit={rootEdits:d.edits.roots??[],trunkProfile:t.profile??null,trunkPins:t.pins??[],trunkLocal:t.local??null,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
         useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
     }
     check(base && layers.has(base.species));
@@ -77,6 +77,17 @@ const treeProject = (() => {
     check(['bend','guide'].includes(edit.trunkCurveMode));
     const points=curve(edit.trunkCurve), rest=curve(edit.trunkCurveRest);
     check(points?.length===rest?.length);
+    const roots=edit.rootEdits;
+    check(Array.isArray(roots) && roots.length<=256);
+    const seen=new Set();
+    edit.rootEdits=roots.map(({seed,slot,angle,length,lift,thickness,bend})=>{
+      check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(slot) && range(slot,0,15));
+      check(range(angle,-30,30) && range(length,70,170) && range(lift,-100,100) &&
+        range(thickness,70,140) && range(bend,-25,25));
+      const key=seed+'-'+slot;
+      check(!seen.has(key)); seen.add(key);
+      return {seed,slot,angle,length,lift,thickness,bend};
+    });
     const profile=edit.trunkProfile;
     if(profile!==null) check(Array.isArray(profile) && profile.length===points?.length &&
       profile.every((q,i)=>Array.isArray(q) && q.length===2 && range(q[0],-30,60) &&
