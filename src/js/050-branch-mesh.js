@@ -121,7 +121,7 @@ function buildBranches(T, p){
     { let kk = s, i = parent >= 0 ? 1 : 0;
       while (kk >= 0) { for (let c = 0; c < 3; c++) { T.swA[kk*3+c] = PA[i][c]; T.swB[kk*3+c] = PB[i][c]; } kk = T.cont[kk]; i++; } }
 
-    // 枝の付け根。親の樹皮の模様を枝へ続けるため、付け根の数個の輪に親の樹皮UV（aUV2）を持たせる（J）。
+    // 枝の付け根。付け根の法線を親へなじませる（J）。
     // (1) 溶接：親の表面に沿わせる。主幹からの枝は1.2cm超、それ以外は1cm超で親が4角以上のとき（細い枝の断面は4角）。
     //     親と太さが近い枝（親の0.6倍以上）は溶接しない。表面に貼り付けると、幹の「肩」が帯のように見えるため。
     // (2) 埋め込み：溶接しない2cm超の枝のうち、親の軸から約40°以内に立つもの（分かれ目の主枝や、親に沿って立つ枝）は、親の中心の少し下から
@@ -185,9 +185,7 @@ function buildBranches(T, p){
         J = { PF, c: V(parent), L0: back, Lb: back + Rt * 1.5 + rb };
       }
       if (!W && !J) rs[0] = Math.min(Rt * 0.9, rb * 1.45);  // 親の中心から太めに出して、出口をなめらかに
-      if (J) { // 親の円柱座標での枝の向き（UVを枝の向きを中心に連続させ、継ぎ目をまたがないようにする）
-        J.thC = Math.atan2(d.dot(J.PF.B), d.dot(J.PF.N));
-      }
+
     }
     // 太い幹と枝は、節の間を曲線（Catmull-Rom）で2〜3分割して、折れ線のカクつきをなくす
     if (rs[0] >= 0.08 && pts.length > 2) {
@@ -240,9 +238,8 @@ function buildBranches(T, p){
     const KNb = (SPECIES[p.species]?.knob ?? 1) * relief * THREE.MathUtils.smoothstep(r0, 0.02, 0.08);
     const KN = KNb > 0.01 ? { a: KNb, sd: (p.seed * 977 + s * 131 + speciesHash(p.species) * 61) % 100003, lam: Math.min(3, Math.max(0.6, r0 * 9)), al: 0, rings: new Set() } : null;
     const base = pos.length / 3, S1 = seg + 1;
-    // 樹皮のUV：周方向は整数回で一周（継ぎ目が出ない）、長さ方向は太さに応じた大きさで繰り返す
-    // 実寸で貼る（樹種ごとの模様の大きさ）。細い枝は模様を少し縮めて、枝の太さに合わせる
-    const tileL = Math.min(BARK2.tile(BARK2_OF[p.species]), Math.max(0.1, r0 * 4)), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
+    // 周方向は整数回で一周、長さ方向は樹種ごとの実寸で繰り返す。
+    const tileL = BARK2.tile(BARK2_OF[p.species]), nU = Math.max(1, Math.round(2 * Math.PI * r0 / tileL));
     // 埋め込み・溶接の枝は、長さ方向の模様の位置を親の節にそろえて始める
     let WR = null; const wrRings = new Set();
     let N = null, vlen = J && Math.abs(J.PF.tile - tileL) < 1e-6 ? J.PF.v : 0, aJ = 0, skH = 1;
@@ -256,7 +253,7 @@ function buildBranches(T, p){
       B.crossVectors(tan, N);
       if (i) { const dl = pts[i].distanceTo(pts[i-1]); vlen += dl; aJ += dl; if (KN) KN.al += dl; }
       { const nd = nodeOf.get(pts[i]); if (nd !== undefined) FRM[nd] = { N: N.clone(), B: B.clone(), T: tan.clone(), v: vlen, tile: tileL, nU, seg, r: rs[i] }; }
-      // 親の模様の重み：付け根から L0 まで1、Lb で0。重みが0になった最初の輪まではUVを計算する（その先へ補間がにじまないように）
+      // 付け根の法線を親になじませる重み。
       // 包み込み：太い分かれ目の節から上 Lf の間は、親の表面を子の枝の断面の外形まで（親の節の太さを上限に）ふくらませる
       { const nd = nodeOf.get(pts[i]); if (nd !== undefined && forkKids.has(nd)) {
           const c = pts[i].clone(), ax = tan.clone(), Rn = rs[i], kids = [];
@@ -399,13 +396,11 @@ function buildBranches(T, p){
           // 木口のローカル座標。負の第3成分で通常の樹皮から区別する。
           const rim=i===pts.length-2 ? 1 : 0;
           uv2.push(rim*c,rim*sn,-1);
-        } else if (jOn) { // 親の樹皮UV：その点を親の円柱へ写した位置
+        } else if (jOn) { // 埋め込み部の法線を整える
           const F = J.PF, wx = px - J.c.x, wy = py - J.c.y, wz = pz - J.c.z;
           const h = wx * F.T.x + wy * F.T.y + wz * F.T.z;
           const rx = wx - F.T.x * h, ry = wy - F.T.y * h, rz = wz - F.T.z * h;
-          let th = Math.atan2(rx * F.B.x + ry * F.B.y + rz * F.B.z, rx * F.N.x + ry * F.N.y + rz * F.N.z) - J.thC;
-          th = J.thC + Math.atan2(Math.sin(th), Math.cos(th));
-          uv2.push(th / (Math.PI * 2) * F.nU, (F.v + h) / F.tile, jw);
+          uv2.push(0,0,0);
           if (!W && jw > 0) { // 埋め込みの枝：付け根の法線を親の表面の向き（親の軸からの放射方向）へ寄せ、親との境目の陰影の差をなくす
             const rl = Math.hypot(rx, ry, rz) || 1, kq = 0.6 * jw, o = nor.length - 3;
             const mx = nor[o] * (1 - kq) + rx / rl * kq, my = nor[o+1] * (1 - kq) + ry / rl * kq, mz = nor[o+2] * (1 - kq) + rz / rl * kq, ml = Math.hypot(mx, my, mz) || 1;
@@ -429,7 +424,7 @@ function buildBranches(T, p){
     }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
-      trunkGrid = {pts, rs, seg, base, barkStrength:pineAge*Math.min(1.25,relief/3), buried:!!FL?.hasRoots};
+      trunkGrid = {pts, rs, seg, base, tile:tileL, barkStrength:pineAge*Math.min(1.25,relief/3), buried:!!FL?.hasRoots};
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
         trunkGrid.relief=basalRelief(FL.roots,maxR,Math.min(0.42,FL.F*(0.23+0.31*maturity)));
@@ -452,7 +447,7 @@ function buildBranches(T, p){
   }
   // 根（055-roots.js）
   T.rootInfo = null;
-  if (p.roots) appendRoots(T, p, FL0, FRM[0], { joins, pos, nor, idx, swa, swb, uvs, col, uv2, skI, skW }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
+  if (p.roots) appendRoots(T, p, FL0, { joins, pos, nor, idx, swa, swb, uvs, col, uv2, skI, skW }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
   const g = new THREE.BufferGeometry();
   if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, [[swa,3],[swb,3],[uvs,2],[col,3],[uv2,3],[skI,4],[skW,4]]);
   if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],[swa,3],[swb,3],[uvs,2],[col,3],[uv2,3],[skI,4],[skW,4]]);

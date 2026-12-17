@@ -248,9 +248,6 @@ function barkTint(){
   return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
 }
 function applyTextures(){
-  barkMat.userData.patina.value=({サクラ:1,マツ:0.75})[P.species]*THREE.MathUtils.smoothstep(P.age,12,65) || 0;
-  barkMat.userData.barkDetail.value=({サクラ:0.26,マツ:0.34})[P.species]??0;
-  barkMat.userData.barkTile.value=BARK2.tile(bark2Name());
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
   const photo = !blooming && photoLeafOn(SPECIES[P.species]);

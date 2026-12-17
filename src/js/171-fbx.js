@@ -38,7 +38,8 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   let serial=100;
   async function mesh(name,source,count,material){
     const g=source.geometry,{position,normal,uv,color}=g.attributes;
-    const stride=position.count, total=stride*count;
+    const seams=g.userData.junctions?.seamSources;
+    const stride=seams ? g.userData.junctions.controlPoints : position.count, total=stride*count;
     const indices=g.index?.array, corners=indices?.length??stride;
     const geom=++serial, model=++serial;
     const end=begin('Geometry',id(geom),label(name,'Geometry'),'Mesh');
@@ -61,7 +62,8 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     await vectors('Vertices',position,false);
     const faces=new Int32Array(count*corners);
     for(let k=0;k<count;k++) for(let j=0;j<corners;j++){
-      const ix=k*stride+(indices?indices[j]:j);
+      const v=indices?indices[j]:j;
+      const ix=k*stride+(seams && v>=stride?seams[v-stride]:v);
       faces[k*corners+j]=j%3===2 ? ~ix : ix;
     }
     node('PolygonVertexIndex',await array(faces));
@@ -71,16 +73,22 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
       layers.push(type);
       const finish=begin(type,0);
       node('Version',101);node('Name',title);
-      node('MappingInformationType',kind==='Material'?'AllSame':'ByVertice');
-      node('ReferenceInformationType',kind==='Material'?'IndexToDirect':'Direct');
+      node('MappingInformationType',kind==='Material'?'AllSame':kind==='UV' && seams?'ByPolygonVertex':'ByVertice');
+      node('ReferenceInformationType',kind==='Material'||(kind==='UV' && seams)?'IndexToDirect':'Direct');
       return finish;
     }
     let finish=layer('Normal');await vectors('Normals',normal,true);finish();
     if(uv){
       finish=layer('UV','UVMap');
-      const coords=new Float64Array(total*2);
-      for(let k=0;k<count;k++) coords.set(uv.array,k*stride*2);
-      node('UV',await array(coords));finish();
+      if(seams){
+        node('UV',await array(new Float64Array(uv.array)));
+        node('UVIndex',await array(new Int32Array(indices)));
+      }else{
+        const coords=new Float64Array(total*2);
+        for(let k=0;k<count;k++) coords.set(uv.array,k*stride*2);
+        node('UV',await array(coords));
+      }
+      finish();
     }
     finish=layer('Color','Color');
     const colors=new Float64Array(total*4);
