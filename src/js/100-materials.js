@@ -191,7 +191,7 @@ function BARK2_FACTORY(){
       for(let i=0;i<H.length;i++)
         O[4*i+2]=255*cl(0.5+gain*(H[i]-0.65*B[i]-0.35*broad[i]));
     }
-    return { C, N, O, R, tile: S.tile };
+    return { C, N, O, R, tile: S.tile, height: H };
   }
   // 同一解像度のRGBA8画像を樹皮用に変換。単独マップは赤を使用。
   // 標準ORMの青は金属度なので無視し、内部の青には高さだけを格納する。

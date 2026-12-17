@@ -172,6 +172,22 @@ function compactWood(idx, channels){
 
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
 function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
+  const strength=grids[0].barkStrength;
+
+  // 接合前に外皮の範囲を記録し、根・細枝・股の内側は保護する。
+  const mask=new Map(), smooth=THREE.MathUtils.smoothstep;
+  if(strength) for(const g of grids){
+    if(g.root) continue;
+    for(let i=g.first;i<=g.last;i++){
+      const weight=smooth(g.rs[i],0.06,0.19);
+      if(!weight) continue;
+      for(let j=0;j<g.seg;j++){
+        const v=g.at(i,j);
+        if(!blend.has(v) && pos[3*v+1]>0)
+          mask.set(v,weight*smooth(pos[3*v+1],0,0.32));
+      }
+    }
+  }
   let count=pos.length/3;
   const mid=new Map();
   const key=(a,b)=>Math.min(a,b)*count+Math.max(a,b);
@@ -180,6 +196,7 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
     if(mid.has(id)) return;
     const v=pos.length/3;
     mid.set(id,v);
+    if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
     for(let j=0;j<3;j++) pos.push((pos[3*a+j]+pos[3*b+j])*0.5);
     nor.push(0,0,0);
     for(const [attr,size] of channels){
@@ -202,8 +219,10 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
     if(!blend.has(a)&&!blend.has(b)&&!blend.has(c)) continue;
     split(a,b); split(b,c); split(c,a);
   }
-  function triangulate(end){
-    for(let i=start;i<end;i+=3){
+  function triangulate(end,active){
+    const n=active ? active.length : (end-start)/3;
+    for(let f=0;f<n;f++){
+      const i=active ? active[f] : start+3*f;
       let a=idx[i],b=idx[i+1],c=idx[i+2];
       let x=mid.get(key(a,b)),y=mid.get(key(b,c)),z=mid.get(key(c,a));
       if(!x&&!y&&!z) continue;
@@ -215,7 +234,9 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
       else if(y) idx.push(x,b,y,x,y,c);
       else idx.push(x,b,c);
     }
-    for(const v of mid.values()) blend.add(v);
+    if(active){
+      for(let i=end;i<idx.length;i+=3) active.push(i);
+    }else for(const v of mid.values()) blend.add(v);
   }
   triangulate(end);
   // 外側の一周も含めて滑らかにし、細分割の境界に筋が残るのを防ぐ。
@@ -346,6 +367,57 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids){
   normalize();
   for(let pass=0;pass<5;pass++){relax(nor,0.55);normalize();}
   fairForkSurface(forks,pos,nor,idx,start);
+  if(!strength) return;
+  // マスクに触れる全ての面を保持し、辺を共有する両面を同時に分割する。
+  const active=[];
+  for(let i=start;i<idx.length;i+=3){
+    if(mask.has(idx[i])||mask.has(idx[i+1])||mask.has(idx[i+2])) active.push(i);
+  }
+  if(!active.length) return;
+  const limit=pos.length/3+42000;
+  for(let pass=0;pass<7;pass++){
+    count=pos.length/3;
+    mid.clear();
+    function refine(a,b){
+      const w=((mask.get(a)||0)+(mask.get(b)||0))*0.5;
+      if(w<0.08) return;
+      const step=0.018+0.058*(1-w)+0.075*smooth(pos[3*a+1]+pos[3*b+1],4,13);
+      if(A.fromArray(pos,3*a).distanceToSquared(B.fromArray(pos,3*b))<=step*step) return;
+      split(a,b);
+      const v=mid.get(key(a,b));
+
+      A.fromArray(nor,3*a).add(B.fromArray(nor,3*b)).normalize().toArray(nor,3*v);
+    }
+    for(const i of active){
+      if(pos.length/3>=limit) break;
+      const a=idx[i],b=idx[i+1],c=idx[i+2];
+      // 最長辺から割り、縦長の三角形に横縞が出るのを抑える。
+      A.fromArray(pos,3*a);B.fromArray(pos,3*b);C.fromArray(pos,3*c);
+      const x=A.distanceToSquared(B),y=B.distanceToSquared(C),z=C.distanceToSquared(A);
+      if(x>=y&&x>=z) refine(a,b);
+      else if(y>=z) refine(b,c);
+      else refine(c,a);
+    }
+    if(!mid.size) break;
+    triangulate(idx.length,active);
+  }
+  const sample=pineHeightSampler();
+  for(const [v,w] of mask){
+    A.fromArray(pos,3*v); B.fromArray(nor,3*v);
+    const h=sample(A,B);
+    A.addScaledVector(B,0.022*strength*w*(h-0.52)).toArray(pos,3*v);
+    nor.fill(0,3*v,3*v+3);
+  }
+  for(const i of active){
+    const a=idx[i],b=idx[i+1],c=idx[i+2];
+    A.fromArray(pos,3*a); B.fromArray(pos,3*b); C.fromArray(pos,3*c);
+    B.sub(A).cross(C.sub(A));
+    for(let j=i;j<i+3;j++){
+      const v=idx[j];
+      if(mask.has(v)) A.fromArray(nor,3*v).add(B).toArray(nor,3*v);
+    }
+  }
+  for(const v of mask.keys()) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);
 }
 // 細分割と平滑化で縮んだ枝の輪を、骨格の太さと実測面積から補正する。
 // 幹との境界は固定し、中点には両端の変位を補間して段差を作らない。
@@ -611,4 +683,28 @@ function cleanForkEdges(pos,idx,start,blend,forks){
     if(a!==b&&b!==c&&a!==c){idx[out++]=a;idx[out++]=b;idx[out++]=c;}
   }
   idx.length=out;
+}
+
+// 085-bark-joint.js の三平面投影と CanvasTexture の上下反転に合わせる。
+let pineHeightCache;
+function pineHeightSampler(){
+  const R=128;
+  if(!pineHeightCache){
+    const {height,tile}=BARK2.build('matsu',R);
+    pineHeightCache={height,tile};
+  }
+  const {height,tile}=pineHeightCache;
+  function read(u,v){
+    const x=u*R-0.5,y=-v*R-0.5,i=Math.floor(x),j=Math.floor(y);
+    const a=i&127,b=(i+1)&127,c=(j&127)*R,d=((j+1)&127)*R;
+    return (height[c+a]*(1-x+i)+height[c+b]*(x-i))*(1-y+j)
+      +(height[d+a]*(1-x+i)+height[d+b]*(x-i))*(y-j);
+  }
+  const warp=(x,y,z)=>x+0.14*Math.sin(y*1.5+z)+0.055*Math.sin(z*3.4);
+  return (p,n)=>{
+    const x=p.x/tile,y=p.y/tile,z=p.z/tile;
+    const u=warp(x,y,z),v=warp(y,z,x),w=warp(z,x,y);
+    const a=n.x**4,b=n.y**4,c=n.z**4;
+    return (a*read(w,v)+b*read(u,w)+c*read(u,v))/Math.max(1e-5,a+b+c);
+  };
 }

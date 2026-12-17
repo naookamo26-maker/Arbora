@@ -61,6 +61,13 @@ for (const options of cases) {
     assert.equal(a.count,count);
     assert.ok(a.array.every(Number.isFinite));
   }
+  if(species==='マツ' && p.knobby>0){
+    const weights=g.attributes.skinWeight;
+    for(let i=0;i<count;i++){
+      const total=weights.getX(i)+weights.getY(i)+weights.getZ(i)+weights.getW(i);
+      assert.ok(Math.abs(total-1)<1e-5,'樹皮の風揺れウェイト');
+    }
+  }
   const {roots,branches}=g.userData.junctions;
   assert.ok(roots>0 && branches>0);
   assert.equal(roots,tree.rootInfo.n);

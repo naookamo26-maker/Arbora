@@ -429,7 +429,7 @@ function buildBranches(T, p){
     }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
-      trunkGrid = {pts, rs, seg, base, buried:!!FL?.hasRoots};
+      trunkGrid = {pts, rs, seg, base, barkStrength:pineAge*Math.min(1.25,relief/3), buried:!!FL?.hasRoots};
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
         trunkGrid.relief=basalRelief(FL.roots,maxR,Math.min(0.42,FL.F*(0.23+0.31*maturity)));
