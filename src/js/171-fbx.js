@@ -1,4 +1,7 @@
 // FBX 7.4 binary, Y-up, centimetres. 静止メッシュをブラウザ内で生成する。
+// Maya などが使う Autodesk FBX SDK は、Blender の書き出しより厳しく構造を確かめる。
+// FileId・CreationTime・フッターの組み合わせ（SDK が照合する固定値）、ヘッダーの SceneInfo、
+// Documents・References・Definitions・Takes、空ノードの終端レコードを省かないこと。
 async function treeFBX(wood,canopy,options,progress=()=>{}){
   const encoder=new TextEncoder(), bytes=s=>encoder.encode(s);
   const u32=n=>new Uint8Array(new Uint32Array([n]).buffer);
@@ -9,7 +12,9 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   const double=x=>blob(['D',new Float64Array([x])]);
   const id=x=>blob(['L',u32(x),u32(0)]);
   const prop=x=>typeof x==='string'?blob(['S',u32(bytes(x).length),x]):
-    typeof x==='number'?blob(['I',u32(x)]):x;
+    typeof x==='number'?blob(['I',u32(x)]):
+    typeof x==='boolean'?blob(['C',x?'Y':'\0']):
+    x instanceof Uint8Array?blob(['R',u32(x.length),x]):x;
   async function array(a){
     const compressed=typeof CompressionStream!=='undefined';
     let data=blob([a]);
@@ -17,23 +22,72 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     return blob([a instanceof Int32Array?'i':'d',u32(a.length),u32(+compressed),u32(data.size),data]);
   }
   // 子ノードを追加し終えた位置をヘッダーへ記入する。
+  // 子を持つノードと、値も子も持たないノードは13バイトの終端レコードで閉じる。
   const begin=(name,...values)=>{
     const header=new Uint32Array(3), data=blob(values.map(prop));
     header[1]=values.length; header[2]=data.size;
     put(header); put(new Uint8Array([name.length])); put(bytes(name)); put(data);
     const start=offset;
-    return ()=>{if(offset!==start) put(new Uint8Array(13));header[0]=offset;};
+    return ()=>{if(offset!==start || !values.length) put(new Uint8Array(13));header[0]=offset;};
   };
   const node=(...args)=>begin(...args)();
   const label=(s,type)=>s+'\0\x01'+type;
-  const property=(name,type,...values)=>node('P',name,type,type==='int'?'Integer':'','',...values);
+  const types={int:['int','Integer'],double:['double','Number'],color:['ColorRGB','Color'],
+    enum:['enum',''],string:['KString',''],object:['object',''],compound:['Compound','']};
+  const property=(name,type,...values)=>node('P',name,...types[type],'',...values);
+  const fields=o=>{for(const [k,v] of Object.entries(o)) node(k,v);};
+  const now=new Date(), app='Arbora';
+  // SDK はこの3つ（FileId・CreationTime・フッター先頭の16バイト）の対応を確かめる。
+  const FILE_ID=new Uint8Array([40,179,42,235,182,36,204,194,191,200,176,42,169,43,252,241]);
+  const TIME_ID='1970-01-01 10:00:00:000';
+  const FOOT_ID=new Uint8Array([250,188,171,9,208,200,212,102,177,118,251,131,28,247,38,126]);
+
   let close=begin('FBXHeaderExtension');
-  node('FBXHeaderVersion',1003);node('FBXVersion',7400);node('Creator','Arbora');close();
-  close=begin('GlobalSettings');node('Version',1000);
+  node('FBXHeaderVersion',1003);node('FBXVersion',7400);node('EncryptionType',0);
+  let group=begin('CreationTimeStamp');
+  fields({Version:1000,Year:now.getFullYear(),Month:now.getMonth()+1,Day:now.getDate(),
+    Hour:now.getHours(),Minute:now.getMinutes(),Second:now.getSeconds(),Millisecond:now.getMilliseconds()});
+  group();
+  node('Creator',app);
+  group=begin('SceneInfo',label('GlobalInfo','SceneInfo'),'UserData');
+  node('Type','UserData');node('Version',100);
+  let meta=begin('MetaData');node('Version',100);
+  for(const key of ['Title','Subject','Author','Keywords','Revision','Comment']) node(key,'');
+  meta();
   let props=begin('Properties70');
-  for(const [key,value] of Object.entries({UpAxis:1,UpAxisSign:1,FrontAxis:2,FrontAxisSign:1,CoordAxis:0,CoordAxisSign:1}))
+  property('DocumentUrl','string','/Arbora.fbx');property('SrcDocumentUrl','string','/Arbora.fbx');
+  for(const prefix of ['Original','LastSaved']){
+    property(prefix,'compound');
+    property(prefix+'|ApplicationVendor','string',app);
+    property(prefix+'|ApplicationName','string',app);
+    property(prefix+'|ApplicationVersion','string','1');
+  }
+  props();group();close();
+  node('FileId',FILE_ID);node('CreationTime',TIME_ID);node('Creator',app);
+
+  close=begin('GlobalSettings');node('Version',1000);
+  props=begin('Properties70');
+  for(const [key,value] of Object.entries({UpAxis:1,UpAxisSign:1,FrontAxis:2,FrontAxisSign:1,
+    CoordAxis:0,CoordAxisSign:1,OriginalUpAxis:1,OriginalUpAxisSign:1}))
     property(key,'int',value);
-  property('UnitScaleFactor','Number',double(1));props();close();
+  property('UnitScaleFactor','double',double(1));
+  property('OriginalUnitScaleFactor','double',double(1));
+  props();close();
+
+  close=begin('Documents');node('Count',1);
+  group=begin('Document',id(1),'Scene','Scene');
+  props=begin('Properties70');property('SourceObject','object');property('ActiveAnimStackName','string','');props();
+  node('RootNode',id(0));group();close();
+  node('References');
+
+  // 葉・花のインスタンスが無ければ、モデル・ジオメトリ・マテリアルは1組だけ。
+  const sets=canopy?.count?2:1;
+  close=begin('Definitions');node('Version',100);node('Count',1+sets*3);
+  for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',sets]]){
+    group=begin('ObjectType',type);node('Count',count);group();
+  }
+  close();
+
   const objects=begin('Objects'), links=[];
   let serial=100;
   async function mesh(name,source,count,material){
@@ -111,16 +165,19 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     }
     finish();end();
     const done=begin('Model',id(model),label(name,'Model'),'Mesh');
-    node('Version',232);node('Properties70');node('Culling','CullingOff');done();
+    node('Version',232);
+    props=begin('Properties70');property('DefaultAttributeIndex','int',0);property('InheritType','enum',1);props();
+    node('Shading',true);node('Culling','CullingOff');done();
     links.push([model,0],[geom,model],[material,model]);
   }
   function material(name,hex){
     const key=++serial,c=new THREE.Color(hex);
     const done=begin('Material',id(key),label(name,'Material'),'');
     node('Version',102);node('ShadingModel','phong');
+    node('MultiLayer',0);
     const p=begin('Properties70');
-    property('DiffuseColor','Color',double(c.r),double(c.g),double(c.b));
-    property('Shininess','Number',double(2));p();done();
+    property('DiffuseColor','color',double(c.r),double(c.g),double(c.b));
+    property('Shininess','double',double(2));p();done();
     return key;
   }
   const bark=material('Bark',options.barkColor);
@@ -135,8 +192,11 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   objects();
   close=begin('Connections');
   for(const [child,parent] of links) node('C','OO',id(child),id(parent));
-  close();put(new Uint8Array(13));
-  put(new Uint8Array([250,188,171,9,208,200,212,102,177,118,251,131,28,247,38,126]));
+  close();
+  close=begin('Takes');node('Current','');close();
+  put(new Uint8Array(13));
+  // フッター: 固定の16バイト、16バイト境界までの詰め物と4バイトの0（FBX SDK の出力と同じ並び）。
+  put(FOOT_ID);
   put(new Uint8Array(16-offset%16+4));put(u32(7400));put(new Uint8Array(120));
   put(new Uint8Array([248,90,140,106,222,245,217,126,236,233,12,227,117,143,41,11]));
   if(offset>=2**32) throw new Error('FBXのサイズ上限を超えました');
