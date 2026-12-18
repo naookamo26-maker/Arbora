@@ -90,6 +90,8 @@ function surfNormal(S, x, y, z){
 //   地表に見える部分のあと、地中も「地中の根の深さ」まで少しずつ潜りながら「地中の根の長さ」だけ伸ばす（書き出しで地面を外しても根がある）
 //   根どうしは重なってよいが、めり込まないよう、近づいたら押し出す（地表ではほかの根の上へ乗り上げる向きに押す）
 function growRoots(T, p, FL){
+  // 樹齢が若くルートフレアがまだ無い木（FL が null）は、張り出しなしとして根を伸ばす
+  FL ??= { pineAge: 0, pineSupports: [] };
   const SP = SPECIES[p.species] || {}, S = rootSurface(p);
   const R = rng(p.seed * 53 + 11), R0 = T.rad[0];
   const expose = (SP.rootExpose ?? 1) * (p.rootExpose ?? 1), rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1), lift = (SP.rootLift ?? 1) * (p.rootLift ?? 1);
