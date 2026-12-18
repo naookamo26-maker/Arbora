@@ -3,7 +3,7 @@ const dir=__dirname+'/../src/js/';
 const read=f=>fs.readFileSync(dir+f,'utf8');
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(read).join('\n');
 const shapes=read('110-leaf-shapes.js').split('const LEAFTEX')[0];
-const {spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
+const {supportLongBranches,spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {supportLongBranches,spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
 // 二葉の基部を共有し、先端は分かれる。
 const needles=pineShootGeo().attributes.position;
 for(let i=0;i<144;i+=6){
@@ -167,3 +167,72 @@ function testCherryArms(height){
 }
 assert.ok(testCherryArms(3)>0);
 assert.equal(testCherryArms(10),0);
+
+// 垂直な幹と水平な細枝。長い直線には折れを入れ、両端は保つ。
+for(const pine of [false,true]){
+  const t={n:21,px:[],py:[],pz:[],dx:[],dy:[],dz:[],par:[],cont:[],rad:[]};
+  for(let i=0;i<t.n;i++){
+    t.px.push(i<10?0:(i-9)*.25);
+    t.py.push(i<10?i*.35:1.4);
+    t.pz.push(0);
+    t.par.push(i===10?4:i-1);
+    t.cont.push(i===9||i===20?-1:i+1);
+    t.rad.push(i<10?.2:.012);
+  }
+  roundGrowthTurns(t,pine,{seed:17,trunkBend:1});
+  assert.ok(Math.max(...t.px.slice(0,10).map((x,i)=>Math.hypot(x,t.pz[i])))>.14);
+  assert.ok(t.py.some((y,i)=>i>10 && Math.hypot(y-t.py[10],t.pz[i]-t.pz[10])>.055));
+  assert.ok(Math.abs(t.px[20]-t.px[10]-2.5)<1e-6);
+  assert.equal(t.py[20],t.py[10]);
+  assert.ok(Math.min(...t.py.slice(11,20))<t.py[20]-.15);
+  assert.ok(t.py[19]<t.py[20]);
+  assert.equal(t.pz[20],t.pz[10]);
+}
+
+// 同じ長さでも細すぎる横枝だけを短縮し、支える基部を太らせる。
+for(const radius of [.006,.09]){
+  const px=Array.from({length:13},(_,i)=>i*.25);
+  const t={px,cont:px.map((_,i)=>i && i<12?i+1:-1),py:px.map(()=>1),pz:px.map(()=>0),par:px.map((_,i)=>i-1),
+    rad:px.map((_,i)=>i?radius:.2),order:px.map((_,i)=>i?1:0)};
+  supportLongBranches(t,1);
+  if(radius<.01){
+    assert.ok(t.px[12]<2.7 && t.rad[1]>.025);
+    assert.ok(t.px[12]/(2*t.rad[1])<39);
+  }else{
+    assert.equal(t.px[12],3);
+    assert.equal(t.rad[1],radius);
+  }
+  assert.equal(t.rad[12],radius);
+  assert.equal(t.px[12]-t.px[11],.25);
+}
+
+// 同じ長さと元の半径で、主枝・中枝だけを補強。三次枝は短縮のみ。
+{
+  const radii=[];
+  for(const depth of [1,2,3]){
+    const px=Array.from({length:depth+40},(_,i)=>Math.max(0,i-depth+1)*.25);
+    const t={px,py:px.map(()=>1),pz:px.map(()=>0),par:px.map((_,i)=>i-1),
+      cont:px.map((_,i)=>i<depth || i===px.length-1?-1:i+1),
+      rad:px.map((_,i)=>i<depth ? .3 : .012),order:px.map((_,i)=>i?1:0)};
+    supportLongBranches(t,1);
+    radii.push(t.rad[depth]);
+    assert.equal(t.rad.at(-1),.012);
+  }
+  assert.ok(radii[0]>1.3*radii[1] && radii[1]>.012);
+  assert.equal(radii[2],.012);
+}
+
+// サクラの太い節間は両端を固定したまま中腹を反らす。細枝には重ねない。
+function cherryBow(radius,species){
+  const py=Array.from({length:11},(_,i)=>i*.08);
+  const zero=()=>py.map(()=>0);
+  const t={n:py.length,py,px:zero(),pz:zero(),dx:[],dy:[],dz:[],
+    par:py.map((_,i)=>i-1),cont:py.map((_,i)=>i===10?-1:i+1),rad:py.map(()=>radius)};
+  roundGrowthTurns(t,species==='マツ',{species,seed:17,trunkBend:1});
+  assert.equal(t.px[10],0);
+  assert.equal(t.pz[10],0);
+  return Math.hypot(t.px[2]-.4*t.px[5],t.pz[2]-.4*t.pz[5]);
+}
+assert.ok(cherryBow(.2,'サクラ')>.01);
+assert.ok(cherryBow(.02,'サクラ')<1e-6);
+assert.ok(cherryBow(.2,'マツ')<1e-6);

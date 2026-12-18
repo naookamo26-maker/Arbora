@@ -43,7 +43,8 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     g.last=g.pts.length-2;
     // 根の縦の切れ目は土に向く側に置く。
     const seam=g.root?Math.floor(g.seg/2):0;
-    g.at=(i,j)=>g.base+i*(g.seg+1)+(j+g.seg+seam)%g.seg;
+    g.at=(i,j)=>g.ring && i===0 ? g.ring[(j+g.seg)%g.seg]
+      : g.base+i*(g.seg+1)+(j+g.seg+seam)%g.seg;
     g.cut=hiddenColumn(g,parent);
     const column=(i,j)=>g.at(i,j+g.cut);
     g.faces=[];
@@ -51,7 +52,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     g.tile=trunk.tile;
     // 板根の扁平な断面も実際の周長を使い、細い根に一枚分を詰め込まない。
     g.width=[];
-    for(let i=first;i<=g.last;i++){
+    for(let i=g.ring ? 1 : first;i<=g.last;i++){
       let length=0;
       for(let j=0;j<g.seg;j++){
         const v=column(i,j);
@@ -68,7 +69,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       }
       g.width[i]=offset+width*(1-keep)+keep*repeats;
     }
-    g.wrap=g.width[first];
+    g.wrap=g.width[g.ring?1:first];
     for(let j=0;j<g.seg;j++) g.faces.push([g.at(g.last,j),g.at(g.last,j+1),g.at(g.last+1,0)]);
     g.cuts=new Set();
   }
@@ -185,8 +186,27 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     }
   }
 
+  // 先に幹の帯を割り当て、主枝・地下根が同じ区画を使わないようにする。
+  stats.extruded=0;
+  if(trunk.collar){
+    const {top,bottom,sectors}=trunk.collar;
+    for(let i=bottom-1;i<=trunk.last && trunk.pts[i].y<6*trunk.rs[0];i++)
+      for(let j=0;j<trunk.seg;j++) blend.add(trunk.at(i,j));
+    for(const {col} of sectors)
+      for(let i=bottom;i<top;i++) for(let j=col-2;j<col+2;j++) trunk.cuts.add(trunk.at(i,j));
+  }
   // 根の生成順は親が先。側根は生えた親根の断面へつなぐ。
   for(const child of children){
+    if(child.ring){
+      prepare(child,0,trunk);
+      for(const v of child.ring) blend.add(v);
+      for(let j=0;j<child.seg;j++) blend.add(child.at(1,j));
+      grids.push(child);
+      roots.set(child.id,child);
+      stats.roots++;
+      stats.extruded++;
+      continue;
+    }
     const parent=child.parentLimb || roots.get(child.parent) || trunk;
     const last=child.pts.length-2;
     const baseRow=nearest(parent,child.origin);
@@ -217,7 +237,13 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     for(let i=first;i<last;i++) for(let j=0;j<seg;j++){
       const a=at(i,j), b=at(i,j+1), c=at(i+1,j), d=at(i+1,j+1);
       if(g.cuts.has(a)) continue;
-      if((j+1)%seg===g.cut){
+      if(g.ring && i===0){
+        // 幹のUVは保ち、主根側の同じ頂点に押し出し方向のUVを割り当てる。
+        const u=uv[2*c], right=j+1===seg?g.width[1]:uv[2*d];
+        const top=uv[2*c+1], low=top-g.pts[0].distanceTo(g.pts[1])/g.tile;
+        charts.set(idx.length,[u,low,right,low,u,top]);
+        charts.set(idx.length+3,[right,low,right,top,u,top]);
+      }else if((j+1)%seg===g.cut){
         const u=uv[2*a],v=uv[2*a+1],w=uv[2*c+1];
         const right=g.width?.[i]??g.wrap, next=g.width?.[i+1]??g.wrap;
         charts.set(idx.length,[u,v,right,v,uv[2*c],w]);
@@ -239,7 +265,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       idx.push(a,b,c);
     }
   }
-  refineWood(pos,nor,idx,stats.start,blend,channels,trunk.relief,grids,charts);
+  refineWood(pos,nor,idx,stats.start,blend,channels,trunk.collar,grids,charts);
   // 短辺縮約や平滑化後に潰れ・反転が残るUVを、実寸の三角形へ展開し直す。
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
   for(let i=stats.start;i<idx.length;i+=3){
@@ -274,7 +300,7 @@ function compactWood(idx, channels){
 }
 
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
-function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
+function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const strength=grids[0].barkStrength;
   const forkUV=[];
   for(const g of grids){
@@ -409,10 +435,21 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
     }
     for(const [v,around] of adj) if(around.length) for(let j=0;j<3;j++) data[3*v+j]=tmp[3*v+j];
   }
+  // 細分化した幹の下部は稜の形状を保ち、地際と枝の接合部は十分にならす。
+  const relief=new Map();
+  const point=v=>new THREE.Vector3().fromArray(pos,3*v);
+  if(collar){
+    const R=grids[0].rs[0];
+    for(const v of adj.keys()){
+      const h=pos[3*v+1]/R;
+      if(h>.35 && h<4.6 && Math.hypot(pos[3*v],pos[3*v+2])<4*R)
+        relief.set(v, [point(v),.84*smooth(h,.35,1.5)*(1-smooth(h,3.4,4.6))]);
+    }
+  }
   for(let pass=0;pass<11;pass++) relax(pos,0.47);
   // 根の上面は幹に近いほど高く引き上げる。地際と地中は固定。
   // 共有頂点に一度だけ適用し、根と幹の境界で変位を切らない。
-  if(grids.some(g=>g.surface)){
+  if(!collar && grids.some(g=>g.surface)){
     const R=grids[0].rs[0];
     const seen=new Set();
     for(let i=start;i<idx.length;i++){
@@ -441,6 +478,7 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
   }
   // 補正した付け根を親側の面へなじませる。
   for(let pass=0;pass<7;pass++) relax(pos,0.36);
+  for(const [v,[target,w]] of relief) point(v).lerp(target,w).toArray(pos,3*v);
   // 股だけに限定して曲率の急変をならす。枝先や根張りには作用させない。
   if(forks.length){
     const local=new Float32Array(pos.length/3);
@@ -453,15 +491,6 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
       }
     }
     for(let pass=0;pass<10;pass++) relax(pos,0.42,local);
-  }
-  if(relief){
-    const seen=new Uint8Array(pos.length/3);
-    for(let i=start;i<idx.length;i++){
-      const v=idx[i];
-      if(seen[v]) continue;
-      seen[v]=1;
-      if(relief(pos,v)) blend.add(v);
-    }
   }
   // 主枝の股に残った鋭い折れの周辺だけを Loop 細分割する。
   // 面をまたいで同じ辺の中点を共有し、周囲の粗い面も同時に分ける。
@@ -538,7 +567,11 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
   }
   const normalize=()=>{for(const v of blend) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);};
   normalize();
-  for(let pass=0;pass<5;pass++){relax(nor,0.55);normalize();}
+  // 稜を横切って法線を平均しすぎると、主根の間の谷が消える。
+  const normalMask=relief.size ? new Float32Array(pos.length/3) : null;
+  if(normalMask) for(const v of adj.keys())
+    normalMask[v]=(outer.has(v)?.25:1)*(1-(relief.get(v)?.[1]??0));
+  for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
   relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile);
   if(!strength) return;

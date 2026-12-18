@@ -1,5 +1,5 @@
 // 接合・細分割後の共有頂点で処理し、根と幹の境に別の面を足さない。
-function weatherWood(g,T,p,flare,age){
+function weatherWood(g,T,p,age){
   const {position:pos,color,normal}=g.attributes;
   const R=T.rad[0], smooth=THREE.MathUtils.smoothstep;
   const amount=age*Math.sqrt(Math.min(4,p.knobby)/2);
@@ -24,31 +24,9 @@ function weatherWood(g,T,p,flare,age){
   scars.length=Math.min(12,scars.length);
   const centers=new Map();
   const changed=new Set();
-  const ribs=p.roots && p.rootSurface==='ground' ? flare?.ribs : null;
   for(let i=0;i<pos.count;i++){
     point.fromBufferAttribute(pos,i);
-    const h=point.y/R;
     let stain=0, moved=false;
-    if(ribs?.length && h>0 && h<5){
-      const r=Math.hypot(point.x,point.z)/R;
-      if(r>0.55 && r<4.8){
-        const angle=Math.atan2(point.z,point.x);
-        let crest=0;
-        for(const rib of ribs){
-          const dir=rib.a+0.15*Math.sin(h*0.88+rib.a)*smooth(h,0,2);
-          const d=(1-Math.cos(angle-dir))*Math.max(1,r*r*0.54);
-          crest=Math.max(crest,rib.strength*Math.exp(-d*13));
-        }
-        const fade=smooth(h,0,0.42)*(1-smooth(h,0.8,5))*(1-smooth(r,2,4.8));
-        const lift=smooth(r,1.05,2.25);
-        const rise=R*amount*fade*(0.37*crest-0.033);
-        point.x+=Math.cos(angle)*rise*(1-lift);
-        point.z+=Math.sin(angle)*rise*(1-lift);
-        point.y+=rise*lift;
-        stain=0.23*fade*(1-crest);
-        moved=true;
-      }
-    }
     for(const a of scars){
       const d=a.size;
       if(Math.abs(point.y-a.center.y)>2.4*d) continue;
