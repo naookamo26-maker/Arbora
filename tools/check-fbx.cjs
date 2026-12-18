@@ -11,6 +11,27 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  const b=await treeFBX(wood,leaves,{barkColor:'#765443',leafColor:'#238321'});
  const data=Buffer.from(await b.arrayBuffer());
  assert.equal(data.readUInt32LE(23),7400);
+ // Maya（FBX SDK）が求める構造: 最上位ノードの並び、終端レコード、FileId とフッターの対応。
+ const top=[], empty=[];
+ const walk=(o,end,path)=>{
+   while(o<end){
+     const next=data.readUInt32LE(o), count=data.readUInt32LE(o+4), size=data.readUInt32LE(o+8);
+     if(!next) return o+13;
+     const name=data.toString('latin1',o+13,o+13+data[o+12]), body=o+13+data[o+12]+size;
+     if(!path) top.push(name);
+     if(body<next) assert.equal(walk(body,next,path+'/'+name),next,name+' の終端');
+     else if(!count) empty.push(path+'/'+name);
+     o=next;
+   }
+   return o;
+ };
+ const footer=walk(27,data.length,'');
+ assert.deepEqual(top,['FBXHeaderExtension','FileId','CreationTime','Creator','GlobalSettings',
+   'Documents','References','Definitions','Objects','Connections','Takes']);
+ assert.deepEqual(empty,[],'値も子も無いノードには終端レコードが要る');
+ assert.ok(data.includes(Buffer.from('1970-01-01 10:00:00:000')));
+ assert.equal(data.subarray(footer,footer+16).toString('hex'),'fabcab09d0c8d466b176fb831cf7267e');
+ assert.equal(data.length-footer,16+(16-footer%16+4)+4+120+16);
  if(process.argv[2])fs.writeFileSync(process.argv[2],data);
  console.log(data.length);
 })();
