@@ -8,7 +8,11 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
    leaves.setMatrixAt(i,new THREE.Matrix4().makeTranslation(i,2,0));
    leaves.setColorAt(i,new THREE.Color(0x238321));
  }
- const b=await treeFBX(wood,leaves,{barkColor:'#765443',leafColor:'#238321'});
+ // 埋め込みテクスチャ（中身は1x1のPNG。書き出し側はバイト列をそのまま入れる）
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+ const maps={BaseColor:png,Normal:png,Roughness:png,AO:png};
+ const b=await treeFBX(wood,leaves,{barkColor:'#765443',leafColor:'#238321',
+   textures:{Bark:maps,Leaves:{BaseColor:png}}});
  const data=Buffer.from(await b.arrayBuffer());
  assert.equal(data.readUInt32LE(23),7400);
  // Maya（FBX SDK）が求める構造: 最上位ノードの並び、終端レコード、FileId とフッターの対応。
@@ -32,6 +36,10 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  assert.ok(data.includes(Buffer.from('1970-01-01 10:00:00:000')));
  assert.equal(data.subarray(footer,footer+16).toString('hex'),'fabcab09d0c8d466b176fb831cf7267e');
  assert.equal(data.length-footer,16+(16-footer%16+4)+4+120+16);
+ const count=(text)=>data.toString('latin1').split(text).length-1;
+ assert.equal(count('Arbora_Bark_Normal.png'),5,'Video と Texture のファイル名');
+ assert.equal(data.toString('latin1').split(png.toString('latin1')).length-1,5,'PNG の埋め込み');
+ for(const slot of ['DiffuseColor','NormalMap','ShininessExponent','AmbientOcclusion']) assert.ok(count(slot)>=2,slot);
  if(process.argv[2])fs.writeFileSync(process.argv[2],data);
  console.log(data.length);
 })();
