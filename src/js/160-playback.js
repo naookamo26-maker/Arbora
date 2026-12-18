@@ -18,7 +18,8 @@ $('play').onclick=()=>{
     if(playback!==run) return;
     P.age=y++;
     ageCtl.updateDisplay();
-    rebuild();
+    // 途中で作れない年があっても、ボタンが「停止」のまま固まらないように元へ戻す
+    try { rebuild(); } catch (e) { console.error(e); $('msg').textContent='成長の再生を続けられませんでした：'+e.message; stopGrowth(); rebuild(); return; }
     if(y>run.end) stopGrowth();
     else setTimeout(()=>requestAnimationFrame(step),60);
   };
