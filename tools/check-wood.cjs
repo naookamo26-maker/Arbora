@@ -39,10 +39,23 @@ if(process.argv.includes('--roots')){
     species,age:25,rootEdits:[{seed:speciesDefaults(species).seed,slot:0,angle:-16,length:150,lift:65,thickness:120,bend:-10,burial:2.7}]
   })));
 }
+// 若木にはまだ主枝・成長隆起がないため、成木の条件とは分けて確認する。
+const young=process.argv.includes('--young');
+if(young) samples.splice(0,samples.length,...Object.keys(SPECIES).flatMap(species=>
+  [1,5,10].map(age=>({species,age}))));
 for (const options of samples) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),breakage:false,...options});
   const tree=generate(p);
+  if(young){
+    tree.rig=windRigOf(tree);
+    const g=buildBranches(tree,p);
+    assert.ok(g.attributes.position.array.every(Number.isFinite));
+    assert.ok(g.attributes.normal.array.every(Number.isFinite));
+    assert.ok(g.index.array.every(i=>i<g.attributes.position.count));
+    console.log(species,p.age,g.index.count/3);
+    continue;
+  }
   if(options.breakage){
     if(options.seed==null) assert.ok(tree.broken.size>0,species);
     for(const [i,event] of tree.broken){

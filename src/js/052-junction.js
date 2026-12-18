@@ -82,7 +82,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     trunk.faces.push([bottom,trunk.at(trunk.first,j+1),trunk.at(trunk.first,j)]);
 
   // 分岐の出口に近い格子を探す。既存の切り口と重なるときは幅を縮める。
-  function opening(g, center, radius, anchor, limb){
+  function opening(g, center, radius, anchor, limb, surface){
     const row=nearest(g,anchor), n=g.seg;
     let best=Infinity, col=0;
     for(let j=0;j<n;j++){
@@ -90,9 +90,12 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       if(d<best){best=d; col=j;}
     }
     const w=Math.min(Math.floor(n/3),Math.max(1,Math.round(n*radius/(Math.PI*Math.max(1e-6,g.rs[row])))));
+    // 根の上縁と枝の下縁を幹の縦方向に伸ばし、反対側の股を残す。
+    const lower=limb && g===trunk ? 1.25 : .75;
+    const upper=surface ? 2.05 : .9;
     let lo=row, hi=row;
-    while(lo>g.first && g.pts[lo].distanceTo(g.pts[row])<radius*0.75) lo--;
-    while(hi<g.last && g.pts[hi].distanceTo(g.pts[row])<radius*0.9) hi++;
+    while(lo>g.first && g.pts[lo].distanceTo(g.pts[row])<radius*lower) lo--;
+    while(hi<g.last && g.pts[hi].distanceTo(g.pts[row])<radius*upper) hi++;
     // 近い高さの主枝が競合するときは開口の上下をずらし、横幅を優先する。
     const bottom=lo, top=hi;
     const offsets=limb ? [0,1,-1,2,-2] : [0];
@@ -203,7 +206,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     prepare(child,k,parent);
     const exit=child.pts[k];
     const anchor=child.root ? exit : child.origin.clone().lerp(exit,0.40);
-    const rim=opening(parent,exit,child.rs[k],anchor,!child.root);
+    const rim=opening(parent,exit,child.rs[k],anchor,!child.root,child.surface);
     stitch(parent,rim,child);
     grids.push(child);
     if(child.root){roots.set(child.id,child); stats.roots++;}
@@ -387,6 +390,24 @@ function refineWood(pos,nor,idx,start,blend,channels,relief,grids,charts){
     for(const [v,around] of adj) if(around.length) for(let j=0;j<3;j++) data[3*v+j]=tmp[3*v+j];
   }
   for(let pass=0;pass<11;pass++) relax(pos,0.47);
+  // 根の上面は幹に近いほど高く引き上げる。地際と地中は固定。
+  // 共有頂点に一度だけ適用し、根と幹の境界で変位を切らない。
+  if(grids.some(g=>g.surface)){
+    const R=grids[0].rs[0];
+    const seen=new Set();
+    for(let i=start;i<idx.length;i++){
+      const id=idx[i];
+      if(seen.has(id)) continue;
+      seen.add(id);
+      const y=pos[3*id+1]/R;
+      if(y<=0 || y>=3.5) continue;
+      const d=Math.hypot(pos[3*id],pos[3*id+2])/R;
+      if(d>=2.9) continue;
+      const lift=smooth(y,0,.95)*(1-smooth(y,1,3.5))*(1-smooth(d,1.05,2.9));
+      pos[3*id+1]+=.57*R*lift;
+      blend.add(id);
+    }
+  }
   restoreCollars(grids,pos,mid,count,blend);
   const forks=supportForks(grids,pos,idx,start,blend);
   // 補正した付け根を親側の面へなじませる。
@@ -570,11 +591,14 @@ function restoreCollars(grids,pos,mid,count,blend){
       const measured=Math.sqrt(area.length()/(g.seg*Math.sin(2*Math.PI/g.seg)));
       const desired=Math.max(g.rs[row],g.rs[Math.min(g.last,row+1)])*(1+0.055*fall);
       const gain=THREE.MathUtils.clamp(desired/Math.max(measured,1e-6)-1,0,0.48)*fall;
-      if(!gain) continue;
+      // 枝下には襟を残し、上側の股は広げない。
+      const axis=g.fork?.axis;
+      if(!gain && !axis) continue;
       for(let j=0;j<g.seg;j++){
         const v=g.at(row,j);
         const radial=point(v).sub(center);
-        delta.set(v,radial.multiplyScalar(gain).clampLength(0,0.35*r));
+        const below=axis?THREE.MathUtils.smoothstep(-radial.dot(axis)/r,0,.8):0;
+        delta.set(v,radial.multiplyScalar(gain+.14*below*fall).clampLength(0,0.35*r));
       }
     }
   }
@@ -601,7 +625,7 @@ function supportForks(grids,pos,idx,start,blend){
     const {origin,axis,R}=g.fork;
     const exit=g.pts[g.first].clone().sub(origin);
     const h=exit.dot(axis), side=exit.addScaledVector(axis,-h), d=side.length();
-    if(h<=0.25*R || d<0.25*R) continue;
+    if(h<=-0.2*R || d<0.25*R) continue;
     const r=Math.min(g.radius,R);
     forks.push({origin,axis,R,r,h,d,dir:side.normalize()});
   }
@@ -624,8 +648,8 @@ function supportForks(grids,pos,idx,start,blend){
       const alignment=dir.dot(radial);
       if(alignment<=0) continue;
       const offset=Math.max(0,1-alignment)*R*R/(r*r);
-      const width=Math.exp(-offset*3.2);
-      const rise=smooth(y,-3.5*r,h);
+      const width=Math.exp(-offset*2.6);
+      const rise=smooth(y,-4*r,h);
       const envelope=R*0.97+(d+0.92*r-R*0.97)*rise;
       const depth=envelope-distance;
       if(depth<=0) continue;

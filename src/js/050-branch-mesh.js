@@ -310,7 +310,7 @@ function buildBranches(T, p){
           rr = p.roots ? rr * (1 + 0.3 * FL.F * e2) : rr * (1 + 0.3 * FL.F * e2) + FL.R0 * FL.F * (2.4 * L - 0.4) * e;
           // 地下の幹を細くする。主根と幹の間の曲面は接合部の細分割で作る。
           if (p.roots && FL.hasRoots) rr *= Math.sqrt(THREE.MathUtils.smoothstep(pts[i].y, FL.yB, FL.yF));   // 根が1本も無いときは細らせない
-          if (FL.hasRoots) rr *= 1 + 0.14*e;
+          if (FL.hasRoots) rr *= 1 + 0.08*e;
           // 主根の稜線を幹の上へ細く延ばす。根ごとに高さを変える。
           if (FL.ribs && y < FL.R0*7) {
             const angle = Math.atan2(nz,nx), t=y/FL.R0;
@@ -319,7 +319,7 @@ function buildBranches(T, p){
               const c=Math.max(0,Math.cos(angle-rib.a+0.06*Math.sin(t+rib.a)));
               ridge=Math.max(ridge,rib.strength*Math.pow(c,14));
             }
-            rr += FL.R0*0.46*ridge*FL.F*Math.exp(-t*0.42)*THREE.MathUtils.smoothstep(t,0,0.7);
+            rr += FL.R0*0.32*ridge*FL.F*Math.exp(-t*0.36)*THREE.MathUtils.smoothstep(t,0,0.7);
           }
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }

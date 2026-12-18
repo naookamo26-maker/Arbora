@@ -529,3 +529,10 @@ node tools/check-wood.cjs --roots で4樹種25年の主根1を変更し、他の
 
 上面か斜めから点をドラッグして方向と長さを同時調整。ガイド点は元の主根の同じ節を追跡。ドラッグ中は点が動き、確定後に木を再構築。根パネル内の履歴は最大60操作。潜る距離は根元半径に対する水平距離（0で自動、1.5〜7倍で早めに沈める）。JSON v1 の任意値 burial。地下の選択点に破線を表示。赤い点は幹近くを除く地表の主根中心線サンプルの近接で、全交差検出・自動回避ではない。
 node tools/check-root-edit.cjs、node tools/check-wood.cjs --roots、node tools/check-edits.cjs とビルドを確認。PC 1440×900 サクラ7784で主根6の方向・長さをドラッグ操作し、潜る距離2.7倍を撮影。
+
+## v57 根の上側と主枝の下側
+
+PR #43 までのmain（22ed829）から再開。メリーランド大学の[ブナ成木の根張り](https://extension.umd.edu/resource/planting-tree-or-shrub/)と[枝の襟](https://extension.umd.edu/resource/pruning-trees-home-landscape/)を参照。写真の樹種固有の寸法は転用していない。
+050・055で幹下部と主根の二重の肥大を抑え、無効な上縁制限と定数関数を削除。052で主根の上縁と主枝の下縁へ開口を延長。地際を固定して上側の頂点を持ち上げ、枝下は襟を残す。根の衝突判定に使う半径も変わるため、同じシードでも側根の配置が変わる場合がある。
+PCでサクラ7784、50年、葉なし、同一視点で旧mainと比較。根の変化に対して枝は控えめ。次は斜めの主軸と側枝の違いを白いモデルで全周確認。若木の生成検査は node tools/check-wood.cjs --young（4樹種×1・5・10年）。FBXは node tools/check-fbx.cjs で確認。
+check-wood.cjs 通常・--roots・--young、check-root-edit.cjs、ビルド成功。サクラ7784の枝折れ有効時、分岐のUV伸長面積率は約0.19%。
