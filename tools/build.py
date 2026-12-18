@@ -80,7 +80,6 @@ def build_offline(src):
     imp = {
       "import * as THREE from 'three';": '',
       "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';": 'const { OrbitControls } = __ADD.orbit;',
-      "import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';": 'const { GLTFExporter } = __ADD.gltf;',
       "import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';": 'const { LightProbeGenerator } = __ADD.probe;',
       "import GUI from 'lil-gui';": 'const GUI = __GUI.default;',
     }
@@ -96,7 +95,7 @@ def build_offline(src):
       + 'window.__LEAFTEX__ = ' + json.dumps(leaftex) + ';\n'
       + f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n'
       + f'const __GUI = (()=>{{{gui_body}\nreturn {gui_obj};}})();\n'
-      + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ', gltf: ' + addon(J / 'exporters/GLTFExporter.js') + ', probe: ' + addon(J / 'lights/LightProbeGenerator.js') + ' };\n'
+      + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ', probe: ' + addon(J / 'lights/LightProbeGenerator.js') + ' };\n'
       + '(async () => {\n' + code + '\n})();\n')
     bundle = bundle.replace('</script', '<\\/script')
     im = re.search(r'<script type="importmap">.*?</script>\n?', src, re.S)
