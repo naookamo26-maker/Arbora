@@ -627,7 +627,13 @@ function supportForks(grids,pos,idx,start,blend){
     const h=exit.dot(axis), side=exit.addScaledVector(axis,-h), d=side.length();
     if(h<=-0.2*R || d<0.25*R) continue;
     const r=Math.min(g.radius,R);
-    forks.push({origin,axis,R,r,h,d,dir:side.normalize()});
+    const dir=side.normalize();
+    let far=g.first;
+    while(far<g.last && g.pts[far].distanceTo(origin)<5*r) far++;
+    const spread=g.pts[far].clone().sub(origin);
+    spread.addScaledVector(axis,-axis.dot(spread));
+    if(spread.length()>r && spread.dot(dir)>0) dir.lerp(spread.normalize(),.55).normalize();
+    forks.push({origin,axis,R,r,h,d,dir});
   }
   const seen=new Uint8Array(pos.length/3);
   const v=new THREE.Vector3(), radial=v.clone(), move=v.clone();
@@ -648,12 +654,12 @@ function supportForks(grids,pos,idx,start,blend){
       const alignment=dir.dot(radial);
       if(alignment<=0) continue;
       const offset=Math.max(0,1-alignment)*R*R/(r*r);
-      const width=Math.exp(-offset*2.6);
+      const width=Math.exp(-offset*1.65);
       const rise=smooth(y,-4*r,h);
       const envelope=R*0.97+(d+0.92*r-R*0.97)*rise;
       const depth=envelope-distance;
       if(depth<=0) continue;
-      const delta=Math.min(depth,0.4*r)*width*(1-smooth(y,h-r*0.45,h+r))*smooth(y,-4*r,-r);
+      const delta=Math.min(depth,0.53*r)*width*(1-smooth(y,h-r*0.45,h+r))*smooth(y,-4*r,-r);
       if(delta>best){best=delta;move.copy(radial);}
     }
     if(best>0){ v.addScaledVector(move,best).toArray(pos,3*id); blend.add(id); }

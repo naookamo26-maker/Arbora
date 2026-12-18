@@ -143,6 +143,7 @@ function generate(p){
       rad[i]+=transition*Math.max(0,support-rad[i]);
     }
   }
+  taperLongLimbs({px,py,pz,par,cont,kids,rad},p.twig);
   if(p.species==="マツ") supportPine({px,py,pz,par,rad,order:T.order,broken:T.broken});
   // 幹の太さ（倍率）：幹と枝を同じ割合で太く（細く）する。枝先の小枝（太さ twig の数倍まで）だけは元の太さへ戻していく。
   // 幹の太さの目標だけに掛けると、対数の補間で幹ばかり太くなり、枝が細く見えた（ユーザーの指摘）

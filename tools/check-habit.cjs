@@ -111,3 +111,28 @@ for(const species of ['サクラ','マツ']){
   assert.deepEqual(out.broken.get(6),t.broken.get(7));
   assert.equal(t.px.length,8);
 }
+
+// サクラ7784で最も太い側枝を追う。節番号を固定せず、基部から4mまでを比較。
+{
+  const p=derive({...P,...speciesDefaults('サクラ'),species:'サクラ',seed:7784});
+  const t=generate(p);
+  let start=-1;
+  for(let i=1;i<t.n;i++){
+    if(t.cont[t.par[i]]!==i && (start<0 || t.rad[i]>t.rad[start])) start=i;
+  }
+  const radii=[t.rad[start]];
+  let distance=0;
+  for(let i=t.cont[start];i>=0 && radii.length<5;i=t.cont[i]){
+    const q=t.par[i];
+    const step=Math.hypot(t.px[i]-t.px[q],t.py[i]-t.py[q],t.pz[i]-t.pz[q]);
+    while(radii.length<=distance+step && radii.length<5){
+      const u=(radii.length-distance)/step;
+      radii.push(t.rad[q]*(1-u)+t.rad[i]*u);
+    }
+    distance+=step;
+  }
+  console.log('サクラ7784 主枝半径 mm（1mごと）',radii.map(r=>Math.round(r*1000)));
+  assert.equal(radii.length,5);
+  for(let i=1;i<5;i++)assert.ok(radii[i]<.99*radii[i-1]);
+  assert.ok(radii[4]>.55*radii[0]);
+}

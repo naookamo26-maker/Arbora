@@ -70,3 +70,34 @@ function balanceLimbArea(rad,kids){
     for(const child of kids[i]) rad[child]*=1-(1-factor)*amount;
   }
 }
+
+// 枝の断面積だけでは分岐が少ない区間が円柱になる。実際の枝沿い距離で
+// 長い軸に勾配を与え、主幹は最初の大きい分岐より下を維持する。
+function taperLongLimbs({px,py,pz,par,cont,kids,rad},twig){
+  const smooth=THREE.MathUtils.smoothstep;
+  for(let start=0;start<rad.length;start++){
+    if(start && cont[par[start]]===start)continue;
+    let base=start;
+    if(!base){
+      while(base>=0 && !kids[base].some(k=>k!==cont[base] && rad[k]>.42*rad[base]))base=cont[base];
+      if(base<0)continue;
+    }
+    if(rad[base]<3*twig)continue;
+    const nodes=[base],dist=[0];
+    let length=0;
+    for(let i=cont[base];i>=0;i=cont[i]){
+      const q=par[i];
+      length+=Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]);
+      nodes.push(i);dist.push(length);
+    }
+    const strength=smooth(length,1.1,3.8)*smooth(rad[base],3*twig,8*twig);
+    if(!strength)continue;
+    const end=rad[nodes.at(-1)], drop=rad[base]-end;
+    for(let j=1;j<nodes.length-1;j++){
+      const i=nodes[j],u=dist[j]/length;
+      const limit=Math.min(end+drop*(1-u)**1.28,rad[nodes[j-1]]*Math.exp(-.6*(dist[j]-dist[j-1])/length));
+      rad[i]-=.86*strength*Math.max(0,rad[i]-limit);
+    }
+  }
+  for(let i=1;i<rad.length;i++)rad[i]=Math.min(rad[i],rad[par[i]]);
+}
