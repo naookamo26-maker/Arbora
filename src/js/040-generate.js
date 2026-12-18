@@ -143,14 +143,19 @@ function generate(p){
       rad[i]+=transition*Math.max(0,support-rad[i]);
     }
   }
+  taperLongLimbs({px,py,pz,par,cont,kids,rad},p.twig);
   if(p.species==="マツ") supportPine({px,py,pz,par,rad,order:T.order,broken:T.broken});
   // 幹の太さ（倍率）：幹と枝を同じ割合で太く（細く）する。枝先の小枝（太さ twig の数倍まで）だけは元の太さへ戻していく。
   // 幹の太さの目標だけに掛けると、対数の補間で幹ばかり太くなり、枝が細く見えた（ユーザーの指摘）
   { const m = p.trunkThick ?? 1;
     if (Math.abs(m - 1) > 1e-3) for (let i = 0; i < n; i++) rad[i] *= 1 + (m - 1) * THREE.MathUtils.smoothstep(rad[i], p.twig * 1.5, p.twig * 6); }
   if(p.species==="ケヤキ") balanceLimbArea(rad,kids);
+  // サクラの低い二又は量感を残し、次の分岐での過大な断面積を抑える。
+  if(p.species==="サクラ") balanceLimbArea(rad,kids,1.28);
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   if(p.species==="マツ") bendOldPine({n,px,py,pz,par,dx,dy,dz,order:T.order},p);
+  if(p.species==="サクラ" && !p.crown && !p.sim?.tc) spreadCherryArms({n,px,py,pz,par,dx,dz,cont,rad,kids},p.age);
+  if(p.species==="サクラ" || p.species==="マツ") roundGrowthTurns({n,px,py,pz,par,dx,dy,dz,cont,rad},p.species==="マツ");
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
   const tree = { scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。

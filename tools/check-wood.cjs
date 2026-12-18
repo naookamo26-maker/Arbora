@@ -39,10 +39,23 @@ if(process.argv.includes('--roots')){
     species,age:25,rootEdits:[{seed:speciesDefaults(species).seed,slot:0,angle:-16,length:150,lift:65,thickness:120,bend:-10,burial:2.7}]
   })));
 }
+// 若木にはまだ主枝・成長隆起がないため、成木の条件とは分けて確認する。
+const young=process.argv.includes('--young');
+if(young) samples.splice(0,samples.length,...Object.keys(SPECIES).flatMap(species=>
+  [1,5,10].map(age=>({species,age}))));
 for (const options of samples) {
   const {species}=options;
   const p=derive({...P,...speciesDefaults(species),breakage:false,...options});
   const tree=generate(p);
+  if(young){
+    tree.rig=windRigOf(tree);
+    const g=buildBranches(tree,p);
+    assert.ok(g.attributes.position.array.every(Number.isFinite));
+    assert.ok(g.attributes.normal.array.every(Number.isFinite));
+    assert.ok(g.index.array.every(i=>i<g.attributes.position.count));
+    console.log(species,p.age,g.index.count/3);
+    continue;
+  }
   if(options.breakage){
     if(options.seed==null) assert.ok(tree.broken.size>0,species);
     for(const [i,event] of tree.broken){
@@ -99,10 +112,13 @@ for (const options of samples) {
   assert.ok(roots>0 && branches>0);
   assert.equal(roots,tree.rootInfo.n);
   checkCore(g);
-  if(species==='ケヤキ' && options.age===36 && options.seed===12){
+  const keyaki=species==='ケヤキ' && options.age===36 && options.seed===12;
+  if(keyaki ||
+     (species==='サクラ' && p.seed===7784 && options.age===50 && options.breakage)){
+    checkForkArea(tree);
     checkFirstFork(g,tree);
   }
-  if(matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p);
+  if(matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p,tree);
   console.log(species, '根', roots, '主枝', branches);
 }
 
@@ -140,13 +156,9 @@ function checkCore(g){
   assert.equal(flat,0,'面積ゼロの三角形');
 }
 
-// 樹齢36年・シード12の比較画像と同じ範囲を検査。細枝と根元は含めない。
-function checkFirstFork(g,tree){
-  const THREE=require('three');
-  const v=g.attributes.position, indices=g.index.array;
-  const A=new THREE.Vector3(), B=A.clone(), C=A.clone(), center=A.clone();
-  const edges=new Map();
-  let sharp=0, reversed=0, faces=0, forks=0;
+// ケヤキとサクラの主幹の分岐を検査。細枝と根元は含めない。
+function checkForkArea(tree){
+  let forks=0;
   for(let node=0;node>=0 && tree.py[node]<4.5;node=tree.cont[node]){
     if(tree.kids[node].length<2) continue;
     const area=tree.kids[node].reduce((sum,j)=>sum+tree.rad[j]**2,0);
@@ -154,11 +166,38 @@ function checkFirstFork(g,tree){
     forks++;
   }
   assert.ok(forks>=2);
+}
+
+// 元の検査範囲に加え、傾いた主幹に沿った同じ幅の領域も検査する。
+function trunkRegion(tree,low,high,radius){
+  const nodes=[];
+  for(let i=0;i>=0;i=tree.cont[i]) nodes.push(i);
+  return point=>{
+    if(point.y<=low || point.y>=high) return false;
+    if(Math.hypot(point.x,point.z)<radius) return true;
+    return nodes.some((i,k)=>{
+      if(!k) return false;
+      const q=nodes[k-1], t=(point.y-tree.py[q])/(tree.py[i]-tree.py[q]);
+      if(!(t>=0 && t<=1)) return false;
+      const at=a=>a[q]+t*(a[i]-a[q]);
+      return Math.hypot(point.x-at(tree.px),point.z-at(tree.pz))<radius;
+    });
+  };
+}
+
+function checkFirstFork(g,tree){
+  const inside=trunkRegion(tree,3.35,4.95,.9);
+  const THREE=require('three');
+  const v=g.attributes.position, indices=g.index.array;
+  const A=new THREE.Vector3(), B=A.clone(), C=A.clone(), center=A.clone();
+  const edges=new Map();
+  let sharp=0, reversed=0, faces=0;
+
   for(let i=g.userData.junctions.start;i<indices.length;i+=3){
     const a=indices[i],b=indices[i+1],c=indices[i+2];
     A.fromBufferAttribute(v,a);B.fromBufferAttribute(v,b);C.fromBufferAttribute(v,c);
     center.copy(A).add(B).add(C).divideScalar(3);
-    if(center.y<=3.35 || center.y>=4.95 || Math.hypot(center.x,center.z)>=0.9) continue;
+    if(!inside(center)) continue;
     faces++;
     const n=B.sub(A).cross(C.sub(A)).normalize().clone();
     for(const [x,y] of [[a,b],[b,c],[c,a]]){
@@ -176,7 +215,7 @@ function checkFirstFork(g,tree){
 }
 
 // 描画用の切れ目を元の番号へ戻すと、FBXに渡す全三角形が一致すること。
-function checkWoodUV(g,p){
+function checkWoodUV(g,p,tree){
   const original=g.index.array.slice(), count=g.attributes.position.count;
   woodRenderUV(g);
   const {start,seamSources}=g.userData.junctions;
@@ -196,17 +235,18 @@ function checkWoodUV(g,p){
   }
   checkDensity(position,uv,ix,start,p);
   if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
-    checkCherryStretch(position,uv,ix,start);
+    checkCherryStretch(position,uv,ix,start,tree);
 }
 
 // 7784 の最初の股。三角形上のUV変換の特異値比が3を超える面積を測る。
-function checkCherryStretch(pos,uv,ix,start){
+function checkCherryStretch(pos,uv,ix,start,tree){
   const V=require('three').Vector3,A=new V(),B=new V(),C=new V(),N=new V();
+  const inside=trunkRegion(tree,1.65,3.12,1.1);
   let area=0, stretched=0;
   for(let i=start;i<ix.length;i+=3){
     const a=ix[i],b=ix[i+1],c=ix[i+2];
     A.fromBufferAttribute(pos,a);
-    if(A.y<=1.65 || A.y>=3.12 || Math.hypot(A.x,A.z)>=1.1) continue;
+    if(!inside(A)) continue;
     B.fromBufferAttribute(pos,b).sub(A); C.fromBufferAttribute(pos,c).sub(A);
     const size=N.crossVectors(B,C).length();
     const x=uv.getX(b)-uv.getX(a),y=uv.getY(b)-uv.getY(a);

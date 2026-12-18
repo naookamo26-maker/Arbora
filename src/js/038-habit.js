@@ -10,8 +10,8 @@ function shapeHabit(T,p){
   const phase=rng(p.seed*131+73)()*2*Math.PI;
   const run=new Float32Array(n);
   // 太い横枝から伸びる側枝は同じ棚を共有。方角と枝齢で棚ごとの張り出しを変える。
-  const arm=pine ? new Int32Array(n) : null;
-  const reach=pine ? new Float32Array(n) : null;
+  const arm=new Int32Array(n);
+  const reach=new Float32Array(n);
   const height=pine ? py.reduce((h,y)=>Math.max(h,y),0) : 0;
   // 元の主軸が早期に失われた個体では、生き残った樹頂への経路を主幹として扱う。
   // 元のシミュレーションの次数は変更しない。
@@ -28,10 +28,13 @@ function shapeHabit(T,p){
     }
   }
   // 枝先の新梢を数え、太い軸とそれを支える分岐を特定する。
-  const shoots=pine ? new Uint32Array(n) : null;
-  if(pine) for(let i=n-1;i>0;i--){
+  const shoots=new Uint32Array(n), remaining=new Float32Array(n);
+  for(let i=n-1;i>0;i--){
     if(young[i]<=2 && !T.broken?.has(i)) shoots[i]++;
-    shoots[par[i]]+=shoots[i];
+    const q=par[i];
+    shoots[q]+=shoots[i];
+    if(order[q]===1 && order[i]===1)
+      remaining[q]=Math.max(remaining[q],remaining[i]+source[i].distanceTo(source[q]));
   }
   const edge=new THREE.Vector3();
   for(let i=1;i<n;i++){
@@ -44,14 +47,18 @@ function shapeHabit(T,p){
     const old=smooth(young[i],1,8);
     const h=source[i].y;
     let scale=1;
-    if(pine){
-      if(level){
-        arm[i]=order[q] ? arm[q] : i;
-        if(arm[i]===i){
-          const az=Math.atan2(edge.z,edge.x);
-          reach[i]=Math.cos(az-phase)*0.68+0.32*Math.sin(az*3+phase+h);
-        }
+    // 主枝ごとに同じ開放方向を共有。枝の実長に対する位置で自重と先端の立ち上がりを分ける。
+    if(level){
+      arm[i]=order[q] ? arm[q] : i;
+      if(arm[i]===i){
+        const az=Math.atan2(edge.z,edge.x);
+        reach[i]=Math.cos(az-phase)*0.68+0.32*Math.sin(az*3+phase+h);
       }
+    }
+    const base=arm[i], spread=reach[base];
+    const span=run[i]+remaining[i], u=(run[i]-.5*length)/span;
+    const bearing=level===1 ? age*smooth(span,1.2,4)*smooth(shoots[base],2,26) : 0;
+    if(pine){
       // 幹は個体固有の向きに緩く偏り、数年分の伸長で向きを戻す。
       if(level===0){
         const sway=age*p.trunkBend*(0.18+0.37*Math.sin(h*0.64+phase)+0.12*Math.sin(h*1.21-phase));
@@ -75,16 +82,11 @@ function shapeHabit(T,p){
         if(order[q]===level && old){
           edge.lerp(new THREE.Vector3(dx[q],dy[q],dz[q]),0.25*old*age);
         }
-        const base=arm[i], spread=reach[base];
         const mature=age*smooth(young[base],4,18);
-        const load=mature*smooth(run[i],0.35,3.6)*old;
         if(level===1){
-          edge.y-=load*low*(0.19+0.10*spread)*smooth(py[q],2,5);
-          // 長い枝は節ごとに少し向きを変え、先で再び持ち上がる。
-          const turn=load*0.18*Math.sin(run[i]*1.32+phase+base);
-          const x=edge.x;
-          edge.x-=turn*edge.z;
-          edge.z+=turn*x;
+          // 低い棚ほど元から張り出し、先端だけを光に向ける。
+          const shelf=bearing*low*smooth(py[q],1.3,4);
+          edge.y+=shelf*(.42*smooth(u,.52,.9)-old*(.29+.16*spread)*smooth(u,.04,.4));
         }else{
           const rise=py[q]-py[base];
           edge.y-=mature*old*transition*THREE.MathUtils.clamp(rise*0.14,-0.23,0.32);
@@ -94,7 +96,7 @@ function shapeHabit(T,p){
           const wood=mature*old*mass;
           // 年輪の古い横枝が荷重で下がり、分岐を経て上へ返す。
           const along=run[i]-length*0.5;
-          const sweep=along*(0.96+0.16*spread)+phase+base*2.4;
+          const sweep=(level===1 ? u*4.2 : along*.96)+phase+base*2.4;
           const flex=wood*smooth(along,0,0.95)*smooth(py[q],1.5,3);
           const turn=flex*(0.23*Math.cos(sweep)+0.09*Math.sin(sweep*1.7));
           const x=edge.x;
@@ -126,17 +128,26 @@ function shapeHabit(T,p){
       }
     }else if(!level){
       // 低い幹は株ごとに異なる向きへ傾く。
-      const lean=age*p.trunkBend*smooth(h,0,1.8)*0.18;
-      const twist=phase+0.78*h;
+      const lean=age*p.trunkBend*smooth(h,0,1.8)*.38;
+      const twist=phase+0.43*h;
       edge.x+=Math.cos(twist)*lean*1.45;
       edge.z+=Math.sin(twist)*lean*1.45;
     }else{
       // 太い腕から上へ返す若枝。短枝の節間は詰め、樹冠の上端ほど伸びを抑える。
       const exposed=smooth(h,0.34*p.H,0.86*p.H);
       const load=old*open*(0.12+0.22*p.bend);
-      const arm=smooth(run[i],0.6,3.5)*(1-smooth(run[i],5,9));
-      const weight=level===1 ? 0.36*arm*smooth(py[q],1.6,4) : 0;
-      edge.y-=load*(0.52+0.48*exposed+weight);
+      edge.y-=load*(0.52+0.48*exposed);
+      if(bearing){
+        // 低い主枝は外へ弧を描き、上の枝は樹冠の芯として高さを保つ。
+        const low=1-smooth(source[par[base]].y/p.H,.22,.68);
+        const arc=bearing*low*(.7+.3*spread);
+        const out=smooth(u,.03,.32)*(1-smooth(u,.48,.86));
+        edge.y+=arc*(.48*smooth(u,.52,.94)-.62*old*out*open);
+        const turn=arc*.37*Math.sin(phase+base*2.4+u*3.8);
+        const x=edge.x;
+        edge.x-=turn*edge.z;
+        edge.z+=turn*x;
+      }
       edge.y+=(1-old)*(0.12+0.24*p.upright);
       scale=1-age*((level===1?0.12:0.21)+0.12*exposed);
     }
@@ -212,15 +223,17 @@ function bendOldPine(T,p){
   const {px,py,pz,par,order,dx,dy,dz}=T;
   const R=rng(p.seed*731+97), angle=R()*Math.PI*2;
   const x=Math.cos(angle), z=Math.sin(angle);
-  const span=2.8+1.2*R(), shift=0.7+R()*0.5;
+  const height=py.reduce((h,y)=>Math.max(h,y),0);
+  const span=height*(.44+.12*R()), shift=span*(.18+.1*R());
+  if(span<1) return;
   const ox=new Float32Array(T.n), oz=new Float32Array(T.n);
   const arch=u=>u>0 && u<1 ? Math.sin(Math.PI*u)**2 : 0;
   for(let i=1;i<T.n;i++){
     const q=par[i];
     if(order[i]===0){
       const h=py[i];
-      const a=0.41*arch(h/span)-0.32*arch((h-span*0.75)/(span*1.23));
-      const b=0.28*arch((h-shift)/(span*1.18));
+      const a=span*(.14*arch(h/span)-.08*arch((h-span*.75)/(span*1.23)));
+      const b=span*.065*arch((h-shift)/(span*1.18));
       ox[i]=amount*(x*a-z*b);
       oz[i]=amount*(z*a+x*b);
     }else{

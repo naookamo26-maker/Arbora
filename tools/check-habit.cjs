@@ -3,7 +3,7 @@ const dir=__dirname+'/../src/js/';
 const read=f=>fs.readFileSync(dir+f,'utf8');
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(read).join('\n');
 const shapes=read('110-leaf-shapes.js').split('const LEAFTEX')[0];
-const {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
+const {spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
 // 二葉の基部を共有し、先端は分かれる。
 const needles=pineShootGeo().attributes.position;
 for(let i=0;i<144;i+=6){
@@ -43,6 +43,7 @@ for(const species of ['サクラ','マツ']){
       const geo=speciesLeafGeo(SPECIES[species],bloom);
       assert.ok(geo.attributes.color && geo.attributes.normal.array.every(Number.isFinite));
       const flowers=leafMatrices(t,bloom);
+      console.log('満開の花房',seed,flowers.length);
       if(seed===defaults.seed) assert.ok(flowers.length>18000,'満開時の花房数');
       assert.ok(flowers.length>0 && flowers.length*geo.attributes.position.count/3<1450000);
       assert.ok(flowers.every(m=>m.elements.every(Number.isFinite)));
@@ -111,3 +112,58 @@ for(const species of ['サクラ','マツ']){
   assert.deepEqual(out.broken.get(6),t.broken.get(7));
   assert.equal(t.px.length,8);
 }
+
+// サクラ7784で最も太い側枝を追う。節番号を固定せず、基部から4mまでを比較。
+{
+  const p=derive({...P,...speciesDefaults('サクラ'),species:'サクラ',seed:7784});
+  const t=generate(p);
+  let start=-1;
+  for(let i=1;i<t.n;i++){
+    if(t.cont[t.par[i]]!==i && (start<0 || t.rad[i]>t.rad[start])) start=i;
+  }
+  const radii=[t.rad[start]];
+  let distance=0;
+  for(let i=t.cont[start];i>=0 && radii.length<5;i=t.cont[i]){
+    const q=t.par[i];
+    const step=Math.hypot(t.px[i]-t.px[q],t.py[i]-t.py[q],t.pz[i]-t.pz[q]);
+    while(radii.length<=distance+step && radii.length<5){
+      const u=(radii.length-distance)/step;
+      radii.push(t.rad[q]*(1-u)+t.rad[i]*u);
+    }
+    distance+=step;
+  }
+  console.log('サクラ7784 主枝半径 mm（1mごと）',radii.map(r=>Math.round(r*1000)));
+  assert.equal(radii.length,5);
+  for(let i=1;i<5;i++)assert.ok(radii[i]<.99*radii[i-1]);
+  assert.ok(radii[4]>.55*radii[0]);
+}
+
+// 屈曲した成長軸に付いた側枝。分岐の位置だけを追従させ、枝の相対形状を保つ。
+function testGrowthTurn(pine){
+  const t={n:5,px:[0,0,.6,-1,-2],py:[0,1,1.8,1,1],pz:[0,0,0,0,0],
+    par:[-1,0,1,1,3],cont:[1,2,-1,4,-1],rad:[.3,.2,.15,.09,.05],
+    dx:[],dy:[],dz:[]};
+  roundGrowthTurns(t,pine);
+  assert.deepEqual([t.px[0],t.py[0],t.px[2],t.py[2]],[0,0,.6,1.8]);
+  for(const i of [3,4]){
+    assert.ok(Math.abs(t.px[i]-t.px[1]+i-2)<1e-6);
+    assert.equal(t.py[i],t.py[1]);
+  }
+  return t.px[1];
+}
+const pineTurn=testGrowthTurn(true);
+assert.ok(pineTurn>0 && testGrowthTurn(false)>pineTurn);
+
+// 同じ方角の主枝は高さが近い時だけ開き、枝長と側枝の相対位置を保つ。
+function testCherryArms(height){
+  const t={n:5,px:[0,0,5,5,6],py:[0,2,3,height,4],pz:[0,0,0,0,0],
+    par:[-1,0,1,1,2],cont:[1,-1,-1,-1,-1],rad:[.4,.3,.2,.2,.04],
+    kids:[[1],[2,3],[4],[],[]],dx:[0,0,1,1,1],dz:[0,0,0,0,0]};
+  spreadCherryArms(t,50);
+  for(const i of [2,3]) assert.ok(Math.abs(Math.hypot(t.px[i],t.pz[i])-5)<1e-6);
+  assert.equal(t.px[4]-t.px[2],1);
+  assert.equal(t.pz[4],t.pz[2]);
+  return Math.abs(t.pz[2]-t.pz[3]);
+}
+assert.ok(testCherryArms(3)>0);
+assert.equal(testCherryArms(10),0);
