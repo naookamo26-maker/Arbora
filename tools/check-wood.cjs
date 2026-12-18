@@ -112,8 +112,11 @@ for (const options of samples) {
   assert.ok(roots>0 && branches>0);
   assert.equal(roots,tree.rootInfo.n);
   checkCore(g);
-  if(species==='ケヤキ' && options.age===36 && options.seed===12){
-    checkFirstFork(g,tree);
+  const keyaki=species==='ケヤキ' && options.age===36 && options.seed===12;
+  if(keyaki) checkKeyakiArea(tree);
+  if(keyaki ||
+     (species==='サクラ' && p.seed===7784 && options.age===50 && options.breakage)){
+    checkFirstFork(g);
   }
   if(matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p);
   console.log(species, '根', roots, '主枝', branches);
@@ -154,12 +157,8 @@ function checkCore(g){
 }
 
 // 樹齢36年・シード12の比較画像と同じ範囲を検査。細枝と根元は含めない。
-function checkFirstFork(g,tree){
-  const THREE=require('three');
-  const v=g.attributes.position, indices=g.index.array;
-  const A=new THREE.Vector3(), B=A.clone(), C=A.clone(), center=A.clone();
-  const edges=new Map();
-  let sharp=0, reversed=0, faces=0, forks=0;
+function checkKeyakiArea(tree){
+  let forks=0;
   for(let node=0;node>=0 && tree.py[node]<4.5;node=tree.cont[node]){
     if(tree.kids[node].length<2) continue;
     const area=tree.kids[node].reduce((sum,j)=>sum+tree.rad[j]**2,0);
@@ -167,6 +166,15 @@ function checkFirstFork(g,tree){
     forks++;
   }
   assert.ok(forks>=2);
+}
+
+function checkFirstFork(g){
+  const THREE=require('three');
+  const v=g.attributes.position, indices=g.index.array;
+  const A=new THREE.Vector3(), B=A.clone(), C=A.clone(), center=A.clone();
+  const edges=new Map();
+  let sharp=0, reversed=0, faces=0;
+
   for(let i=g.userData.junctions.start;i<indices.length;i+=3){
     const a=indices[i],b=indices[i+1],c=indices[i+2];
     A.fromBufferAttribute(v,a);B.fromBufferAttribute(v,b);C.fromBufferAttribute(v,c);
