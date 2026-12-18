@@ -2,8 +2,8 @@
 // Maya などが使う Autodesk FBX SDK は、Blender の書き出しより厳しく構造を確かめる。
 // FileId・CreationTime・フッターの組み合わせ（SDK が照合する固定値）、ヘッダーの SceneInfo、
 // Documents・References・Definitions・Takes、空ノードの終端レコードを省かないこと。
-// options.textures = {Bark:{DiffuseColor,NormalMap,ShininessExponent}, Leaves:{…}} の PNG（Uint8Array）は
-// Video の Content に埋め込み、Texture をマテリアルの各プロパティへつなぐ（Blender の書き出しと同じ対応）。
+// options.textures = {Bark:{BaseColor,Normal,Roughness,AO}, Leaves:{…}} の PNG（Uint8Array）は
+// 一般的な PBR の1枚ずつの構成で Video の Content に埋め込み、Texture をマテリアルのプロパティへつなぐ。
 async function treeFBX(wood,canopy,options,progress=()=>{}){
   const encoder=new TextEncoder(), bytes=s=>encoder.encode(s);
   const u32=n=>new Uint8Array(new Uint32Array([n]).buffer);
@@ -185,10 +185,14 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     property('DiffuseColor','color',double(c.r),double(c.g),double(c.b));
     property('NormalMap','vector',double(0),double(0),double(0));
     property('Shininess','double',double(2));
-    property('ShininessExponent','double',double(2));p();done();
-    for(const [slot,png] of Object.entries(images||{})) if(png) texture(name+'_'+slot,png,key,slot);
+    property('ShininessExponent','double',double(2));
+    property('AmbientOcclusion','double',double(1));p();done();
+    for(const [map,png] of Object.entries(images||{})) if(png) texture(name+'_'+map,png,key,SLOTS[map]);
     return key;
   }
+  // PBR の各マップをつなぐ FBX のプロパティ。粗さは Blender などと同じく ShininessExponent に置く。
+  // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。
+  const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion'};
   // 埋め込み画像（Video）と、それをマテリアルに貼る Texture。Maya は FBX と同じ場所の .fbm フォルダへ取り出す。
   function texture(name,png,parent,slot){
     const file='Arbora_'+name+'.png', video=++serial, key=++serial;
@@ -228,8 +232,9 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   return blob(parts);
 }
 
-// 画面の樹皮・葉のマテリアルから、FBXに埋め込むPNGを作る。
-// 色は「マップ×色味×AO」を焼き込み（Phong には AO の入れ先が無いため）、粗さは three.js と同じ G チャンネルを使う。
+// 画面の樹皮・葉のマテリアルから、FBXに埋め込む PBR のマップ（BaseColor・Normal・Roughness・AO）を作る。
+// BaseColor は画面と同じ色になるよう色味を掛ける。Normal は OpenGL 形式（緑が上）。
+// Roughness と AO は three.js と同じく、それぞれのマップの G と R チャンネルを白黒にする。
 async function fbxTextures(mat,tint){
   if(!mat.map) return null;
   const pixels=t=>{
@@ -247,22 +252,20 @@ async function fbxTextures(mat,tint){
   const linear=c=>c<0.04045?c/12.92:((c+0.055)/1.055)**2.4;
   const srgb=c=>c<0.0031308?c*12.92:1.055*c**(1/2.4)-0.055;
   const toLinear=new Float32Array(256).map((_,i)=>linear(i/255));
-  const color=pixels(mat.map), {width,height}=color, d=color.data;
-  const ao=mat.aoMap && pixels(mat.aoMap);
-  const same=a=>a && a.width===width && a.height===height;
-  const k=[tint.r,tint.g,tint.b];
+  const color=pixels(mat.map), d=color.data, k=[tint.r,tint.g,tint.b];
   for(let i=0;i<d.length;i+=4){
-    const shade=same(ao) ? 1-mat.aoMapIntensity*(1-ao.data[i]/255) : 1;
-    for(let c=0;c<3;c++) d[i+c]=255*srgb(Math.min(1,toLinear[d[i+c]]*k[c]*shade));
+    for(let c=0;c<3;c++) d[i+c]=255*srgb(Math.min(1,toLinear[d[i+c]]*k[c]));
     d[i+3]=255;
   }
-  const out={DiffuseColor:await png(color)};
-  if(mat.normalMap) out.NormalMap=await png(pixels(mat.normalMap));
-  if(mat.roughnessMap){
-    const r=pixels(mat.roughnessMap), e=r.data;
-    for(let i=0;i<e.length;i+=4){const v=Math.min(255,e[i+1]*mat.roughness);e[i]=e[i+1]=e[i+2]=v;e[i+3]=255;}
-    out.ShininessExponent=await png(r);
-  }
+  const gray=(t,channel,scale=1)=>{
+    const r=pixels(t), e=r.data;
+    for(let i=0;i<e.length;i+=4){const v=Math.min(255,e[i+channel]*scale);e[i]=e[i+1]=e[i+2]=v;e[i+3]=255;}
+    return png(r);
+  };
+  const out={BaseColor:await png(color)};
+  if(mat.normalMap) out.Normal=await png(pixels(mat.normalMap));
+  if(mat.roughnessMap) out.Roughness=await gray(mat.roughnessMap,1,mat.roughness);
+  if(mat.aoMap) out.AO=await gray(mat.aoMap,0);
   return out;
 }
 
