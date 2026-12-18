@@ -1,14 +1,13 @@
 /* ---------- 風（骨）：幹と主枝を骨で大きくゆっくり揺らす ----------
    風の揺れは2段に分ける。
    - 骨（ここ）：幹と主枝クラスだけに骨を入れ、CPU で毎フレーム骨を回す。大きく、ゆっくり揺れる。
-     骨の数は全部で WIND_MAX_BONES 本まで（スマホでも軽い）。骨は THREE.Bone の親子構造で、
-     glb 書き出しでもそのまま skin（JOINTS_0 / WEIGHTS_0）として出せる。
+     骨の数は全部で WIND_MAX_BONES 本まで（スマホでも軽い）。骨は THREE.Bone の親子構造。
    - 頂点シェーダー（080-wind.js）：細い枝と葉を、骨の動きの上に細かく速くそよがせる。
    枝メッシュは THREE.SkinnedMesh（頂点ごとに最大2本の骨を混ぜる）。
    葉は InstancedMesh のままなので、葉ごとに1本の骨の番号を持たせ、シェーダーで骨の行列を読む。 */
 const WIND_MAX_BONES = 48, WIND_MAX_LIMBS = 12;
 
-// 木の形から骨の配置を決める（THREE のオブジェクトは作らない。書き出しでも同じ配置から骨を作り直す）
+// 木の形から骨の配置を決める（THREE のオブジェクトは作らない）
 function windRigOf(T){
   const { n, px, py, pz, par, cont, rad } = T;
   const R0 = rad[0];
@@ -92,7 +91,7 @@ function windRigOf(T){
   return { bones, chains, chainOf, ringSkin, leafBone, isBoneChain: s => chainOf.has(s) };
 }
 
-// 配置から THREE.Bone の親子を作る。位置は親からの相対（glTF でもそのまま使える）
+// 配置から THREE.Bone の親子を作る。位置は親からの相対
 function windSkeletonOf(rig){
   const B = rig.bones.map(b => { const o = new THREE.Bone(); o.name = b.name; return o; });
   rig.bones.forEach((b, i) => {
