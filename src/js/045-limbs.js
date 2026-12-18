@@ -101,3 +101,39 @@ function taperLongLimbs({px,py,pz,par,cont,kids,rad},twig){
   }
   for(let i=1;i<rad.length;i++)rad[i]=Math.min(rad[i],rad[par[i]]);
 }
+
+// 同じ成長軸の急な折れを前後の節に分散。側枝は親の移動を引き継ぎ、
+// 分岐角を丸めない。根元と先端を固定し、手描き編集より先に適用する。
+function roundGrowthTurns({n,px,py,pz,par,dx,dy,dz,cont,rad},pine){
+  const V=i=>new THREE.Vector3(px[i],py[i],pz[i]);
+  const smooth=THREE.MathUtils.smoothstep, shift=new Array(n);
+  for(let pass=0;pass<2;pass++){
+    for(let i=1;i<n;i++){
+      const q=par[i], j=cont[i];
+      shift[i]=null;
+      if(cont[q]!==i || j<0 || rad[i]<=.035) continue;
+      const a=V(q).sub(V(i)), b=V(j).sub(V(i));
+      const l=a.length(), r=b.length();
+      if(Math.min(l,r)<1e-5) continue;
+      const turn=1+a.dot(b)/(l*r);
+      const w=(pine ? .32 : .55)*smooth(rad[i],.035,.12)*smooth(turn,.008,.22);
+      if(!w) continue;
+      shift[i]=a.lerp(b,l/(l+r)).multiplyScalar(w)
+        .clampLength(0,Math.min(.45*rad[i],.22*l,.22*r));
+    }
+    const inherited=new Array(n);
+    for(let i=1;i<n;i++){
+      const q=par[i];
+      inherited[i]=cont[q]===i?inherited[q]:shift[q];
+      const d=inherited[i];
+      if(d) shift[i]=shift[i]?shift[i].add(d):d;
+      if(shift[i]){
+        px[i]+=shift[i].x; py[i]+=shift[i].y; pz[i]+=shift[i].z;
+      }
+      if(shift[i]!==shift[q]){
+        const axis=V(i).sub(V(q)).normalize();
+        dx[i]=axis.x;dy[i]=axis.y;dz[i]=axis.z;
+      }
+    }
+  }
+}

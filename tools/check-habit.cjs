@@ -3,7 +3,7 @@ const dir=__dirname+'/../src/js/';
 const read=f=>fs.readFileSync(dir+f,'utf8');
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(read).join('\n');
 const shapes=read('110-leaf-shapes.js').split('const LEAFTEX')[0];
-const {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
+const {roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
 // 二葉の基部を共有し、先端は分かれる。
 const needles=pineShootGeo().attributes.position;
 for(let i=0;i<144;i+=6){
@@ -136,3 +136,19 @@ for(const species of ['サクラ','マツ']){
   for(let i=1;i<5;i++)assert.ok(radii[i]<.99*radii[i-1]);
   assert.ok(radii[4]>.55*radii[0]);
 }
+
+// 屈曲した成長軸に付いた側枝。分岐の位置だけを追従させ、枝の相対形状を保つ。
+function testGrowthTurn(pine){
+  const t={n:5,px:[0,0,.6,-1,-2],py:[0,1,1.8,1,1],pz:[0,0,0,0,0],
+    par:[-1,0,1,1,3],cont:[1,2,-1,4,-1],rad:[.3,.2,.15,.09,.05],
+    dx:[],dy:[],dz:[]};
+  roundGrowthTurns(t,pine);
+  assert.deepEqual([t.px[0],t.py[0],t.px[2],t.py[2]],[0,0,.6,1.8]);
+  for(const i of [3,4]){
+    assert.ok(Math.abs(t.px[i]-t.px[1]+i-2)<1e-6);
+    assert.equal(t.py[i],t.py[1]);
+  }
+  return t.px[1];
+}
+const pineTurn=testGrowthTurn(true);
+assert.ok(pineTurn>0 && testGrowthTurn(false)>pineTurn);

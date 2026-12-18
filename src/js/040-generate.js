@@ -154,6 +154,7 @@ function generate(p){
   if(p.species==="サクラ") balanceLimbArea(rad,kids,1.28);
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   if(p.species==="マツ") bendOldPine({n,px,py,pz,par,dx,dy,dz,order:T.order},p);
+  if(p.species==="サクラ" || p.species==="マツ") roundGrowthTurns({n,px,py,pz,par,dx,dy,dz,cont,rad},p.species==="マツ");
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
   const tree = { scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。
