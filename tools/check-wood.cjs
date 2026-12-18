@@ -113,9 +113,9 @@ for (const options of samples) {
   assert.equal(roots,tree.rootInfo.n);
   checkCore(g);
   const keyaki=species==='ケヤキ' && options.age===36 && options.seed===12;
-  if(keyaki) checkKeyakiArea(tree);
   if(keyaki ||
      (species==='サクラ' && p.seed===7784 && options.age===50 && options.breakage)){
+    checkForkArea(tree);
     checkFirstFork(g);
   }
   if(matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p);
@@ -156,8 +156,8 @@ function checkCore(g){
   assert.equal(flat,0,'面積ゼロの三角形');
 }
 
-// 樹齢36年・シード12の比較画像と同じ範囲を検査。細枝と根元は含めない。
-function checkKeyakiArea(tree){
+// ケヤキとサクラの主幹の分岐を検査。細枝と根元は含めない。
+function checkForkArea(tree){
   let forks=0;
   for(let node=0;node>=0 && tree.py[node]<4.5;node=tree.cont[node]){
     if(tree.kids[node].length<2) continue;

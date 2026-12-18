@@ -685,13 +685,13 @@ function supportForks(grids,pos,idx,start,blend,upper){
       if(alignment<=0) continue;
       const offset=Math.max(0,1-alignment)*R*R/(r*r);
       const width=Math.exp(-offset*1.65);
-      const rise=smooth(y,-4*r,h);
+      const rise=smooth(y,-4*r,h+.65*r);
       const envelope=R*0.97+(d+0.92*r-R*0.97)*rise;
       const depth=envelope-distance;
       if(depth<=0) continue;
       // 隆起の両端で変位の勾配をゼロに近づける。
       const lift=.53*r*Math.tanh(depth/(.53*r))*smooth(depth,0,.18*r);
-      const delta=lift*(1-upper[id])*width*(1-smooth(y,h-r*0.45,h+r))*smooth(y,-4*r,-r);
+      const delta=lift*(1-upper[id])*width*(1-smooth(y,h-r*.7,h+.5*r))*smooth(y,-4*r,-r);
       if(delta>best){best=delta;move.copy(radial);}
     }
     if(best>0){ v.addScaledVector(move,best).toArray(pos,3*id); blend.add(id); }

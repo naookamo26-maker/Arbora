@@ -51,7 +51,7 @@ function spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids}){
 
 // 樹種別の太さ補正後に、太い分岐で親から子へ渡す断面積を配分する。
 // 減径を子孫に引き継ぎ、枝先へ細るにつれて元の小枝径へ滑らかに戻す。
-function balanceLimbArea(rad,kids){
+function balanceLimbArea(rad,kids,target=1.18){
   const original=rad.slice(), R=rad[0];
   if(R<0.05) return;
   const smooth=THREE.MathUtils.smoothstep;
@@ -65,7 +65,7 @@ function balanceLimbArea(rad,kids){
       area+=rad[child]*rad[child];
     }
     if(kids[i].length<2 || area<=0) continue;
-    const factor=Math.min(1,Math.sqrt(1.18*rad[i]*rad[i]/area));
+    const factor=Math.min(1,Math.sqrt(target*rad[i]*rad[i]/area));
     const amount=0.84*smooth(original[i]/R,0.18,0.42)*smooth(R,0.05,0.15);
     for(const child of kids[i]) rad[child]*=1-(1-factor)*amount;
   }

@@ -34,7 +34,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       p.U.addScaledVector(U,area);
       p.links.push(f[(j+1)%3],f[(j+2)%3]);
     }
-    faces.push({i,f,minArea:0.12*area/(tile*tile)});
+    faces.push({i,f,targetArea:area/(tile*tile)});
   }
   for(const p of vertices){p.N.normalize();p.U.normalize();}
   // 近傍の向きを接平面に移し、細い三角形の向きのばらつきを抑える。
@@ -92,19 +92,20 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       p.y+=1.55*(p.w+t*(y/p.links.length-p.w)-p.y);
     }
   }
-  // 反転した面を符号付き面積の勾配に沿って開く。固定点は動かさない。
+  // 最初の8回で密度の外れを抑え、最後は反転と潰れだけを直す。固定点は動かさない。
   for(let pass=0;pass<12;pass++){
     alignSeams();
     let changed=false;
-    for(const {f,minArea} of faces){
+    for(const {f,targetArea} of faces){
       const a=f[0],b=f[1],c=f[2];
       const area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-      if(area>=minArea) continue;
+      const goal=pass<8 ? THREE.MathUtils.clamp(area,.67*targetArea,1.52*targetArea) : Math.max(area,.12*targetArea);
+      if(goal===area) continue;
       const ax=b.y-c.y,ay=c.x-b.x,bx=c.y-a.y,by=a.x-c.x,cx=a.y-b.y,cy=b.x-a.x;
       const wa=weight[a.v]||0, wb=weight[b.v]||0, wc=weight[c.v]||0;
       const norm=wa*(ax*ax+ay*ay)+wb*(bx*bx+by*by)+wc*(cx*cx+cy*cy);
       if(norm<1e-14) continue;
-      const scale=(minArea-area)/norm;
+      const scale=(goal-area)/norm;
       a.x+=scale*wa*ax; a.y+=scale*wa*ay;
       b.x+=scale*wb*bx; b.y+=scale*wb*by;
       c.x+=scale*wc*cx; c.y+=scale*wc*cy;

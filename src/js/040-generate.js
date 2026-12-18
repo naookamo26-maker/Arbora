@@ -150,6 +150,8 @@ function generate(p){
   { const m = p.trunkThick ?? 1;
     if (Math.abs(m - 1) > 1e-3) for (let i = 0; i < n; i++) rad[i] *= 1 + (m - 1) * THREE.MathUtils.smoothstep(rad[i], p.twig * 1.5, p.twig * 6); }
   if(p.species==="ケヤキ") balanceLimbArea(rad,kids);
+  // サクラの低い二又は量感を残し、次の分岐での過大な断面積を抑える。
+  if(p.species==="サクラ") balanceLimbArea(rad,kids,1.28);
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   if(p.species==="マツ") bendOldPine({n,px,py,pz,par,dx,dy,dz,order:T.order},p);
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
