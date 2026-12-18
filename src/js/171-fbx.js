@@ -2,6 +2,8 @@
 // Maya などが使う Autodesk FBX SDK は、Blender の書き出しより厳しく構造を確かめる。
 // FileId・CreationTime・フッターの組み合わせ（SDK が照合する固定値）、ヘッダーの SceneInfo、
 // Documents・References・Definitions・Takes、空ノードの終端レコードを省かないこと。
+// options.textures = {Bark:{DiffuseColor,NormalMap,ShininessExponent}, Leaves:{…}} の PNG（Uint8Array）は
+// Video の Content に埋め込み、Texture をマテリアルの各プロパティへつなぐ（Blender の書き出しと同じ対応）。
 async function treeFBX(wood,canopy,options,progress=()=>{}){
   const encoder=new TextEncoder(), bytes=s=>encoder.encode(s);
   const u32=n=>new Uint8Array(new Uint32Array([n]).buffer);
@@ -33,7 +35,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   const node=(...args)=>begin(...args)();
   const label=(s,type)=>s+'\0\x01'+type;
   const types={int:['int','Integer'],double:['double','Number'],color:['ColorRGB','Color'],
-    enum:['enum',''],string:['KString',''],object:['object',''],compound:['Compound','']};
+    enum:['enum',''],bool:['bool',''],vector:['Vector3D','Vector'],url:['KString','XRefUrl'],string:['KString',''],object:['object',''],compound:['Compound','']};
   const property=(name,type,...values)=>node('P',name,...types[type],'',...values);
   const fields=o=>{for(const [k,v] of Object.entries(o)) node(k,v);};
   const now=new Date(), app='Arbora';
@@ -81,9 +83,12 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   node('References');
 
   // 葉・花のインスタンスが無ければ、モデル・ジオメトリ・マテリアルは1組だけ。
-  const sets=canopy?.count?2:1;
-  close=begin('Definitions');node('Version',100);node('Count',1+sets*3);
-  for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',sets]]){
+  const sets=canopy?.count?2:1, textures=options.textures||{};
+  const maps=Object.entries(textures).filter(([key,m])=>m && (key==='Bark' || sets>1 && !options.bloom))
+    .reduce((n,[,m])=>n+Object.values(m).filter(Boolean).length,0);
+  close=begin('Definitions');node('Version',100);node('Count',1+sets*3+maps*2);
+  for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',sets],
+    ['Texture',maps],['Video',maps]].filter(([,count])=>count)){
     group=begin('ObjectType',type);node('Count',count);group();
   }
   close();
@@ -170,21 +175,40 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     node('Shading',true);node('Culling','CullingOff');done();
     links.push([model,0],[geom,model],[material,model]);
   }
-  function material(name,hex){
+  const ties=[];
+  function material(name,hex,images){
     const key=++serial,c=new THREE.Color(hex);
     const done=begin('Material',id(key),label(name,'Material'),'');
     node('Version',102);node('ShadingModel','phong');
     node('MultiLayer',0);
     const p=begin('Properties70');
     property('DiffuseColor','color',double(c.r),double(c.g),double(c.b));
-    property('Shininess','double',double(2));p();done();
+    property('NormalMap','vector',double(0),double(0),double(0));
+    property('Shininess','double',double(2));
+    property('ShininessExponent','double',double(2));p();done();
+    for(const [slot,png] of Object.entries(images||{})) if(png) texture(name+'_'+slot,png,key,slot);
     return key;
   }
-  const bark=material('Bark',options.barkColor);
+  // 埋め込み画像（Video）と、それをマテリアルに貼る Texture。Maya は FBX と同じ場所の .fbm フォルダへ取り出す。
+  function texture(name,png,parent,slot){
+    const file='Arbora_'+name+'.png', video=++serial, key=++serial;
+    let done=begin('Video',id(video),label(name,'Video'),'Clip');
+    node('Type','Clip');
+    let p=begin('Properties70');property('Path','url',file);p();
+    node('UseMipMap',0);node('Filename',file);node('RelativeFilename',file);node('Content',png);done();
+    done=begin('Texture',id(key),label(name,'Texture'),'');
+    node('Type','TextureVideoClip');node('Version',202);node('TextureName',label(name,'Texture'));
+    p=begin('Properties70');property('UseMaterial','bool',1);p();
+    node('Media',label(name,'Video'));node('FileName',file);node('RelativeFilename',file);
+    node('ModelUVTranslation',double(0),double(0));node('ModelUVScaling',double(1),double(1));
+    node('Texture_Alpha_Source','None');node('Cropping',0,0,0,0);done();
+    links.push([video,key]);ties.push([key,parent,slot]);
+  }
+  const bark=material('Bark',options.barkColor,textures.Bark);
   await mesh('Wood',wood,1,bark);
   if(canopy?.count){
     const title=options.bloom?'Blossoms':'Leaves';
-    const green=material(title,options.bloom?'#ffe0ea':options.leafColor);
+    const green=material(title,options.bloom?'#ffe0ea':options.leafColor,options.bloom?null:textures.Leaves);
     progress('葉・花');
     await mesh(title,canopy,canopy.count,green);
 
@@ -192,6 +216,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   objects();
   close=begin('Connections');
   for(const [child,parent] of links) node('C','OO',id(child),id(parent));
+  for(const [child,parent,slot] of ties) node('C','OP',id(child),id(parent),slot);
   close();
   close=begin('Takes');node('Current','');close();
   put(new Uint8Array(13));
@@ -201,6 +226,44 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   put(new Uint8Array([248,90,140,106,222,245,217,126,236,233,12,227,117,143,41,11]));
   if(offset>=2**32) throw new Error('FBXのサイズ上限を超えました');
   return blob(parts);
+}
+
+// 画面の樹皮・葉のマテリアルから、FBXに埋め込むPNGを作る。
+// 色は「マップ×色味×AO」を焼き込み（Phong には AO の入れ先が無いため）、粗さは three.js と同じ G チャンネルを使う。
+async function fbxTextures(mat,tint){
+  if(!mat.map) return null;
+  const pixels=t=>{
+    const img=t.image, w=img.width, h=img.height, c=document.createElement('canvas');
+    c.width=w;c.height=h;
+    const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);
+    return g.getImageData(0,0,w,h);
+  };
+  const png=async data=>{
+    const c=document.createElement('canvas');c.width=data.width;c.height=data.height;
+    c.getContext('2d').putImageData(data,0,0);
+    const b=await new Promise(ok=>c.toBlob(ok,'image/png'));
+    return new Uint8Array(await b.arrayBuffer());
+  };
+  const linear=c=>c<0.04045?c/12.92:((c+0.055)/1.055)**2.4;
+  const srgb=c=>c<0.0031308?c*12.92:1.055*c**(1/2.4)-0.055;
+  const toLinear=new Float32Array(256).map((_,i)=>linear(i/255));
+  const color=pixels(mat.map), {width,height}=color, d=color.data;
+  const ao=mat.aoMap && pixels(mat.aoMap);
+  const same=a=>a && a.width===width && a.height===height;
+  const k=[tint.r,tint.g,tint.b];
+  for(let i=0;i<d.length;i+=4){
+    const shade=same(ao) ? 1-mat.aoMapIntensity*(1-ao.data[i]/255) : 1;
+    for(let c=0;c<3;c++) d[i+c]=255*srgb(Math.min(1,toLinear[d[i+c]]*k[c]*shade));
+    d[i+3]=255;
+  }
+  const out={DiffuseColor:await png(color)};
+  if(mat.normalMap) out.NormalMap=await png(pixels(mat.normalMap));
+  if(mat.roughnessMap){
+    const r=pixels(mat.roughnessMap), e=r.data;
+    for(let i=0;i<e.length;i+=4){const v=Math.min(255,e[i+1]*mat.roughness);e[i]=e[i+1]=e[i+2]=v;e[i+3]=255;}
+    out.ShininessExponent=await png(r);
+  }
+  return out;
 }
 
 // デスクトップで静止時の木だけを書き出す。地面・人型・風のリグは含めない。
@@ -216,14 +279,19 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     const progress=part=>{message.textContent=part+'を書き出し中…';};
     button.disabled=true;
     try{
+      progress('テクスチャ');
+      const bloom=P.species==='サクラ' && P.blossom;
+      const textures={Bark:await fbxTextures(barkMat,barkTint()),
+        Leaves:bloom ? null : await fbxTextures(leafMat,new THREE.Color(P.leafColor))};
       progress('幹・枝・根');
       const data=await treeFBX(trunk,leaves,{
-        barkColor:P.barkColor,leafColor:P.leafColor,bloom:P.species==='サクラ' && P.blossom
+        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures
       },progress);
       const a=document.createElement('a'),url=URL.createObjectURL(data);
       a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
-      message.textContent=name+' のダウンロードを開始しました（静止メッシュ）';
+      message.textContent=name+' のダウンロードを開始しました（静止メッシュ'+
+        (textures.Bark||textures.Leaves?'・テクスチャ埋め込み':'')+'）';
     }catch(e){
       message.textContent='FBXの書き出しに失敗しました。'+e.message;
     }finally{button.disabled=false;}
