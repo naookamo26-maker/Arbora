@@ -7,8 +7,8 @@ const code = fs.readdirSync(__dirname + '/../src/js').sort()
 const mat = read('100-materials.js');
 const bark = mat.slice(mat.indexOf('function BARK2_FACTORY'),mat.indexOf('const BARK2 = BARK2_FACTORY();'))
   + 'const BARK2 = BARK2_FACTORY();\n' + mat.match(/^const BARK2_OF = .*$/m)[0];
-const {BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
-  new Function('THREE',code+'\n'+bark+'\nreturn {BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
+const {growRoots,BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
+  new Function('THREE',code+'\n'+bark+'\nreturn {growRoots,BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
 const woodRenderUV=new Function('THREE',read('085-bark-joint.js')+'\nreturn woodRenderUV')(require('three'));
 const cases=Object.keys(SPECIES).map(species=>({species,age:25}));
 cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:0.54})),
@@ -98,6 +98,15 @@ for (const options of samples) {
       assert.ok(Math.abs(total-1)<1e-5,'樹皮の風揺れウェイト');
     }
   }
+  if(p.rootSurface==='ground' && p.age>=45 && !options.rootEdits && tree.mainRoots?.length>=4){
+    const range=values=>Math.max(...values)-Math.min(...values);
+    const main=tree.mainRoots;
+    assert.ok(range(main.map(r=>r.flare.width))>.2,'主根の横幅');
+    assert.ok(range(main.map(r=>r.flare.height))>1,'根から幹へ続く稜の高さ');
+    const visible=main.map(r=>Math.max(...r.pts.map((v,i)=>
+      v.y+.8*r.rs[i]>0 ? Math.hypot(v.x,v.z) : 0)));
+    assert.ok(range(visible)>tree.rad[0]*.5,'主根が土へ入る位置');
+  }
   if(options.rootEdits){
     const other=generate(p);
     other.rig=windRigOf(other);
@@ -109,6 +118,7 @@ for (const options of samples) {
       assert.deepEqual(tree.mainRoots[i].pts,other.mainRoots[i].pts);
   }
   const {roots,branches}=g.userData.junctions;
+  if(p.rootSurface==="ground" && p.age>=45) assert.equal(g.userData.junctions.extruded,tree.mainRoots.length);
   assert.ok(roots>0 && branches>0);
   assert.equal(roots,tree.rootInfo.n);
   checkCore(g);
@@ -280,4 +290,15 @@ function checkDensity(pos,uv,ix,start,p){
   if(matrix) assert.ok(good/area>0.80,p.species+' '+p.seed);
   if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
     assert.ok(good/area>0.90);
+}
+
+// 横へ分かれた側根の上面が親根の外へ出た後、土へ戻ることを確認。
+for(const species of ['サクラ','マツ']){
+  const p=derive({...P,...speciesDefaults(species),species});
+  const t={rad:[species==='マツ' ? .465 : .339]};
+  const roots=growRoots(t,p);
+  const visible=roots.filter(r=>r.surfaceFork && r.pts.some((v,i)=>
+    v.y+.8*r.rs[i]>0 && v.distanceTo(r.pts[0])>2*r.rs[0]));
+  assert.ok(visible.length>=2,species+'の地表の側根');
+  for(const r of visible) assert.ok(r.pts.at(-1).y+r.rs.at(-1)<0);
 }

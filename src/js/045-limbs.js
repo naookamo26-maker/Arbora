@@ -102,13 +102,100 @@ function taperLongLimbs({px,py,pz,par,cont,kids,rad},twig){
   for(let i=1;i<rad.length;i++)rad[i]=Math.min(rad[i],rad[par[i]]);
 }
 
-// 同じ成長軸の急な折れを前後の節に分散。側枝は親の移動を引き継ぎ、
-// 分岐角を丸めない。根元と先端を固定し、手描き編集より先に適用する。
-function roundGrowthTurns({n,px,py,pz,par,dx,dy,dz,cont,rad},pine){
+// 連続軸を不等間隔の節で区切る。枝の太さによらず長い直線には折れを入れ、
+// 付け根と先端は固定する。側枝への移動の伝播は roundGrowthTurns で行う。
+function angularGrowthOffsets({n,par,cont,rad},p,V,shift){
+  for(let start=0;start<n;start++){
+    if(start && cont[par[start]]===start) continue;
+    if(cont[start]<0 || cont[cont[start]]<0) continue;
+    const trunk=start===0;
+    if(trunk && (p.tc || p.sim?.tc || p.crown)) continue;
+    const strength=trunk ? .235*Math.min(1.35,p.trunkBend??1) : .19;
+    if(!strength) continue;
+    const nodes=[start], distance=[0];
+    for(let i=cont[start];i>=0;i=cont[i]){
+      nodes.push(i);
+      distance.push(distance.at(-1)+V(i).distanceTo(V(par[i])));
+    }
+    const last=nodes.length-1;
+    if(distance[last]<.65) continue;
+    const random=rng(p.seed*997+start*31+79);
+    const phase=random()*2*Math.PI;
+    const knots=[0];
+    for(let a=0;a<last;){
+      const span=(trunk ? 1.05 : .48+Math.min(.45,rad[start]*3))*(.75+.65*random());
+      let b=a+1;
+      while(b<last && distance[b]-distance[a]<span) b++;
+      if(distance[last]-distance[b]<.4*span) b=last;
+      if(!a && b===last) b=Math.floor(last/2);
+      knots.push(b);
+      a=b;
+    }
+    // 幹は下部の傾きに沿って張り出し、上部で芯を戻す。
+    // 横枝は中ほどを下げて先を反らす。立ち枝や短枝には荷重をかけない。
+    const total=distance[last], base=V(start);
+    const reach=V(nodes[last]).sub(base);
+    const arch=new THREE.Vector3();
+    if(trunk){
+      arch.copy(V(nodes[Math.ceil(last*.32)])).sub(base);
+      arch.y=0;
+      if(arch.length()<.05) arch.set(Math.cos(phase),0,Math.sin(phase));
+      arch.setLength(Math.min(total*.085,1.15)*strength/.235);
+    }else{
+      const horizontal=Math.hypot(reach.x,reach.z)/total;
+      arch.y=-Math.min(.105*total,.85,.33*Math.max(0,base.y))*(p.species==="マツ" ? .35*THREE.MathUtils.smoothstep(base.y,4,7) : 1)
+        *THREE.MathUtils.smoothstep(total,1.5,3.5)*THREE.MathUtils.smoothstep(reach.y/total,-.4,0)*THREE.MathUtils.smoothstep(horizontal,.25,.8);
+    }
+    let from=new THREE.Vector3();
+    for(let k=1;k<knots.length;k++){
+      const a=knots[k-1], b=knots[k], length=distance[b]-distance[a];
+      if(length<1e-6) continue;
+      const A=V(nodes[a]), B=V(nodes[b]), end=new THREE.Vector3();
+      if(b<last){
+        // 軸と直交する面内で交互に向きを変える。短い側の長さで振幅を制限。
+        const axis=V(nodes[knots[k+1]]).sub(A).normalize();
+        end.set(0,1,0);
+        if(Math.abs(axis.y)>.9) end.set(1,0,0);
+        end.cross(axis).normalize().applyAxisAngle(axis,phase+(random()-.5)*1.3);
+        end.multiplyScalar((k%2?1:-1)*strength*Math.min(length,distance[knots[k+1]]-distance[b]));
+        if(trunk && p.species==="マツ") end.y=0;
+      }
+      // 反りも節の位置だけで評価し、節間の直線を保つ。
+      const u=distance[b]/total;
+      end.addScaledVector(arch,trunk ? 6.75*u*(1-u)**2 : 6.75*u*u*(1-u));
+      // サクラの太い節間は弦に直交する方向へ浅く反らす。節の位置は固定。
+      const wood=p.species==='サクラ' ? THREE.MathUtils.smoothstep(rad[nodes[a]],.04,.15) : 0;
+      const bow=new THREE.Vector3();
+      if(wood && b>a+1){
+        const axis=B.clone().add(end).sub(A).sub(from).normalize();
+        bow.set(Math.cos(phase),-.65,Math.sin(phase));
+        bow.addScaledVector(axis,-bow.dot(axis)).normalize();
+        bow.multiplyScalar(wood*length*(.075+.035*Math.sin(phase+k*2.1))*Math.min(1,strength/.19));
+      }
+      for(let j=a+1;j<=b;j++){
+        const t=(distance[j]-distance[a])/length;
+        const straight=A.clone().lerp(B,t).sub(V(nodes[j]));
+        // 成長時の強い屈曲は残し、緩い弧だけを直線に寄せる。
+        straight.clampLength(0,.12*Math.min(distance[j]-distance[a],distance[b]-distance[j]));
+        shift[nodes[j]]=from.clone().lerp(end,t).addScaledVector(straight,.9-.55*wood)
+          .addScaledVector(bow,4*t*(1-t));
+      }
+      from=end;
+    }
+  }
+}
+
+// 急な折れだけを和らげてから節間の向きをそろえる。
+function roundGrowthTurns(tree,pine,p){
+  const {n,px,py,pz,par,dx,dy,dz,cont,rad}=tree;
   const V=i=>new THREE.Vector3(px[i],py[i],pz[i]);
   const smooth=THREE.MathUtils.smoothstep, shift=new Array(n);
   for(let pass=0;pass<2;pass++){
-    for(let i=1;i<n;i++){
+    if(pass){
+      if(!p) break;
+      shift.fill(null);
+      angularGrowthOffsets(tree,p,V,shift);
+    }else for(let i=1;i<n;i++){
       const q=par[i], j=cont[i];
       shift[i]=null;
       if(cont[q]!==i || j<0 || rad[i]<=.035) continue;
@@ -116,7 +203,7 @@ function roundGrowthTurns({n,px,py,pz,par,dx,dy,dz,cont,rad},pine){
       const l=a.length(), r=b.length();
       if(Math.min(l,r)<1e-5) continue;
       const turn=1+a.dot(b)/(l*r);
-      const w=(pine ? .32 : .55)*smooth(rad[i],.035,.12)*smooth(turn,.008,.22);
+      const w=(pine ? .15 : .22)*smooth(rad[i],.035,.12)*smooth(turn,.10,.36);
       if(!w) continue;
       shift[i]=a.lerp(b,l/(l+r)).multiplyScalar(w)
         .clampLength(0,Math.min(.45*rad[i],.22*l,.22*r));

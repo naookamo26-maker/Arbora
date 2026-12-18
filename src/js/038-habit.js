@@ -248,25 +248,45 @@ function bendOldPine(T,p){
 
 // 横枝の曲げ負荷を、支える最長経路とその傾きで近似する。
 // 細長さが極端な場合だけ節間を短縮し、残った長さに応じて基部を太らせる。
-function supportPine(T){
+function supportLongBranches(T,thickness,maxSupport=Infinity){
   const {px,py,pz,par,rad,order,broken}=T,n=par.length;
   const smooth=THREE.MathUtils.smoothstep;
+  // 成長時の次数は一本の枝の途中でも変わる。連続軸から外れる分岐だけを数える。
+  const level=new Uint8Array(n);
+  for(let i=1;i<n;i++){
+    const q=par[i];
+    level[i]=Math.min(3,level[q]+(T.cont[q]===i ? 0 : 1));
+  }
   const reach=new Float64Array(n), factor=new Float64Array(n).fill(1);
   for(let i=n-1;i>0;i--){
     const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q];
     const length=Math.hypot(x,y,z), lateral=Math.hypot(x,z)/(length||1);
-    if(order[i] && !broken.has(i)){
+    if(order[i] && !broken?.has(i)){
       const run=reach[i]+length;
-      const excess=smooth(run/(2*rad[i]),90,180)*smooth(run,0.8,2.2);
-      factor[i]=1-0.28*excess*(0.45+0.55*lateral);
+      const excess=smooth(run*thickness/(2*rad[i]),48,95)*smooth(run,.65,1.75);
+      factor[i]=1-0.38*excess*(lateral*lateral);
       const load=reach[i]+length*factor[i];
-      const floor=load/(156-36*lateral);
-      rad[i]+=smooth(load,0.35,1.15)*Math.max(0,floor-rad[i]);
+      if(level[i]===1 || level[i]===2){
+        // 長い主枝ほど付け根を強く補い、先端に向けて補強を減らす。
+        const support=level[i]===1 ? 1+.7*smooth(load,3,10) : 1;
+        const floor=thickness*Math.min(maxSupport,support*load/(108-32*lateral));
+        rad[i]+=smooth(load,.45,1.05)*Math.max(0,floor-rad[i]);
+      }
     }
-    // 芯を引き継いだ細い親にも荷重を伝え、分岐直前のくびれを防ぐ。
-    if(q>0) rad[q]=Math.max(rad[q],rad[i]);
     reach[q]=Math.max(reach[q],reach[i]+length*factor[i]);
   }
+  // 三次以降と幹の芯を引き継いだ細枝は太さを維持し、先を同じ比率で縮める。
+  const scale=new Float64Array(n).fill(1);
+  for(let i=1;i<n;i++){
+    if(level[i]<3 && !(level[i]===0 && order[i])) continue;
+    const q=par[i];
+    const run=reach[i]+factor[i]*Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]);
+    const limit=Math.max(1.18,164*rad[i]/Math.max(.01,thickness));
+    scale[i]=Math.min(scale[q],limit/(run||1));
+    factor[i]*=scale[i];
+  }
+  // 元の細さで短縮量を決めた後、分岐直前のくびれを防ぐ。
+  for(let i=n-1;i>0;i--) if(par[i]>0) rad[par[i]]=Math.max(rad[par[i]],rad[i]);
   // 子の座標がまだ元の状態であるうちに、短縮分を算出する。
   for(const axis of [px,py,pz]){
     const shift=new Float64Array(n);

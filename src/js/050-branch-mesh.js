@@ -89,8 +89,8 @@ function buildBranches(T, p){
         FL = { F, h, R0, lob, yB, yF, pineAge, supports }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
         if (p.roots) { FL.roots = growRoots(T, p, FL); FL.ribs = FL.roots.filter(rt => rt.y0).map(rt => {
-          const v = rt.pts[Math.min(3,rt.pts.length-1)];
-          return {a:Math.atan2(v.z,v.x), strength:Math.min(1,rt.y0/(4*R0))*(.78+.44*rt.load)};
+          const v = rt.pts[rt.flare && rt.handle ? rt.handle : Math.min(3,rt.pts.length-1)];
+          return {flare:rt.flare,a:Math.atan2(v.z,v.x), strength:Math.min(1,rt.y0/(4*R0))*(.78+.44*rt.load)};
         });
         // 主枝の下の隆起を同じ側の主根へ徐々に寄せる。角度は短い側を補間。
         for(const limb of supports){
@@ -213,7 +213,10 @@ function buildBranches(T, p){
         const n = Math.max(forkKids.has(nodeOf.get(pts[i])) ? 4 : Math.min(3, Math.max(1, Math.round(L / (r * 3)))), Math.min(8, Math.ceil(bendA / 0.04)));
         for (let k = 1; k < n; k++) {
           const t = k / n;
-          nP.push(new THREE.Vector3(cr(a.x, b.x, c.x, d.x, t), cr(a.y, b.y, c.y, d.y, t), cr(a.z, b.z, c.z, d.z, t)));
+          const point=new THREE.Vector3(cr(a.x, b.x, c.x, d.x, t), cr(a.y, b.y, c.y, d.y, t), cr(a.z, b.z, c.z, d.z, t));
+          // サクラとマツは中心線だけ直線補間に寄せ、節の角と滑らかな太さを両立。
+          if(p.species==='サクラ' || p.species==='マツ') point.lerp(b.clone().lerp(c,t),p.species==='サクラ' ? .48 : .9);
+          nP.push(point);
           // 太さも曲線で補間し、節での折れ（肩）をなくす
           const ra=rs[i+1]-2*L*slope[i], rd=rs[i]+2*L*slope[i+1];
           nR.push(Math.min(Math.max(rs[i], rs[i + 1]), Math.max(Math.min(rs[i], rs[i + 1]), cr(ra, rs[i], rs[i + 1], rd, t))));
@@ -225,14 +228,14 @@ function buildBranches(T, p){
     }
     // 軽量化(1)：細い小枝は区間を粗くする（節を1つおきに間引く。根元と先端は残す）
     const r0 = rs[0];
-    if (!W && !J && r0 < 0.03 && pts.length > 4) {
+    if (!FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
       const keep = pts.map((_, i) => i === 0 || i >= pts.length - 2 || i % 2 === 0);
       for (const arr of [pts, rs, PA, PB]) { const f = arr.filter((_, i) => keep[i]); arr.length = 0; arr.push(...f); }
     }
     // 軽量化(2)：断面の角数を太さで変える。細い枝は3〜4角形、太い枝ほど滑らかに
     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
     const segThick = Math.min(p.radial * 2, Math.max(5, Math.round(2 * Math.PI * r0 / 0.08)));
-    const seg = FL ? Math.max(T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
+    const seg = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
     if (parent < 0) trunkSeg = seg;
     // 幹と太い枝の凸凹：実際の幹は同じ太さの円柱ではなく、ふくらみやくびれ、断面のゆがみ（楕円や稜）がある。
     // (1) 長さ方向のふくらみとくびれ（太さに比例した波長の2つのノイズ）
@@ -252,6 +255,20 @@ function buildBranches(T, p){
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
       tan.subVectors(b, a).normalize();
+      // 太い下幹は節の前後にわたって断面を回す。折れの内側で隣の輪が
+      // 追い越すと、根と幹の境に横向きの折り返しができる。
+      if(s===0 && FL?.hasRoots && p.rootSurface==='ground' && pts[i].y<6*maxR && tan.y>0){
+        let lo=i,hi=i;
+        while(lo>0 && pts[i].distanceTo(pts[lo])<1.45*maxR) lo--;
+        while(hi+1<pts.length && pts[i].distanceTo(pts[hi])<1.45*maxR) hi++;
+        const axis=pts[hi].clone().sub(pts[lo]).normalize();
+        if(axis.y>0){
+          const h=pts[i].y/maxR;
+          const tilt=THREE.MathUtils.smoothstep(h,.5,5.4);
+          axis.set(axis.x*tilt,axis.y,axis.z*tilt).normalize();
+          tan.lerp(axis,1-THREE.MathUtils.smoothstep(h,4,6)).normalize();
+        }
+      }
       if (!N) { N = Math.abs(tan.y) < 0.9 ? new THREE.Vector3(0,1,0).cross(tan).normalize() : new THREE.Vector3(1,0,0).cross(tan).normalize(); }
       else { q.setFromUnitVectors(prevT, tan); N.applyQuaternion(q).normalize(); }
       prevT.copy(tan);
@@ -290,6 +307,9 @@ function buildBranches(T, p){
         // 古いサクラの幹の筋と、枝の痕に似た局所的なふくらみ。
         if(cherryAge && (s===0 || T.order?.[s]===1)){
           kn.age=cherryAge*fade*THREE.MathUtils.smoothstep(rs[i],0.055,0.23)*KNb/(1+0.37*Math.max(0,KNb-1.4));
+          // 太い木部にゆったりした肥大とくびれを重ね、分岐の接合面では弱める。
+          const swell=Math.sin(KN.al*3.6+KN.sd+.55*Math.sin(KN.al*1.8));
+          kn.girth=(swell>0 ? .07 : .10)*Math.min(1,kn.age)*swell;
           kn.angle=KN.sd+KN.al*1.45;
           kn.scar=Math.pow(Math.max(0,Math.cos(KN.al*5.4+KN.sd)),5);
         }
@@ -316,18 +336,20 @@ function buildBranches(T, p){
           if (p.roots && FL.hasRoots) rr *= Math.sqrt(THREE.MathUtils.smoothstep(pts[i].y, FL.yB, FL.yF));   // 根が1本も無いときは細らせない
           if (FL.hasRoots) rr *= 1 + 0.08*e;
           // 主根の稜線を幹の上へ細く延ばす。根ごとに高さを変える。
-          if (FL.ribs && y < FL.R0*7) {
+          if (FL.ribs && p.rootSurface!=='ground' && y < FL.R0*7) {
             const angle = Math.atan2(nz,nx), t=y/FL.R0;
             let ridge=0;
             for(const rib of FL.ribs) {
               const c=Math.max(0,Math.cos(angle-rib.a+0.06*Math.sin(t+rib.a)));
-              ridge=Math.max(ridge,rib.strength*Math.pow(c,14));
+              const f=rib.flare;
+              const fade=f ? f.weight*(1-THREE.MathUtils.smoothstep(t,.25*f.height,f.height)) : 1;
+              ridge=Math.max(ridge,rib.strength*fade*Math.pow(c,14/(f?.width??1)));
             }
             rr += FL.R0*0.32*ridge*FL.F*Math.exp(-t*0.36)*THREE.MathUtils.smoothstep(t,0,0.7);
           }
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
-        if (kn) { const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
+        if (kn) { rr*=1+(kn.girth??0); const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
         if(kn?.age){
           const side=Math.max(0,Math.cos(th-kn.angle));
           rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+0.135*kn.scar*side**6);
@@ -443,7 +465,8 @@ function buildBranches(T, p){
       trunkGrid = {pts, rs, seg, base, wrap:nU, tile:tileL, barkStrength:pineAge*Math.min(1.25,relief/3), buried:!!FL?.hasRoots};
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
-        trunkGrid.relief=basalRelief(FL.roots,maxR,Math.min(0.42,FL.F*(0.23+0.31*maturity)));
+        formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)));
+        FL.exits=new Map(trunkGrid.collar?.sectors.map(s=>[s.root,s]));
       }
       continue;
     }
@@ -477,7 +500,7 @@ function buildBranches(T, p){
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skI, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skW, 4));
   g.setIndex(idx);
-  if(cherryAge || pineAge) weatherWood(g,T,p,FL0,cherryAge||pineAge);
+  if(cherryAge || pineAge) weatherWood(g,T,p,cherryAge||pineAge);
   for(const [j,w] of T.broken || []) if(w.snag){
     const outward=V(j).sub(V(T.par[j])).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),0.85);
     (g.userData.snagViews??=[]).push({center:V(j),outward,size:T.rad[j]*2});
