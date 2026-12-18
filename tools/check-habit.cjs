@@ -3,7 +3,7 @@ const dir=__dirname+'/../src/js/';
 const read=f=>fs.readFileSync(dir+f,'utf8');
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(read).join('\n');
 const shapes=read('110-leaf-shapes.js').split('const LEAFTEX')[0];
-const {roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
+const {spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
 // 二葉の基部を共有し、先端は分かれる。
 const needles=pineShootGeo().attributes.position;
 for(let i=0;i<144;i+=6){
@@ -153,3 +153,17 @@ function testGrowthTurn(pine){
 }
 const pineTurn=testGrowthTurn(true);
 assert.ok(pineTurn>0 && testGrowthTurn(false)>pineTurn);
+
+// 同じ方角の主枝は高さが近い時だけ開き、枝長と側枝の相対位置を保つ。
+function testCherryArms(height){
+  const t={n:5,px:[0,0,5,5,6],py:[0,2,3,height,4],pz:[0,0,0,0,0],
+    par:[-1,0,1,1,2],cont:[1,-1,-1,-1,-1],rad:[.4,.3,.2,.2,.04],
+    kids:[[1],[2,3],[4],[],[]],dx:[0,0,1,1,1],dz:[0,0,0,0,0]};
+  spreadCherryArms(t,50);
+  for(const i of [2,3]) assert.ok(Math.abs(Math.hypot(t.px[i],t.pz[i])-5)<1e-6);
+  assert.equal(t.px[4]-t.px[2],1);
+  assert.equal(t.pz[4],t.pz[2]);
+  return Math.abs(t.pz[2]-t.pz[3]);
+}
+assert.ok(testCherryArms(3)>0);
+assert.equal(testCherryArms(10),0);

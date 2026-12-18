@@ -137,3 +137,49 @@ function roundGrowthTurns({n,px,py,pz,par,dx,dy,dz,cont,rad},pine){
     }
   }
 }
+
+// 近い高さで同じ方位に重なるサクラの主枝を開く。成長時の次数は途中で
+// 変わるので、太さを決めた後の連続軸をたどって向きを評価する。
+function spreadCherryArms({n,px,py,pz,par,dx,dz,cont,rad,kids},age){
+  const smooth=THREE.MathUtils.smoothstep, mature=smooth(age,8,38);
+  if(!mature) return;
+  const arms=[];
+  for(let q=0;q>=0;q=cont[q]) for(const start of kids[q]){
+    if(start===cont[q] || rad[start]<.2*rad[0]) continue;
+    let tip=start;
+    while(cont[tip]>=0 && rad[cont[tip]]>.025) tip=cont[tip];
+    const x=px[tip]-px[q], z=pz[tip]-pz[q];
+    const weight=smooth(Math.hypot(x,z),1,4)*smooth(rad[start]/rad[0],.2,.42);
+    if(weight) arms.push({start,angle:Math.atan2(z,x),y:py[tip],weight});
+  }
+  if(arms.length<2) return;
+  const shifts=new Map();
+  for(const a of arms){
+    let turn=0;
+    for(const b of arms){
+      if(a===b) continue;
+      const delta=a.angle-b.angle, gap=Math.atan2(Math.sin(delta),Math.cos(delta));
+      const overlap=(1-smooth(Math.abs(gap),0,1.45))*(1-smooth(Math.abs(a.y-b.y),1,6));
+      turn+=(Math.sign(gap)||Math.sign(a.start-b.start))*overlap*b.weight;
+    }
+    if(!turn) continue;
+    let run=0, ox=0, oz=0;
+    for(let i=a.start;i>=0;i=cont[i]){
+      const q=par[i], x=px[i]-px[q], z=pz[i]-pz[q];
+      run+=Math.hypot(x,py[i]-py[q],z);
+      const theta=mature*a.weight*.58*Math.tanh(turn)*smooth(run,.45,2.6);
+      const c=Math.cos(theta), s=Math.sin(theta), prev=dx[i];
+      ox+=(c-1)*x-s*z;
+      oz+=s*x+(c-1)*z;
+      dx[i]=c*prev-s*dz[i];
+      dz[i]=s*prev+c*dz[i];
+      shifts.set(i,{ox,oz});
+    }
+  }
+  // 側枝と花房の支持点を親と同じだけ移動し、枝の長さを保つ。
+  if(!shifts.size) return;
+  for(let i=1;i<n;i++){
+    const d=shifts.get(i)||shifts.get(par[i]);
+    if(d){ px[i]+=d.ox; pz[i]+=d.oz; shifts.set(i,d); }
+  }
+}
