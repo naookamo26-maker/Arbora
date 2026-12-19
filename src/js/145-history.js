@@ -12,8 +12,10 @@ const editHistory = (() => {
 
   /* ---------- 保存先 ---------- */
   const KEY = 'arbora.autosave.v1';
+  // スマホ（狭い画面）では自動保存しない。大まかな確認用なので、開くたびに最初から
   const store = (() => {
     let ls = null;
+    if (isMobile()) return { kind: null, remote: Promise.resolve(null), readNow: () => null, readRemote: async () => null, save(){}, clear(){} };
     try { localStorage.setItem(KEY + '.probe', '1'); localStorage.removeItem(KEY + '.probe'); ls = localStorage; } catch (e) {}
     let doc = null, timer = 0, writing = null, queued = null;
     // Artifact の db（自分だけの場所）。使えるかどうかは非同期にしか分からない
@@ -47,7 +49,7 @@ const editHistory = (() => {
         try { const snap = await d.get(); return snap.exists ? snap.data().data : null; } catch (e) { console.warn(e); return null; }
       },
       save(text){ clearTimeout(timer); timer = setTimeout(() => write(text), 800); },
-      clear(){ clearTimeout(timer); if (ls) { try { ls.removeItem(KEY); } catch (e) {} } else if (doc) doc.delete().catch(() => {}); },
+      clear(){ clearTimeout(timer); if (ls) { try { ls.removeItem(KEY); } catch (e) {} } else if (doc) { try { doc.delete().catch(e => console.warn('自動保存を消せません', e)); } catch (e) { console.warn(e); } } },
     };
   })();
   const payload = () => JSON.stringify({ v: 1, state: cur, seeds });
@@ -116,18 +118,18 @@ const editHistory = (() => {
   function seedLeaving(){
     const from = lastSeed ?? P.seed;
     const n = (P.rootEdits || []).filter(e => e.seed === from).length;
-    if (!n) return true;
-    return confirm('シード ' + from + ' の木では主根を ' + n + ' 本編集しています。別のシードではこの編集は使われません（シード ' + from + ' に戻せば元どおり使えます）。シードを変えますか？');
+    if (!n) return Promise.resolve(true);
+    return UIKit.ask('シード ' + from + ' の木では主根を ' + n + ' 本編集しています。別のシードではこの編集は使われません（シード ' + from + ' に戻せば元どおり使えます）。シードを変えますか？', { ok: '変える' });
   }
-  function changeSeed(x){
+  async function changeSeed(x){
     if (x === P.seed) return;
-    if (!seedLeaving()) return;
+    if (!await seedLeaving()) return;
     P.seed = x;
     applyTreeChange();
   }
   // シードのスライダーを動かしたあと。やめたら元のシードへ戻す
-  function seedSlid(){
-    if (seedLeaving()) { applyTreeChange(); return; }
+  async function seedSlid(){
+    if (await seedLeaving()) { applyTreeChange(); return; }
     P.seed = lastSeed; refresh();
   }
 
@@ -155,8 +157,8 @@ const editHistory = (() => {
     });
   }
   // 「最初からやり直す」：保存を消して、樹種の初期値に戻す
-  function reset(){
-    if (!confirm('自動保存を消して、最初の状態に戻しますか？（戻す・やり直すの履歴も消えます）')) return;
+  async function reset(){
+    if (!await UIKit.ask('自動保存を消して、最初の状態に戻しますか？（戻す・やり直すの履歴も消えます）', { ok: '消して戻す', danger: true })) return;
     store.clear();
     undo.length = redo.length = 0; cur = null; touched = false;
     for (const k of Object.keys(seeds)) delete seeds[k];

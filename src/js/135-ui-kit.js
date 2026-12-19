@@ -93,6 +93,28 @@ const UIKit = (() => {
     parent.append(d);
     return d;
   }
+  // ページ内の確認窓。Artifact の中やアプリでは confirm()／alert() が使えない（エラーや無視になる）ので自前で出す
+  function ask(text, { ok = 'OK', cancel = 'キャンセル', danger = false } = {}) {
+    return new Promise(resolve => {
+      const okB = el('button', { type: 'button', textContent: ok, className: danger ? 'danger' : 'main' });
+      const row = el('div', { className: 'btnrow' });
+      if (cancel) row.append(el('button', { type: 'button', textContent: cancel, onclick: () => done(false) }));
+      row.append(okB);
+      const box = el('div', { className: 'askbox', role: 'alertdialog' }, el('p', { textContent: text }), row);
+      const back = el('div', { className: 'askback' }, box);
+      okB.onclick = () => done(true);
+      back.onclick = e => { if (e.target === back) done(false); };
+      const key = e => {
+        if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        else if (e.key === 'Enter') { e.preventDefault(); done(true); }
+      };
+      function done(v) { document.removeEventListener('keydown', key, true); back.remove(); resolve(v); }
+      document.addEventListener('keydown', key, true);
+      document.body.append(back);
+      okB.focus();
+    });
+  }
+  const tell = text => ask(text, { cancel: '' });
   const refreshAll = () => all.forEach(c => c.update());
-  return { el, slider, toggle, select, button, breakRow, section, refreshAll };
+  return { el, slider, toggle, select, button, breakRow, section, refreshAll, ask, tell };
 })();

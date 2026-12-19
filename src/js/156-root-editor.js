@@ -16,7 +16,7 @@ const rootEditor=(()=>{
     to.push(P.rootEdits);P.rootEdits=from.pop();tcShow();schedule(false);
   }
   function commit(values){
-    if(values && !selected() && P.rootEdits.length>=256){sync();alert('根の編集の保存上限に達しました');return;}
+    if(values && !selected() && P.rootEdits.length>=256){sync();UIKit.tell('根の編集の保存上限に達しました');return;}
     undo.push(P.rootEdits);if(undo.length>60)undo.shift();redo.length=0;
     const edit={seed:P.seed,slot,...defaults,...selected(),...values};
     if(!edit.burial)delete edit.burial;
