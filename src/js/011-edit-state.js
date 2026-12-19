@@ -13,12 +13,12 @@ const treeProject = (() => {
 
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
-    seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
+    pruneYear:[0,150], seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
     widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
     trunkThick:[.3,3], trunkBend:[0,3], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
     rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.05,.6]
   };
-  const flags = ['breakage','blossom','roots','leaves'];
+  const flags = ['veteran','breakage','blossom','roots','leaves'];
   const keys = ['species',...Object.keys(limits),...flags];
   function save(){
     return JSON.stringify({
@@ -58,7 +58,7 @@ const treeProject = (() => {
       check('trunkCurve' in d || 'crown' in d);
       const species=d.species??P.species;
       check(layers.has(species));
-      base={...P,groundRelief:0,...(species===P.species?{}:speciesDefaults(species)),...d};
+      base={...P,veteran:false,pruneYear:0,groundRelief:0,...(species===P.species?{}:speciesDefaults(species)),...d};
       edit={...empty()};
       for(const k of Object.keys(edit)) if(k in d) edit[k]=d[k];
     } else {
@@ -71,9 +71,11 @@ const treeProject = (() => {
     }
     check(base && layers.has(base.species));
     if(!("barkRelief" in base)) base.barkRelief=1;
+    if(!("veteran" in base)) base.veteran=false;
+    if(!("pruneYear" in base)) base.pruneYear=0;
     if(!("groundRelief" in base)) base.groundRelief=0;
     for(const [k,bounds] of Object.entries(limits)) check(range(base[k],...bounds));
-    check(Number.isInteger(base.seed) && Number.isInteger(base.age));
+    check(Number.isInteger(base.seed) && Number.isInteger(base.age) && Number.isInteger(base.pruneYear));
     for(const k of flags) check(typeof base[k]==='boolean');
     check(typeof edit.useCrown==='boolean' && typeof edit.useTrunkCurve==='boolean');
     check(['bend','guide'].includes(edit.trunkCurveMode));
@@ -111,6 +113,8 @@ const treeProject = (() => {
   function load(text){
     const d=JSON.parse(text);
     check(d && d.base && layers.has(d.base.species) && d.layers);
+    if(!("veteran" in d.base)) d.base.veteran=false;
+    if(!("pruneYear" in d.base)) d.base.pruneYear=0;
     if(!("groundRelief" in d.base)) d.base.groundRelief=0;
     for(const [k,v] of Object.entries(d.layers)) if(layers.has(k)) layers.set(k,{...empty(),...v});
     Object.assign(P,Object.fromEntries(keys.filter(k=>k in d.base).map(k=>[k,d.base[k]])));

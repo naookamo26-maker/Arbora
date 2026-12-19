@@ -61,6 +61,7 @@ function lightPrune(T, p){
     if(T.storm?.has(i)) U2.storm.set(map[i],T.storm.get(i));
     U2.light.push(cnt[i] ? sumE[i] / cnt[i] : 1);
   }
+  U2.scars=remapScars(T,map);
   return U2;
 }
 
@@ -171,6 +172,7 @@ function generate(p){
   trunkBend(tree,p);
   applyTrunkProfile(tree,p);
   if(before) tree.contacts=editedLimbContacts(tree,before);
+  if(p.veteran) ageWood(tree,p);
   return tree;
 }
 

@@ -1,4 +1,4 @@
-const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9, vertexColors: true }), false));
+const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false));
 const leafMat = windPatch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), true, true);
 const MAT = { key: '' };
 // 樹皮は大きい（1024px）ので別スレッド（Worker）で作り、できたら貼り替える。その間も操作は止まらない
@@ -43,9 +43,10 @@ function applyTextures(){
   for (const [mat, kind, rough, ns] of [[barkMat, 'bark', 0.9, 1], [leafMat, 'leaf', 0.7, 0.5]]) {
     for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!LEAFTEX.tex || !Object.values(LEAFTEX.tex).includes(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
-    if(kind==='leaf'){
-      mat.vertexColors=blooming;
-      if(blooming){ mat.needsUpdate=true; continue; }
+    if(kind==='leaf' && blooming){
+      mat.map=blossomMap();
+      mat.needsUpdate=true;
+      continue;
     }
     if (P.textures && kind === 'bark' && bark2Name()) {
       // 樹種ごとの専用の樹皮（1024px、実寸に合わせて貼る）。一度作った樹種は使い回す

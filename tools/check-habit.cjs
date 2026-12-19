@@ -41,10 +41,11 @@ for(const species of ['サクラ','マツ']){
     }else{
       const bloom={...p,blossom:true};
       const geo=speciesLeafGeo(SPECIES[species],bloom);
-      assert.ok(geo.attributes.color && geo.attributes.normal.array.every(Number.isFinite));
+      assert.ok(!geo.attributes.color && geo.attributes.uv.count===geo.attributes.position.count && geo.attributes.normal.array.every(Number.isFinite));
       const flowers=leafMatrices(t,bloom);
       console.log('満開の花房',seed,flowers.length);
-      if(seed===defaults.seed) assert.ok(flowers.length>18000,'満開時の花房数');
+      // 1房111三角形。標準個体は140万三角形の予算をほぼ使い切る。
+      if(seed===defaults.seed) assert.ok(flowers.length*geo.attributes.position.count/3>1.35e6,'満開時の花房密度');
       assert.ok(flowers.length>0 && flowers.length*geo.attributes.position.count/3<1450000);
       assert.ok(flowers.every(m=>m.elements.every(Number.isFinite)));
       assert.notEqual(geo,speciesLeafGeo(SPECIES[species],p));

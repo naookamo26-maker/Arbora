@@ -1,6 +1,6 @@
 // 接合・細分割後の共有頂点で処理し、根と幹の境に別の面を足さない。
 function weatherWood(g,T,p,age){
-  const {position:pos,color,normal}=g.attributes;
+  const {position:pos,normal}=g.attributes;
   const R=T.rad[0], smooth=THREE.MathUtils.smoothstep;
   const amount=age*Math.sqrt(Math.min(4,p.knobby)/2);
   if(!amount || R<0.07) return;
@@ -26,7 +26,7 @@ function weatherWood(g,T,p,age){
   const changed=new Set();
   for(let i=0;i<pos.count;i++){
     point.fromBufferAttribute(pos,i);
-    let stain=0, moved=false;
+    let moved=false;
     for(const a of scars){
       const d=a.size;
       if(Math.abs(point.y-a.center.y)>2.4*d) continue;
@@ -43,12 +43,10 @@ function weatherWood(g,T,p,age){
       if(mask>0.35 && t<0.85 && t<(centers.get(a)?.distance??1))
         centers.set(a,{distance:t,center:point.clone(),outward:a.outward,size:d});
       point.addScaledVector(a.outward,amount*d*mask*(0.23*lip-0.13*inner*(1-a.healing)));
-      stain=Math.max(stain,mask*(inner*(0.72-0.38*a.healing)+0.14*lip));
       moved=true;
     }
     if(!moved) continue;
     pos.setXYZ(i,point.x,point.y,point.z);
-    color.setXYZ(i,color.getX(i)*(1-0.83*stain),color.getY(i)*(1-stain),color.getZ(i)*(1-stain));
     changed.add(i);
   }
   g.userData.scarViews=scars.filter(a=>centers.has(a)).map(a=>centers.get(a));
@@ -59,4 +57,60 @@ function weatherWood(g,T,p,age){
     for(let i=0;i<pos.count;i++) if(!changed.has(i))
       normal.setXYZ(i,original[3*i],original[3*i+1],original[3*i+2]);
   }
+}
+
+// 傷の周囲は共有頂点を残したまま巻き込み、奥に木部の残る袋状の空洞にする。
+function veteranSurface(g,T){
+  const {position,normal,aUV2}=g.attributes;
+  const smooth=THREE.MathUtils.smoothstep;
+  const views=g.userData.woundViews=[];
+  const changed=new Set(), v=new THREE.Vector3(), d=v.clone();
+  for(const w of T.wounds){
+    const {size:r,elapsed,close,decay,opening,pruned,dry}=w;
+    // Worker へ渡した Vector3 はプレーンオブジェクトになる。
+    const center=v.clone().copy(w.center), axis=v.clone().copy(w.axis), out=v.clone().copy(w.out);
+    const side=axis.clone().cross(out);
+    const grown=smooth(elapsed,0,7);
+    const aperture=.76*opening;
+    const view={id:w.id,year:w.year,pruned,center,outward:out,size:r,depth:0};
+    let nearest=Infinity;
+    for(let i=0;i<position.count;i++){
+      if(Math.abs(position.getY(i)-center.y)>2.5*r) continue;
+      v.fromBufferAttribute(position,i);
+      d.subVectors(v,center);
+      const z=d.dot(out)/r;
+      if(Math.abs(z)>1) continue;
+      const x=d.dot(side)/r, y=d.dot(axis)/(r*(pruned?1.08:1.37+.28*decay));
+      if(Math.abs(x)>1.65 || Math.abs(y)>1.65) continue;
+      const t=Math.hypot(x+.095*grown*Math.sin(4*y+w.id),y)*
+        (1+(.035+.07*decay)*Math.sin(x*6+y*3+w.id));
+      if(t>1.55) continue;
+      const facing=d.fromBufferAttribute(normal,i).dot(out);
+      const mask=(1-smooth(Math.abs(z),.55,1))*smooth(facing,.05,.55);
+      if(mask<=0) continue;
+      const rim=.91-.29*close+.17*decay;
+      const lip=Math.exp(-((t-rim)**2)/(.035+.065*grown));
+      const inner=(1-smooth(t,.27*aperture,aperture+.055))*smooth(opening,.04,.18);
+      const roll=(.055+.24*grown)*lip*(1+.13*Math.sin(6*y+w.id))*(1-.55*close*(1-decay));
+      const depth=dry?0:inner*(.12*(1-close)+1.13*decay);
+      // 剪定直後の木口は平面。経年で周囲から被覆が進む。
+      const plane=pruned ? inner*(1-grown)*(.13-z) : 0;
+      v.addScaledVector(out,r*mask*(roll-depth+plane));
+      position.setXYZ(i,v.x,v.y,v.z);
+      changed.add(i);
+      // 木口と腐朽面にそれぞれ局所UVを与える。第3成分は面の種類。
+      if(mask>.5 && t<aperture+.55 && !dry && opening>.10){
+        if(pruned && decay<.25) aUV2.setXYZ(i,x/aperture,y/aperture,-1);
+        else if(decay>.18) aUV2.setXYZ(i,(x+.095*grown*Math.sin(4*y+w.id))/aperture,y/aperture,1);
+      }
+      if(mask>.5) nearest=Math.min(nearest,t);
+      view.depth=Math.max(view.depth,r*mask*depth);
+    }
+    if(nearest<.85) views.push(view);
+  }
+  if(!changed.size) return;
+  const saved=normal.array.slice();
+  g.computeVertexNormals();
+  for(let i=0;i<position.count;i++) if(!changed.has(i))
+    normal.setXYZ(i,saved[i*3],saved[i*3+1],saved[i*3+2]);
 }

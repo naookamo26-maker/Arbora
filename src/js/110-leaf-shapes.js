@@ -207,14 +207,28 @@ function twigGeo(srcs, opp, seed){
 }
 // 樹種の葉の房。複雑な形ほど1房の枚数を減らして三角形の数をそろえる
 // 一つの短枝から三輪。花柄の先で向きと開き方を変える。
+// 花柄・花弁・雄しべにそれぞれ縦のグラデーションを割り当てる。
+function blossomMap(){
+  const cv=document.createElement('canvas');
+  cv.width=96; cv.height=64;
+  const ctx=cv.getContext('2d');
+  for(const [i,tip] of ['#884659','#fff9fc','#eabb69'].entries()){
+    const grad=ctx.createLinearGradient(0,64,0,0);
+    grad.addColorStop(0,'#ed91ac'); grad.addColorStop(1,tip);
+    ctx.fillStyle=grad; ctx.fillRect(i*32,0,32,64);
+  }
+  const tex=new THREE.CanvasTexture(cv);
+  tex.colorSpace=THREE.SRGBColorSpace;
+  tex.generateMipmaps=false;
+  tex.minFilter=THREE.LinearFilter;
+  return tex;
+}
 function cherryBlossoms(){
-  const pos=[], colors=[], uv=[];
-  const base=new THREE.Color('#ed91ac'), edge=new THREE.Color('#fff9fc');
-  const gold=new THREE.Color('#eabb69'), stem=new THREE.Color('#884659');
-  function tri(a,b,c,x,y,z){
+  const pos=[], uv=[];
+  function tri(a,b,c,part){
     for(const v of [a,b,c]) pos.push(v.x,v.y,v.z);
-    for(const col of [x,y,z]) colors.push(col.r,col.g,col.b);
-    uv.push(0.5,0,0,1,1,1);
+    const u=(part+.5)/3;
+    uv.push(u,0,u-.1,1,u+.1,1);
   }
   const V=THREE.Vector3;
   for(let k=0;k<3;k++){
@@ -224,7 +238,7 @@ function cherryBlossoms(){
     const x=new V(-Math.sin(angle),0,Math.cos(angle));
     const z=new V().crossVectors(x,axis);
     const origin=new V();
-    for(const v of [x,z]) tri(origin.clone().addScaledVector(v,-0.012),origin.clone().addScaledVector(v,0.012),center,stem,stem,base);
+    for(const v of [x,z]) tri(center,origin.clone().addScaledVector(v,-0.012),origin.clone().addScaledVector(v,0.012),0);
     const point=(a,r,h)=>center.clone().addScaledVector(x,r*Math.cos(a)).addScaledVector(z,r*Math.sin(a)).addScaledVector(axis,h);
     for(let j=0;j<5;j++){
       const a=2*Math.PI*j/5+angle;
@@ -232,13 +246,12 @@ function cherryBlossoms(){
       const ring=[[-0.59,0.20,0.035],[-0.46,0.31,0.09],[-0.17,0.36,0.105],
                   [0,0.307,0.085],[0.17,0.36,0.11],[0.46,0.31,0.08],[0.59,0.20,0.048]]
         .map(([delta,r,h])=>point(a+delta,r,h*(0.85+k*0.2)));
-      for(let i=1;i<ring.length;i++) tri(center,ring[i],ring[i-1],base,edge,edge);
-      tri(point(a,0.01,0.015),point(a+0.25,0.096,0.09),point(a-0.25,0.096,0.09),base,gold,gold);
+      for(let i=1;i<ring.length;i++) tri(center,ring[i],ring[i-1],1);
+      tri(point(a,0.01,0.015),point(a+0.25,0.096,0.09),point(a-0.25,0.096,0.09),2);
     }
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.computeVertexNormals();
   return g;

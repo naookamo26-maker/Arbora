@@ -597,9 +597,6 @@ function appendRoots(T, p, FL, A, sk){
           if (fv > -0.02) { py -= (fv + 0.02) * wv; dropped = true; }
         }
         A.pos.push(px, py, pz); A.nor.push(nx / nl, ny / nl, nz / nl);
-        // 地面に接する所は土で暗く
-        const fv = S.f(px, py, pz), cf = 0.62 + 0.38 * THREE.MathUtils.smoothstep(fv, 0, Math.max(0.03, rr * 0.8));
-        A.col.push(cf, cf, cf);
         A.swa.push(0, 0, 0); A.swb.push(0, 0, 0);
         A.uvs.push(j / seg * nU, along / tileL);
         A.uv2.push(0,0,0);
