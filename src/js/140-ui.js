@@ -28,7 +28,8 @@ const UI=(()=>{
     button.setAttribute('aria-label',label);
     button.setAttribute('aria-pressed','false');
     button.onclick=()=>{
-      if(current?.id===id && isMobile()) return sheet(inspector.classList.contains('closed'));
+      // 選択中のモードをもう一度押すと、パラメータ欄を畳む・開く
+      if(current?.id===id) return sheet(inspector.classList.contains('closed'));
       setMode(id); sheet(true);
     };
     $('modes').append(button);
@@ -52,6 +53,8 @@ const UI=(()=>{
     b.setAttribute('aria-expanded',String(open));
     b.textContent=open?'▾':'▴';
     b.title=open?'畳む':'開く';
+    // PCでは畳むと3Dビューを右端まで広げる（style.css の .panel-closed）
+    document.documentElement.classList.toggle('panel-closed',!open);
   }
   $('sheetbtn').onclick=()=>sheet(inspector.classList.contains('closed'));
   // スマホでは、シートの高さだけ3Dビューを縮めて、木がシートに隠れないようにする
