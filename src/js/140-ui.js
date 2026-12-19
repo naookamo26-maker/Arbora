@@ -114,8 +114,9 @@ const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',()=
 const trunkUI=UI.mode('trunk','幹','幹の太さと曲がりを決め、カーブで大きなラインを描きます。');
 slider(trunkUI,'trunkThick',0.3,3,'幹の太さ（倍）');
 const bendCtl=slider(trunkUI,'trunkBend',0,3,'幹の曲がり');
-slider(trunkUI,'knobby',0,6,'樹皮の凹凸');
-resetButton(trunkUI,['trunkThick','trunkBend','knobby']);
+slider(trunkUI,'knobby',0,6,'幹と枝の節・うねり');
+slider(trunkUI,'barkRelief',0,2,'樹皮の凹凸（倍）');
+resetButton(trunkUI,['trunkThick','trunkBend','knobby','barkRelief']);
 const curveUI=K.section(trunkUI,'幹のカーブ');
 K.button(curveUI,'カーブを編集',()=>{ UI.reveal('trunk',$('tcpanel')); TC.open(); },{main:true});
 const tcCtl=K.toggle(curveUI,P,'useTrunkCurve',{label:'カーブを使う',onChange:()=>{tcShow();re();}});
