@@ -38,12 +38,15 @@ const startMeshWorker = (() => {
     ];
   }
   // 起動して、Worker から「準備できた」の合図が来たら渡す
-  function launch({ src, module }){
+  // 一度動いた方法は、2回目以降の起動を長めに待つ（生成中や簡易表示の計算中は、スマホだと起動に7秒以上かかることがある。
+  // ここで諦めると、以後ずっとこのスレッドで作ることになる）
+  let worked = -1;
+  function launch({ src, module }, wait = 7000){
     return new Promise((resolve, reject) => {
       let w;
       try { w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript;charset=utf-8' })), module ? { type: 'module' } : undefined); }
       catch (e) { reject(e); return; }
-      const timer = setTimeout(() => { w.terminate(); reject(new Error('起動の合図がない')); }, 7000);
+      const timer = setTimeout(() => { w.terminate(); reject(new Error('起動の合図がない')); }, wait);
       w.onmessage = e => { if (e.data && e.data.ready) { clearTimeout(timer); w.onmessage = w.onerror = null; resolve(w); } };
       w.onerror = e => { e.preventDefault?.(); clearTimeout(timer); w.terminate(); reject(new Error(e.message || '読み込みエラー')); };
     });
@@ -53,8 +56,8 @@ const startMeshWorker = (() => {
     for (let i = way; i < list.length; i++) {
       try {
         made[i] ||= await list[i][1]();
-        const w = await launch(made[i]);
-        way = i; meshWorkerInfo.status = list[i][0] + ' Worker で動作';
+        const w = await launch(made[i], i === worked ? 30000 : 7000);
+        way = worked = i; meshWorkerInfo.status = list[i][0] + ' Worker で動作';
         return w;
       } catch (e) {
         console.warn('Worker（' + list[i][0] + '）が使えません', e);
