@@ -12,6 +12,7 @@ $('play').disabled=false;
 $('play').onclick=()=>{
   if(playback){ stopGrowth(); schedule(false); return; }
   const run=playback={end:P.age};
+  clearTimeout(pending); buildRun++; meshBuilder.cancel(); busy(false);   // 作りかけの生成があれば捨てる
   $('play').textContent='停止';
   let y=1;
   const step=async()=>{
@@ -20,12 +21,17 @@ $('play').onclick=()=>{
     ageCtl.update();
     // 途中で作れない年があっても、ボタンが「停止」のまま固まらないように元へ戻す
     try {
-      if(await rebuild()===null || playback!==run) return;   // 別の操作で生成が置き換わった
+      if(y<=run.end){
+        // 途中の年は骨格だけを作って軽い表示で見せる（枝のメッシュ・葉は作らない）。成長の結果は続きから計算する
+        const t=generate(derive(P));
+        if(playback!==run) return;
+        treePreview.show(t, treePreview.GROWING+'　'+P.age+' 年');
+      } else if(await rebuild()===null || playback!==run) return;   // 最後の年だけ完成した木。別の操作で置き換わったら終わる
     } catch (e) {
       if(e===BUILD_CANCELLED) return;
       console.error(e); $('msg').textContent='成長の再生を続けられませんでした：'+e.message; stopGrowth(); schedule(false); return;
     }
-    if(y>run.end) stopGrowth();
+    if(y>run.end){ busy(false); stopGrowth(); }   // rebuild を直接呼んでいるので、状態バーの表示はここで消す
     else setTimeout(()=>requestAnimationFrame(step),60);
   };
   step();
