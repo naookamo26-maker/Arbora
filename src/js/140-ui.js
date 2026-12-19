@@ -5,6 +5,14 @@ const re=()=>schedule(false), reF=()=>schedule(true);
 const measures=$('treeMetrics');
 const K=UIKit;
 const isMobile=()=>matchMedia('(max-width:760px)').matches;
+// モードのアイコン（24×24、線は文字色）
+const MODE_ICONS=Object.fromEntries(Object.entries({
+  generate:'<path d="M12 21v-9"/><path d="M12 12c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z"/>',
+  trunk:'<path d="M10 3c0 6-1 11-4 17"/><path d="M14 3c0 6 1 11 4 17"/><path d="M4 21h16"/><path d="M12 9l3-3"/>',
+  crown:'<path d="M7 16a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 7.5a4.25 4.25 0 0 1 0 8.5z"/><path d="M12 16v5"/><path d="M12 18l-2-2"/>',
+  roots:'<path d="M2 9h20" stroke-dasharray="2 2.5"/><path d="M10.5 3v6M13.5 3v6"/><path d="M11 9c-1 3-4 5-8 6"/><path d="M13 9c1 3 4 5 8 6"/><path d="M11.5 9c0 4-1 8-3 11"/><path d="M12.5 9c0 4 1 8 3 11"/>',
+  scene:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+}).map(([k,d])=>[k,'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>']));
 const UI=(()=>{
   const modes=[], inspector=$('inspector');
   let current=null, ready=false;
@@ -14,7 +22,10 @@ const UI=(()=>{
     const page=K.el('section',{className:'page'});
     if(hint) page.append(K.el('p',{className:'hint',textContent:hint}));
     $('pages').append(page);
-    const button=K.el('button',{type:'button',textContent:label});
+    // PCはアイコンだけ（名前はツールチップと読み上げ）、スマホはアイコンの下に小さく名前を出す
+    const button=K.el('button',{type:'button',title:label});
+    button.innerHTML=MODE_ICONS[id]+'<span>'+label+'</span>';
+    button.setAttribute('aria-label',label);
     button.setAttribute('aria-pressed','false');
     button.onclick=()=>{
       if(current?.id===id && isMobile()) return sheet(inspector.classList.contains('closed'));
