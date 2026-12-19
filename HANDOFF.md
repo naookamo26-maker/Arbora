@@ -36,7 +36,7 @@
 
 | ファイル | 中身 |
 |---|---|
-| `000-imports.js` | three.js・アドオン・lil-gui の import、`$` |
+| `000-imports.js` | three.js・アドオンの import、`$` |
 | `010-params.js` | 乱数、パラメータ P、SPECIES・SPECIES_PRESET、derive、樹冠の輪郭（crownMargin） |
 | `020-sim-broadleaf.js` | 広葉樹の成長シミュレーション（newTree・simBroadleaf・simYear）、しなり（bendYear）、viewAt |
 | `030-sim-conifer.js` | 針葉樹（growConifer） |
@@ -53,7 +53,8 @@
 | `110-leaf-shapes.js` | 樹種ごとの葉の形、写真の葉、小枝（twigGeo）、葉のチャンク、葉の色 |
 | `120-ao.js` | 樹冠の自己遮蔽の焼き込み（bakeAO） |
 | `130-rebuild.js` | rebuild・schedule（生成の実行と統計表示） |
-| `140-gui.js` | lil-gui のパラメータ画面 |
+| `135-ui-kit.js` | パラメータ欄の部品（スライダー・数値入力・切替・選択・ボタン・折り畳み）。標準値と違う項目に印を付け、項目ごとに標準へ戻せる |
+| `140-ui.js` | モード（生成・幹・樹冠・根・環境）とパラメータ欄、ツールバーのファイル操作、視点ボタン、状態バーの詳細、使い方 |
 | `150-sketch.js` | 樹冠の輪郭スケッチ |
 | `155-trunk-curve.js` | 幹のカーブ編集（3Dビューで制御点をドラッグ。TC） |
 | `160-playback.js` | 「別の種で生成」「成長を再生」 |
@@ -70,10 +71,10 @@
 
 ## 3. ビルドとオフライン版
 
-1. 依存を入れる：`npm ci`（three@0.170.0 と lil-gui@0.20.0。オフライン版と描画テストにだけ要る）。npm レジストリに届くか先に確認すること。
+1. 依存を入れる：`npm ci`（three@0.170.0。オフライン版と描画テストにだけ要る）。npm レジストリに届くか先に確認すること。
 2. `python3 tools/build.py` を実行する（本体だけなら `--main`）。
-   - `dist/index.html`：本体。three.js と lil-gui は CDN の ES module で読む。`dist/hdri/`・`dist/leaf/` も置かれる。
-   - `dist/arbora-offline.html`：オフライン版。three.js・アドオン・lil-gui・本体が1つの通常の `<script>` にまとまる。
+   - `dist/index.html`：本体。three.js は CDN の ES module で読む。`dist/hdri/`・`dist/leaf/` も置かれる。
+   - `dist/arbora-offline.html`：オフライン版。three.js・アドオン・本体が1つの通常の `<script>` にまとまる。
      - HDRI は `window.__HDRI__`、葉テクスチャは `window.__LEAFTEX__` に data URL で埋め込まれる。
      - importmap も data URL のモジュールも使わない。Teams の埋め込み表示で動かすためで、ここは変えないこと。
    - `dist/offline/`：オフライン版の Artifact に送る2ファイル。
@@ -123,7 +124,7 @@
     - 古くて葉の少ない枝を落とす（obsolete）。
 - **樹冠の輪郭スケッチ**：上限としてだけ使い、それより外へは伸ばさない。輪郭の内側を埋めることはしない。シードを変えるとリセットする。
 - **葉の数の上限**：葉の三角形の合計は 1.4M まで（Pixel 11 で頂点が壊れた対策。ユーザー確認済み）。描画は 1 回あたり最大 1.2M 頂点に分けている（leafChunks）。
-- **写真の葉**：LeafSet024 を 12 点の多角形にして使う。ovate と broad の葉で有効。クレジットは情報パネルに入れてある。
+- **写真の葉**：LeafSet024 を 12 点の多角形にして使う。ovate と broad の葉で有効。クレジットは「使い方」（ツールバーの ?）に入れてある。
 
 ### 根（055-roots.js、2026-12-15）
 - **作り方**：主根を「根の本数」（rootCount。樹種の標準は rootN）だけ、ほぼ等間隔の方角に出し、地表に沿って這わせる。主根の付け根は幹の半分ほどの太さ（ユーザーの写真のケヤキ：太く丸い根が地表を這ってから地中へ入る）。毎歩、外向き・ゆらぎ・下り坂・ほかの根を避ける向きを接平面で合わせ、進んだ先を地表へ引き戻す。途中で細い根を2段まで分ける。地表に見える部分のあとも、地中を深さ `Dmax`（樹種の rootDepth m × 倍率 × 若木の補正）まで勾配 0.45 以内で潜りながら、`Lund`（≒ 0.8×見える長さ + 2.5×Dmax、× 倍率）だけ伸ばす。地中では枝分かれを増やす。

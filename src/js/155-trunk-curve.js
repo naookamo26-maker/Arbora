@@ -71,18 +71,6 @@ const TC = (() => {
     const masks=keys.map(k=>trunkWeights(points,k,+radius.value/100));
     return points.map((_,j)=>P.trunkPins.includes(j)?0:Math.max(...masks.map(m=>m[j])));
   }
-  for(const [id,axis] of [['tcfront',[0,0,1]],['tcside',[1,0,0]],['tctop',[0,1,.00001]]]){
-    $(id).onclick=()=>{
-      if(drag) return;
-      const distance=camera.position.distanceTo(controls.target);
-      const damping=controls.enableDamping;
-      controls.enableDamping=false;
-      controls.update();
-      camera.position.set(...axis).setLength(distance).add(controls.target);
-      controls.update();
-      controls.enableDamping=damping;
-    };
-  }
   const undo=[], redo=[];
   const snapshot=()=>JSON.stringify([P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve,P.trunkPins,P.trunkProfile]);
   function remember(state=snapshot()){
@@ -135,10 +123,6 @@ const TC = (() => {
   }
   $('tcsoften').onclick=()=>changeBend(-.2);
   $('tcsharpen').onclick=()=>changeBend(.2);
-  $('tcmini').onclick=()=>{
-    const collapsed=$('tcpanel').classList.toggle('mini');
-    $('tcmini').textContent=collapsed?'展開':'畳む';
-  };
   const profileActions={tcthin:[0,-10],tcthick:[0,10],tcleft:[1,-15],tcright:[1,15],tcneutral:null};
   for(const [id,op] of Object.entries(profileActions)) $(id).onclick=()=>{
     if(drag || !selected.size) return;
@@ -285,7 +269,6 @@ const TC = (() => {
     SK.close(); undo.length=redo.length=0;
     if (!P.trunkCurve) { P.trunkCurve = fromTree(); P.trunkCurveRest = P.trunkCurve.map(q => q.slice()); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
     else msg(P.useTrunkCurve ? '' : 'いまはカーブを使っていません。点を動かすと、カーブに沿って育て直します');
-    if(innerWidth<600) gui.close();
     open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcShow(); redraw();
   }
   function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').classList.remove('on'); }

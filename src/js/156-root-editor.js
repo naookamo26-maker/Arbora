@@ -1,13 +1,15 @@
 // 地表の主根だけを選択。シードを戻すと同じ主根の編集を復帰する。
 const rootEditor=(()=>{
-  const panel=gui.addFolder('主根の編集').hide();
+  // パネルは「根」モードの「主根の編集」の中に出す（140-ui.js）
+  const panel=UIKit.el('div',{className:'editor'});
+  rootEditUI.append(panel);
   const markers=new THREE.Group();
   scene.add(markers);
   const state={slot:'1'}, defaults={angle:0,length:100,bend:0,thickness:100,lift:0,burial:0};
   let drag=null,view=null, slot=0, handles=[];
   const selected=()=>P.rootEdits.find(e=>e.seed===P.seed && e.slot===slot);
-  const hint=document.createElement('div');
-  hint.className='arbora-hint';panel.$children.append(hint);
+  const hint=UIKit.el('p');
+  panel.append(hint);
   const undo=[],redo=[];
   function history(from,to){
     if(!from.length || drag)return;
@@ -22,14 +24,15 @@ const rootEditor=(()=>{
     if(values)P.rootEdits.push(edit);
     tcShow();schedule(false);
   }
-  const choice=panel.add(state,'slot',['1']).name('主根').onChange(v=>{slot=Number(v)-1;sync();});
+  const choice=UIKit.select(panel,state,'slot',{label:'主根',options:['1'],onChange:v=>{slot=Number(v)-1;sync();}});
+  const ctls=[choice];
   for(const [key,label,min,max] of [['angle','方向（°）',-30,30],['length','長さ（%）',70,170],
     ['bend','曲がり（°）',-25,25],['thickness','太さ（%）',70,140],['lift','地表への露出',-100,100],['burial','潜る距離（幹半径倍）',0,7]]){
     state[key]=defaults[key];
-    panel.add(state,key,min,max,key==='burial' ? .1 : 1).name(label).onFinishChange(()=>{
+    ctls.push(UIKit.slider(panel,state,key,{min,max,step:key==='burial' ? .1 : 1,label,def:()=>defaults[key],onChange:()=>{
       if(key==='burial' && state[key])state[key]=Math.max(1.5,state[key]);
       commit({[key]:state[key]});
-    });
+    }}));
   }
   function aim(top){
     const d=Math.max(1.4,tree.rad[0]*14);
@@ -40,8 +43,10 @@ const rootEditor=(()=>{
   const actions={undo:()=>history(undo,redo),redo:()=>history(redo,undo),top:()=>aim(true),side:()=>aim(false),reset(){
     if(selected())commit(null);
   },close};
-  for(const [key,label] of Object.entries({top:'上から見る',side:'斜めから見る',undo:'戻す',redo:'やり直す',reset:'この主根を戻す',close:'編集を終了'}))
-    panel.add(actions,key).name(label);
+  for(const [key,label] of Object.entries({top:'上から見る',side:'斜めから見る',undo:'戻す',redo:'やり直す',reset:'この主根を戻す',close:'編集を終了'})){
+    if(key==='undo' || key==='close') UIKit.breakRow(panel);
+    UIKit.button(panel,label,actions[key],{main:key==='close'});
+  }
   const dot=new THREE.SphereGeometry(1,12,8);
   const colors=[0xffaa21,0x00eaff,0xff2742].map(color=>new THREE.MeshBasicMaterial({color,depthTest:false,transparent:true,toneMapped:false}));
   const guide=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({
@@ -63,7 +68,7 @@ const rootEditor=(()=>{
     if(!list.length){close();return;}
     if(!list.some(r=>r.id===slot)) slot=list[0].id;
     Object.assign(state,defaults,selected(),{slot:String(slot+1)});
-    panel.controllers.forEach(c=>c.updateDisplay());
+    ctls.forEach(c=>c.update());
     for(const root of list){
       const v=root.pts[root.handle];
       const mesh=new THREE.Mesh(dot,colors[+(root.id===slot)]);
@@ -128,7 +133,7 @@ const rootEditor=(()=>{
     const scale=(1+d.w*(state.length/100-1))/factor;
     d.mesh.position.copy(d.origin).applyAxisAngle(new THREE.Vector3(0,1,0),(d.angle-state.angle)*Math.PI/180);
     d.mesh.position.x*=scale;d.mesh.position.z*=scale;
-    panel.controllers.forEach(c=>c.updateDisplay());
+    ctls.forEach(c=>c.update());
   },true);
   function finish(e){
     if(!drag || e.pointerId!==drag.id)return;
@@ -143,13 +148,12 @@ const rootEditor=(()=>{
     TC.close();SK.close();undo.length=redo.length=0;
     view={pos:camera.position.clone(),target:controls.target.clone()};
     choice.options(tree.mainRoots.map(r=>String(r.id+1)));
-    panel.show().open();gui.open();sync();aim(false);
-    panel.domElement.scrollIntoView({block:'nearest'});
+    panel.classList.add('on');sync();aim(false);
   }
   function close(){
     if(!view)return;
     stopDrag();camera.position.copy(view.pos);controls.target.copy(view.target);controls.update();
-    view=null;markers.clear();handles=[];panel.hide();
+    view=null;markers.clear();handles=[];panel.classList.remove('on');
   }
   return {open,close,sync};
 })();

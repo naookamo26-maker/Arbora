@@ -67,13 +67,8 @@ $('tcundo').onclick();
 assert.deepEqual(P.trunkPins,[1]);
 mode('pin'); tap(320);
 assert.deepEqual(P.trunkPins,[]);
-scope.controls.target=new THREE.Vector3();
-scope.controls.update=noop;
-for(const [id,key] of [['tcside','x'],['tctop','y'],['tcfront','z']]){
-  $(id).onclick();
-  assert.ok(Math.abs(camera.position[key]-10)<1e-6);
-}
-console.log('固定・複数選択・視点切替 OK');
+// 視点の切り替えは画面共通のボタンへ移した（140-ui.js）
+console.log('固定・複数選択 OK');
 const adjust=new Function(read('012-soft')+'\nreturn adjustTrunkBend')();
 const curve=[[0,0,0],[1,2,0],[0,4,0],[0,8,0]];
 const selection=new Set([0,1,2,3]);

@@ -8,7 +8,7 @@
 cd "$(dirname "$0")/.."
 n=$1; js=$2; W=${3:-900}; H=${4:-900}
 ln -sfn ../node_modules dist/node_modules
-sed -e 's|https://cdn.jsdelivr.net/npm/three@0.170.0/|/node_modules/three/|g' -e 's|https://cdn.jsdelivr.net/npm/lil-gui@0.20.0/|/node_modules/lil-gui/|g' -e '/fonts.googleapis/d' \
-  -e "s|^schedule(true);\$|$js; document.querySelector('.info').style.display='none'; gui.hide(); schedule(true); setTimeout(()=>console.log('STAT '+[...document.querySelectorAll('#stats dt')].map((d,i)=>d.textContent+':'+document.querySelectorAll('#stats dd')[i].textContent).join(' ')),15000);|" \
+sed -e 's|https://cdn.jsdelivr.net/npm/three@0.170.0/|/node_modules/three/|g' -e '/fonts.googleapis/d' \
+  -e "s|^schedule(true);\$|$js; document.body.classList.add('bare'); schedule(true); setTimeout(()=>console.log('STAT '+[...document.querySelectorAll('#stats dt')].map((d,i)=>d.textContent+':'+document.querySelectorAll('#stats dd')[i].textContent).join(' ')),15000);|" \
   ${SRC:-dist/index.html} > dist/$n.html
 timeout 480 google-chrome --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=$W,$H --virtual-time-budget=25000 --enable-logging=stderr --v=0 --screenshot=$PWD/dist/$n.png http://localhost:8766/$n.html 2>&1 | grep -E "STAT|Uncaught|Error" | sed 's/.*CONSOLE[^"]*"//' | head -5

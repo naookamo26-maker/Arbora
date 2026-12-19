@@ -14,36 +14,63 @@
 </head>
 <body>
 <canvas id="view" aria-label="生成された樹木の3Dビュー"></canvas>
-<div class="info">
-  <div class="head"><h1>Arbora</h1><button id="fold" class="fold" aria-expanded="true" aria-controls="infobody" title="畳む">▲</button></div>
-  <output id="treeMetrics" class="arbora-measures" aria-label="樹木の寸法と三角形数"></output>
-  <div id="infobody">
-  <p>芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作ります。太さはパイプモデル、葉は黄金角で配置します。</p>
-  <p class="hint">ドラッグで回転、ホイールやピンチでズーム、右ドラッグで移動。</p>
-  <p class="hint">葉の写真素材：ambientCG「LeafSet024」（CC0）</p>
-  <dl class="stats" id="stats"><dt>読み込み中…</dt><dd></dd></dl>
-  <div class="btns">
-    <button class="main" id="regen" disabled>別の個体を生成</button>
-    <button id="play" disabled>成長を再生</button>
-    <button id="fbx" hidden title="静止メッシュ・UV・法線・頂点カラー">FBXを書き出す</button>
+
+<header id="topbar">
+  <h1>Arbora</h1>
+  <div class="group pc-only" role="group" aria-label="ファイル">
+    <button id="open" title="保存した木（JSON）を開く">開く</button>
+    <button id="save" title="今の木の設定と編集をJSONで保存">保存</button>
+    <button id="fbx" title="静止メッシュ・UV・法線・頂点カラー・テクスチャ">書き出し（FBX）</button>
   </div>
-  <div id="msg" role="status"></div>
+  <div class="group" role="group" aria-label="木">
+    <button class="main" id="regen" disabled title="同じ樹種・樹齢で別のシードを試す">別のシード</button>
+    <button id="play" disabled title="1年目から今の樹齢まで育つ様子を再生">成長を再生</button>
   </div>
+  <div class="spacer"></div>
+  <button id="helpbtn" class="icon" aria-haspopup="dialog" title="使い方">?</button>
+</header>
+
+<div id="views" role="group" aria-label="視点">
+  <button data-view="fit" title="木の全体を画面に収める">全体</button>
+  <button data-view="front" title="正面から見る">正面</button>
+  <button data-view="side" title="横から見る">側面</button>
+  <button data-view="top" title="真上から見る">上面</button>
+  <button data-view="up" title="木の下から見上げる">見上げ</button>
 </div>
-<div id="busy">生成中…</div>
-<div id="sketch" role="dialog" aria-label="樹冠の輪郭のスケッチ">
-  <b>樹冠の輪郭（正面から見た形）</b>
-  <p>葉のかたまりの外形を、ぐるっと囲むように描いてください。囲んだ内側が葉の茂る範囲になります。何回かに分けて描くと足し合わされます。点は今の木の枝です。</p>
+
+<nav id="modes" aria-label="モード"></nav>
+
+<aside id="inspector" aria-label="パラメータ">
+  <div id="inshead">
+    <h2 id="modetitle"></h2>
+    <button id="sheetbtn" class="icon" aria-expanded="true" aria-controls="pages" title="畳む">▾</button>
+  </div>
+  <div id="pages"></div>
+</aside>
+
+<footer id="statusbar">
+  <output id="treeMetrics" aria-label="樹木の寸法と三角形数"></output>
+  <span id="msg" role="status"></span>
+  <span id="busy">生成中…</span>
+  <button id="detailbtn" aria-expanded="false" aria-controls="details">詳細</button>
+</footer>
+<div id="details" hidden>
+  <dl class="stats" id="stats"><dt>読み込み中…</dt><dd></dd></dl>
+</div>
+
+<!-- 編集パネルは、それぞれのモードのページへ移して表示する（140-ui.js） -->
+<div id="sketch" class="editor" role="region" aria-label="樹冠の輪郭">
+  <p>正面から見た葉のかたまりの外形を、ぐるっと囲むように描きます。囲んだ内側が葉の茂る範囲になり、何回かに分けて描くと足し合わされます。点は今の木の枝です。</p>
   <canvas id="skcv" width="552" height="460"></canvas>
   <div class="row"><button id="skdraw" aria-pressed="true">描く</button><button id="skerase" aria-pressed="false">消しゴム</button><button id="skclear">全部消す</button><button id="sknow">今の形をなぞる</button></div>
-  <div class="row"><button class="main" id="skapply">この輪郭で育てる</button><button id="skoff">輪郭を使わない</button><button id="skclose">閉じる</button></div>
+  <div class="row"><button class="main" id="skapply">この輪郭で育てる</button><button id="skoff">輪郭を使わない</button><button id="skclose">編集を終了</button></div>
   <p id="skmsg" role="status"></p>
 </div>
-<div id="tcpanel" role="dialog" aria-label="幹のカーブ">
-  <div class="row tchead"><b>幹のカーブ</b><output id="tccount"></output><button id="tcmini">畳む</button><button class="main" id="tcclose">閉じる</button></div>
-  <p>点を選んでドラッグ。水色は選択中、紫は固定中です。</p>
-  <div class="row"><select id="tcaction" aria-label="点の操作"><option value="move">移動</option><option value="multi">複数選択</option><option value="pin">固定・解除</option></select><button id="tcfront">正面</button><button id="tcside">側面</button><button id="tctop">上面</button></div>
-  <div class="row"><select id="tclayer" aria-label="編集対象"><option value="base">全体</option><option value="local">局所</option></select><button id="tcundo">戻す</button><button id="tcredo">やり直す</button><button id="tcflatten">局所を解除</button></div>
+<div id="tcpanel" class="editor" role="region" aria-label="幹のカーブ">
+  <div class="row tchead"><output id="tccount"></output><button class="main" id="tcclose">編集を終了</button></div>
+  <p>点を選んでドラッグします。水色は選択中、紫は固定中です。視点は画面上の「正面・側面・上面」で切り替えます。</p>
+  <div class="row"><select id="tcaction" aria-label="点の操作"><option value="move">移動</option><option value="multi">複数選択</option><option value="pin">固定・解除</option></select><select id="tclayer" aria-label="編集対象"><option value="base">全体</option><option value="local">局所</option></select></div>
+  <div class="row"><button id="tcundo">戻す</button><button id="tcredo">やり直す</button><button id="tcflatten">局所を解除</button></div>
   <label>影響半径 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
   <div class="row bendrow">曲がり<button id="tcsoften">緩める</button><button id="tcsharpen">強める</button></div>
   <div class="row bendrow">太さ<output id="tcsize"></output><button id="tcthin">−10%</button><button id="tcthick">＋10%</button></div>
@@ -55,11 +82,26 @@
   <p id="tcmsg" role="status"></p>
 </div>
 
+<dialog id="help" aria-labelledby="helptitle">
+  <h2 id="helptitle">Arbora の使い方</h2>
+  <p>芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作ります。太さはパイプモデル、葉は黄金角で配置します。</p>
+  <h3>流れ</h3>
+  <ol>
+    <li>「生成」で樹種と樹齢を決め、「別のシード」で気に入る個体を探します。</li>
+    <li>「幹」「樹冠」「根」で形を整えます。編集はシードごとに保存されます。</li>
+    <li>PCでは「保存」で設定と編集をJSONに残し、「書き出し（FBX）」でモデルを書き出します。</li>
+  </ol>
+  <h3>視点の操作</h3>
+  <p>ドラッグで回転、ホイールやピンチでズーム、右ドラッグ（2本指）で移動。画面上の「全体・正面・側面・上面・見上げ」で視点を切り替えます。</p>
+  <h3>素材</h3>
+  <p>空の HDRI：Poly Haven（CC0）。葉の写真：ambientCG「LeafSet024」（CC0）。</p>
+  <form method="dialog"><button class="main">閉じる</button></form>
+</dialog>
+
 <script type="importmap">
 {"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-  "lil-gui":"https://cdn.jsdelivr.net/npm/lil-gui@0.20.0/dist/lil-gui.esm.min.js"
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 }}
 </script>
 <script type="module">
