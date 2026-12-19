@@ -36,7 +36,8 @@ function leafMatrices(tree, p, leafTri){   // leafTri：葉1つの三角形数�
   // spur：短枝1か所あたりの葉の量（房の数）。spurAge：短枝が葉をつけ続ける枝の年数。spurTips：その先の枝先の数がこれ以下の枝だけ
   const SPx = SPECIES[p.species] || {}, spur = T.young && !p.needle ? (SPx.spur ?? 1) : 0, spurAge = SPx.spurAge ?? 10, spurTips = SPx.spurTips ?? 24;
   const isSpur = i => spur > 0 && !isLeafNode0(i) && T.young[i] <= spurAge && T.tips[i] <= spurTips;
-  const isLeafNode = i => !T.broken?.has(i) && (isLeafNode0(i) || isSpur(i));
+  const liveCount=T.liveNodeCount??T.n;
+  const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && (isLeafNode0(i) || isSpur(i));
   // 枝先への集まり方：tipBias が大きいほど葉が枝先に集まる（ナラ）。小さいと枝に沿って並ぶ（ブナ・カエデ）
   const tipB = SPx.tipBias ?? 1.25, tipO = Math.max(0.2, 2.05 - tipB);
   // 陰への強さ：shadeIntol が大きいほど樹冠の内側（日陰）に葉が少ない。陽樹のシラカバは大きく、陰樹のブナ・カエデは小さい
@@ -77,7 +78,7 @@ function leafMatrices(tree, p, leafTri){   // leafTri：葉1つの三角形数�
   const rawBase = i => isSpur(i) ? spur * (shellOf ? shellOf(i) : 1) * (1 - 0.5 * T.young[i] / (spurAge + 1)) : (p.leafPer + (T.kids[i].length ? 0 : 1)) * (T.light ? 0.4 + 0.6 * T.light[i] : 1) * (T.young ? Math.max(0.3, 1 - 0.18 * T.young[i]) : 1) * (shellOf ? shellOf(i) : 1) * (T.tips[i] <= 2 ? tipB : tipO);
   // 満開時は若い短枝の周囲にも房を重ね、枝ごとに花の濃淡を作る。
   const bloomWeight=i=>(isSpur(i) ? 2.8 : 1)*(1+0.23*Math.sin(clumpOf[i]*1.73+p.seed));
-  const rawOf=i=>rawBase(i)*(blooming ? bloomWeight(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
+  const rawOf=i=>T.sprouts?.has(i) ? 2*p.leafAmount : rawBase(i)*(blooming ? bloomWeight(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
   // 葉の上限を超えるときは、途中で打ち切らずに全体を同じ割合で減らす（樹冠の一部だけ葉がなくなるのを防ぐ）
   let sum = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) sum += rawOf(i);
   // 小枝：1つに葉が twigLeaves 枚。葉の総数は房のときと同じにして、置く数を減らす
@@ -90,13 +91,14 @@ function leafMatrices(tree, p, leafTri){   // leafTri：葉1つの三角形数�
   let k = 0;
   for (let i = 1; i < T.n; i++) {
     if (!isLeafNode(i)) continue;
-    if (floorL > 0 && T.py[i] < floorL * 0.95 && R() > (T.py[i] - floorL * 0.6) / (floorL * 0.35)) continue;   // 広葉樹はここ数年に伸びた細い枝に葉をつける（古い枝の短枝にも葉が出る）
+    if (!T.sprouts?.has(i) && floorL > 0 && T.py[i] < floorL * 0.95 && R() > (T.py[i] - floorL * 0.6) / (floorL * 0.35)) continue;   // 広葉樹はここ数年に伸びた細い枝に葉をつける（古い枝の短枝にも葉が出る）
     t.set(T.dx[i], T.dy[i], T.dz[i]).normalize();
     n.set(0,1,0); if (Math.abs(t.y) > 0.9) n.set(1,0,0);
     n.crossVectors(n, t).normalize(); b.crossVectors(t, n);
-    const raw = rawOf(i) * capK * perK, // 日陰の葉は少なく。枝先ほど葉が密
-
-      per = Math.floor(raw) + (R() < raw % 1 ? 1 : 0);
+    // 樹冠全体の枚数制限で萌芽が裸にならないよう、先端に最低一房を残す。
+    const tip=T.sprouts?.has(i) && !T.kids[i].length;
+    const raw=Math.max(tip?1:0,rawOf(i)*capK*perK);
+    const per = Math.floor(raw) + (R() < raw % 1 ? 1 : 0);
     for (let m = 0; m < per; m++, k++) {
       const th = k * GOLDEN;
       o.copy(n).multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th));
@@ -134,14 +136,14 @@ function leafMatrices(tree, p, leafTri){   // leafTri：葉1つの三角形数�
       side.crossVectors(ax, o); if (side.lengthSq() < 1e-6) side.set(1,0,0); side.normalize();
       nn.crossVectors(side, ax).normalize();
       }
-      const sc = (pine ? 0.82+0.16*pineLoad(i)+0.12*apex(i) : 1) * (blooming ? 0.16 : p.leafSize) * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
+      const sc = (T.sprouts?.has(i) ? .74 : 1) * (pine ? 0.82+0.16*pineLoad(i)+0.12*apex(i) : 1) * (blooming ? 0.16 : p.leafSize) * (0.75 + R() * 0.5) * Math.min(1.6, 1 / Math.sqrt(capK));   // 数を減らした分は葉を少し大きくして量感を保つ
       const m4 = new THREE.Matrix4().makeBasis(side.clone().multiplyScalar(sc), ax.clone().multiplyScalar(sc), nn.clone().multiplyScalar(sc));
       const f = R();
-      if(pine || cherry){
+      if(pine || cherry || T.sprouts?.has(i)){
         const q=T.par[i], u=pine ? 0.96*f : f;
         m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);
       }else m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
-      if (p.spray && !pine && !cherry) {
+      if (p.spray && !pine && !cherry && !T.sprouts?.has(i)) {
         // シミュレーションしない細かな小枝の分：枝のまわりに房状に散らして、樹冠の密度を出す（小枝そのものが広がるので控えめ）
         const rr = p.spray * (TW ? 0.5 : 1) * (1 + 0.5 * sh) * Math.sqrt(R());
         m4.elements[12] += o.x * rr + t.x * p.spray * 0.6 * R(); m4.elements[13] += o.y * rr + t.y * p.spray * 0.6 * R(); m4.elements[14] += o.z * rr + t.z * p.spray * 0.6 * R();

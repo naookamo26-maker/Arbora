@@ -1,5 +1,5 @@
 const fs=require('node:fs'), THREE=require('three'), assert=require('node:assert/strict');
-const source=fs.readFileSync(__dirname+'/../src/js/171-fbx.js','utf8').split('// デスクトップ')[0];
+const source=fs.readFileSync(__dirname+'/../src/js/171-fbx.js','utf8').split('// 静止時の木だけ')[0];
 const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
 (async()=>{
  const wood=new THREE.Mesh(new THREE.BoxGeometry(1,2,1));
@@ -37,6 +37,7 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  assert.equal(data.subarray(footer,footer+16).toString('hex'),'fabcab09d0c8d466b176fb831cf7267e');
  assert.equal(data.length-footer,16+(16-footer%16+4)+4+120+16);
  const count=(text)=>data.toString('latin1').split(text).length-1;
+ assert.equal(count('LayerElementColor'),0);
  assert.equal(count('Arbora_Bark_Normal.png'),5,'Video と Texture のファイル名');
  assert.equal(data.toString('latin1').split(png.toString('latin1')).length-1,5,'PNG の埋め込み');
  for(const slot of ['DiffuseColor','NormalMap','ShininessExponent','AmbientOcclusion']) assert.ok(count(slot)>=2,slot);

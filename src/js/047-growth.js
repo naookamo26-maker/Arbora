@@ -189,7 +189,7 @@ function crownLoad(T,p){
   if(!maturity || !(R>0)) return null;
   const mass=new Float64Array(n), mx=new Float64Array(n), mz=new Float64Array(n);
   const length=i=>Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]);
-  const live=i=>!kids[i].length && !T.broken?.has(i);
+  const live=i=>!kids[i].length && !T.broken?.has(i) && !T.deadWood?.has(i);
   let wood=0,tips=0;
   for(let i=1;i<n;i++){
     const q=par[i], a=rad[q], b=rad[i];

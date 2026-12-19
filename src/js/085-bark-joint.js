@@ -38,23 +38,30 @@ function woodRenderUV(g){
   return g;
 }
 
-// 木口の年輪だけを描く。樹皮の全マップは標準のUV経路で読む。
+// 木口と腐朽した内壁を局所UVで描く。樹皮の全マップは標準のUV経路で読む。
 function jointPatch(mat){
   const prev=mat.onBeforeCompile,prevKey=mat.customProgramCacheKey;
   mat.onBeforeCompile=(sh,r)=>{
     prev.call(mat,sh,r);
     const vary='varying vec3 fracture;\n';
     sh.vertexShader='attribute vec3 aUV2; '+vary+sh.vertexShader.replace('#include <uv_vertex>',
-      '#include <uv_vertex>\n fracture=vec3(aUV2.xy,max(0.0,-aUV2.z));');
+      '#include <uv_vertex>\n fracture=aUV2;');
     sh.fragmentShader=vary+sh.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       #ifdef USE_MAP
-        if(fracture.z>0.6){
+        if(fracture.z< -0.6 && length(fracture.xy)<1.0){
           vec2 q=fracture.xy;
           float r=length(q+vec2(0.08,0.04));
           float grain=sin(41.0*r+1.2*sin(q.y*9.0)+0.5*sin(q.x*27.0));
           float fibres=sin(98.0*q.x+7.0*q.y)*sin(51.0*q.x);
           diffuseColor.rgb=vec3(0.49,0.36,0.25)*(0.89+0.12*grain+0.09*fibres);
+        }else if(fracture.z>0.8){
+          vec2 q=fracture.xy;
+          float grain=sin(q.x*42.0+2.0*sin(q.y*5.0)+sin(q.x*12.0));
+          float r=length(q)+0.035*grain+0.055*sin(6.0*q.y+3.0*q.x);
+          float fibre=0.85+0.11*grain+0.04*sin(127.0*q.x+18.0*q.y);
+          vec3 wood=mix(vec3(.008,.004,.002),vec3(.14,.071,.032),smoothstep(.2,1.0,r));
+          diffuseColor.rgb=mix(wood*fibre,diffuseColor.rgb,smoothstep(.78,1.13,r));
         }
       #endif`);
   };

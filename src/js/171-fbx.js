@@ -84,7 +84,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
 
   // 葉・花のインスタンスが無ければ、モデル・ジオメトリ・マテリアルは1組だけ。
   const sets=canopy?.count?2:1, textures=options.textures||{};
-  const maps=Object.entries(textures).filter(([key,m])=>m && (key==='Bark' || sets>1 && !options.bloom))
+  const maps=Object.entries(textures).filter(([key,m])=>m && (key==='Bark' || sets>1))
     .reduce((n,[,m])=>n+Object.values(m).filter(Boolean).length,0);
   close=begin('Definitions');node('Version',100);node('Count',1+sets*3+maps*2);
   for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',sets],
@@ -96,14 +96,14 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   const objects=begin('Objects'), links=[];
   let serial=100;
   async function mesh(name,source,count,material){
-    const g=source.geometry,{position,normal,uv,color}=g.attributes;
+    const g=source.geometry,{position,normal,uv}=g.attributes;
     const seams=g.userData.junctions?.seamSources;
     const stride=seams ? g.userData.junctions.controlPoints : position.count, total=stride*count;
     const indices=g.index?.array, corners=indices?.length??stride;
     const geom=++serial, model=++serial;
     const end=begin('Geometry',id(geom),label(name,'Geometry'),'Mesh');
     node('GeometryVersion',124);
-    const m=new THREE.Matrix4(),nm=new THREE.Matrix3(),v=new THREE.Vector3(),tint=new THREE.Color();
+    const m=new THREE.Matrix4(),nm=new THREE.Matrix3(),v=new THREE.Vector3();
     async function vectors(key,attribute,isNormal){
       const data=new Float64Array(total*3);
       for(let k=0;k<count;k++){
@@ -149,20 +149,6 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
       }
       finish();
     }
-    finish=layer('Color','Color');
-    const colors=new Float64Array(total*4);
-    for(let k=0;k<count;k++){
-      if(source.instanceColor) source.getColorAt(k,tint);
-      else tint.set(options.barkColor);
-      for(let j=0;j<stride;j++){
-        const b=(k*stride+j)*4;
-        colors[b]=tint.r*(color?.getX(j)??1);
-        colors[b+1]=tint.g*(color?.getY(j)??1);
-        colors[b+2]=tint.b*(color?.getZ(j)??1);
-        colors[b+3]=1;
-      }
-    }
-    node('Colors',await array(colors));finish();
     finish=layer('Material');node('Materials',await array(new Int32Array([0])));finish();
     finish=begin('Layer',0);node('Version',100);
     for(const type of layers){
@@ -212,7 +198,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   await mesh('Wood',wood,1,bark);
   if(canopy?.count){
     const title=options.bloom?'Blossoms':'Leaves';
-    const green=material(title,options.bloom?'#ffe0ea':options.leafColor,options.bloom?null:textures.Leaves);
+    const green=material(title,options.bloom?'#ffe0ea':options.leafColor,textures.Leaves);
     progress('葉・花');
     await mesh(title,canopy,canopy.count,green);
 
@@ -281,7 +267,7 @@ async function fbxTextures(mat,tint){
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
       const textures={Bark:await fbxTextures(barkMat,barkTint()),
-        Leaves:bloom ? null : await fbxTextures(leafMat,new THREE.Color(P.leafColor))};
+        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor))};
       progress('幹・枝・根');
       const data=await treeFBX(trunk,leaves,{
         barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures

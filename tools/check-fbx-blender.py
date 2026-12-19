@@ -12,7 +12,8 @@ for name, triangles, top in [('Wood', 12, 1), ('Leaves', 4, 2.5)]:
     obj = objects[name]
     mesh = obj.data
     assert len(mesh.polygons) == triangles
-    assert mesh.uv_layers and mesh.color_attributes and mesh.materials
+    assert mesh.uv_layers and not mesh.color_attributes and mesh.materials
+    assert mesh.has_custom_normals
     height = max((obj.matrix_world @ v.co).z for v in mesh.vertices)
     assert abs(height - top) < 1e-5, (name, height)
-print('FBX geometry, axis, units, UV, color and materials OK')
+print('FBX geometry, axis, units, UV and materials without vertex colors OK')

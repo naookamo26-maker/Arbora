@@ -6,7 +6,7 @@ function woodMidpoint(a,b,pos,nor,channels){
     if(size===4) continue;
     for(let j=0;j<size;j++) attr.push((attr[size*a+j]+attr[size*b+j])*0.5);
   }
-  const bones=channels[5][0], weights=channels[6][0], mix=new Map();
+  const bones=channels.at(-2)[0], weights=channels.at(-1)[0], mix=new Map();
   for(const u of [a,b]) for(let j=0;j<4;j++){
     const bone=bones[4*u+j], w=weights[4*u+j];
     if(w) mix.set(bone,(mix.get(bone)||0)+w*0.5);
