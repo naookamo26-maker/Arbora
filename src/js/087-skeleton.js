@@ -27,3 +27,21 @@ function leafCardMatrices(ms){
   ms.forEach((m, i) => a.set(m.elements, i * 16));
   return a;
 }
+// 候補の一覧（165-candidates.js）の小さな絵に使う、最初の視点から見た2Dの骨格と葉の位置。
+// 横は最初の視点の右向き（人型を置く向き (0.85, 0, -0.55)）、縦は高さ。単位はメートル
+function thumbData(t, Q, leafTri){
+  const { n, px, py, pz, par, rad } = t, rx = 0.85, rz = -0.55;
+  const seg = new Float32Array((n - 1) * 5);
+  let k = 0, top = 0, w = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 1; i < n; i++) {
+    const q = par[i];
+    seg.set([rx * px[q] + rz * pz[q], py[q], rx * px[i] + rz * pz[i], py[i], rad[i]], k * 5); k++;
+    top = Math.max(top, py[i]); w = Math.max(w, Math.abs(px[i]), Math.abs(pz[i]));
+  }
+  for (let i = 0; i < n; i++) { x0 = Math.min(x0, px[i]); x1 = Math.max(x1, px[i]); z0 = Math.min(z0, pz[i]); z1 = Math.max(z1, pz[i]); }
+  const ms = leafTri ? leafMatrices(t, Q, leafTri) : [];
+  const leaves = new Float32Array(ms.length * 2);
+  ms.forEach((m, i) => { const e = m.elements; leaves[i * 2] = rx * e[12] + rz * e[14]; leaves[i * 2 + 1] = e[13]; });
+  // half は絵の縮尺用（幹からいちばん遠い枝先まで）。crown は状態バー（130）と同じ測り方の樹冠の幅
+  return { seg: seg.subarray(0, k * 5), leaves, top, half: w + P.leafSize, crown: Math.max(x1 - x0, z1 - z0) };
+}

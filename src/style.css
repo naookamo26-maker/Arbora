@@ -7,7 +7,9 @@
   --ink:light-dark(#1d2a1f,#e8efe6);--muted:light-dark(#53625a,#a9b8ae);--accent:light-dark(#2f6b3a,#8fd19a);
   --panel:light-dark(#f6f8f4,#151d19);--panel2:light-dark(#eaefe8,#1d2722);--line:light-dark(#d3dbd2,#2c3832);
   --card:light-dark(rgba(255,255,255,.86),rgba(18,26,22,.84));
-  --top:48px;--rail:60px;--side:328px;--foot:30px}
+  --top:48px;--rail:60px;--side:328px;--foot:30px;--left:0px}
+:root.cands-open{--left:340px}
+@media(max-width:760px){:root{--candtop:0px;--candh:184px}:root.cands-open{--left:0px;--candtop:var(--candh)}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden}
@@ -24,12 +26,12 @@ button:disabled{opacity:.45;cursor:default}
 select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel)}
 
 /* ---------- 画面の枠 ---------- */
-#view{position:fixed;left:0;right:calc(var(--rail) + var(--side));top:var(--top);bottom:var(--foot);width:calc(100% - var(--rail) - var(--side));height:calc(100% - var(--top) - var(--foot));display:block;touch-action:none}
+#view{position:fixed;left:var(--left);right:calc(var(--rail) + var(--side));top:var(--top);bottom:var(--foot);width:calc(100% - var(--rail) - var(--side) - var(--left));height:calc(100% - var(--top) - var(--foot));display:block;touch-action:none}
 #topbar{position:fixed;left:0;right:0;top:0;height:var(--top);display:flex;align-items:center;gap:14px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line);z-index:10}
 #topbar h1{font-size:18px;letter-spacing:.02em;padding-right:4px}
 #topbar .group{display:flex;gap:6px}
 #topbar .spacer{flex:1}
-#views{position:fixed;top:calc(var(--top) + 10px);left:10px;display:flex;gap:4px;padding:4px;border-radius:9px;background:var(--card);backdrop-filter:blur(8px);z-index:5}
+#views{position:fixed;top:calc(var(--top) + 10px);left:calc(var(--left) + 10px);display:flex;gap:4px;padding:4px;border-radius:9px;background:var(--card);backdrop-filter:blur(8px);z-index:5}
 #views button{min-height:28px;padding:0 10px;border-color:transparent;font-size:12px}
 /* モードは画面の右端、パラメータ欄はそのすぐ左に置き、モードと値の間をマウスが大きく行き来しないようにする */
 #modes{position:fixed;right:0;top:var(--top);bottom:var(--foot);width:var(--rail);display:flex;flex-direction:column;gap:2px;padding:8px 6px;background:var(--panel);border-left:1px solid var(--line);z-index:9}
@@ -119,14 +121,14 @@ body.bare #view{inset:0;width:100%;height:100%}
   #busy button{min-height:24px;padding:0 16px}
   :root{--top:44px;--rail:0px;--side:0px;--foot:24px;--tabs:54px}
   /* 3Dビューは引き出したシートの上だけに描く（--sheet は 140-ui.js がシートの高さを入れる） */
-  #view{top:calc(var(--top) + var(--foot));bottom:calc(var(--tabs) + var(--sheet,0px));height:calc(100% - var(--top) - var(--foot) - var(--tabs) - var(--sheet,0px))}
+  #view{top:calc(var(--top) + var(--foot) + var(--candtop));bottom:calc(var(--tabs) + var(--sheet,0px));height:calc(100% - var(--top) - var(--foot) - var(--candtop) - var(--tabs) - var(--sheet,0px))}
   #topbar{gap:8px;padding:0 8px}
   #topbar h1{font-size:16px}
   #topbar .group button{padding:0 10px}
   #statusbar{top:var(--top);bottom:auto;height:var(--foot);border-top:0;border-bottom:1px solid var(--line);gap:10px;padding:0 10px;font-size:11px}
   #detailbtn{flex:none;min-height:24px;padding:0 10px;font-size:11px}
   #statusbar:has(#busy.on) #treeMetrics{display:none}
-  #details{top:calc(var(--top) + var(--foot) + 8px);bottom:auto;left:10px;right:10px;width:auto;max-height:calc(100dvh - var(--top) - var(--foot) - var(--sheet,0px) - var(--tabs) - 24px)}
+  #details{top:calc(var(--top) + var(--foot) + var(--candtop) + 8px);bottom:auto;left:10px;right:10px;width:auto;max-height:calc(100dvh - var(--top) - var(--foot) - var(--sheet,0px) - var(--tabs) - 24px)}
   #views{top:auto;bottom:calc(var(--tabs) + var(--sheet,0px) + 8px);left:50%;transform:translateX(-50%)}
   #modes{top:auto;bottom:0;left:0;right:0;width:auto;height:var(--tabs);flex-direction:row;padding:4px;border-left:0;border-top:1px solid var(--line)}
   #modes button{flex:1;min-height:0}
@@ -150,3 +152,41 @@ body.bare #view{inset:0;width:100%;height:100%}
 .askbox p{margin:0 0 14px;line-height:1.6}
 .askbox .btnrow{justify-content:flex-end}
 button.danger{background:#b3402e;color:#fff;border-color:transparent;font-weight:700}
+/* 候補から選ぶ（165-candidates.js） */
+.cand-back{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px;background:rgb(0 0 0/.35)}
+.cand-back[hidden]{display:none}
+.cand-box{width:min(1040px,100%);max-height:100%;display:flex;flex-direction:column;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgb(0 0 0/.25)}
+.cand-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.cand-head h2{margin:0;font-size:15px;white-space:nowrap}
+.cand-status{flex:1;min-width:0;font-size:12px;color:var(--muted)}
+.cand-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px;overflow:auto}
+.cand{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px;min-height:0;height:auto;text-align:left;border-radius:10px}
+.cand.now{border-color:var(--accent);border-width:2px;padding:5px}
+.cand-pic{width:100%;aspect-ratio:3/2;border-radius:6px;background:var(--panel2)}
+/* PC：左に開いたままの窓 */
+.cand-back.side{inset:var(--top) auto var(--foot) 0;width:var(--left);display:block;padding:0;background:none;z-index:8}
+.cand-back.side[hidden]{display:none}
+.cand-back.side .cand-box{width:100%;height:100%;max-height:none;border-radius:0;border-width:0 1px 0 0;box-shadow:none}
+.cand-back.side .cand-head{flex-wrap:wrap;row-gap:4px}
+.cand-back.side .cand-head h2{flex:1}
+.cand-back.side .cand-status{flex-basis:100%;order:9}
+.cand-back.side .cand-grid{grid-template-columns:repeat(2,1fr);gap:8px;padding:10px}
+.cand-back.side .cand-seed{font-size:12px}
+.cand-back.side .cand-size{font-size:11px}
+#cands.on{background:var(--panel2);border-color:var(--accent)}
+.cand-seed{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cand-size{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* スマホ：3Dビューの上に横に並べる窓（--candh の高さ） */
+.cand-back.top{inset:calc(var(--top) + var(--foot)) 0 auto 0;height:var(--candh);display:block;padding:0;background:none;z-index:8}
+.cand-back.top[hidden]{display:none}
+.cand-back.top .cand-box{width:100%;height:100%;max-height:none;border-radius:0;border-width:0 0 1px 0;box-shadow:none}
+.cand-back.top .cand-head{padding:4px 8px;gap:6px}
+.cand-back.top .cand-head h2{flex:1;font-size:13px}
+.cand-back.top .cand-head button{min-height:28px;padding:0 10px;font-size:12px}
+.cand-back.top .cand-status{display:none}
+.cand-back.top .cand-grid{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:112px;gap:6px;padding:6px 8px;overflow-x:auto;overflow-y:hidden;flex:1}
+.cand-back.top .cand{padding:4px;gap:0}
+.cand-back.top .cand.now{padding:3px}
+.cand-back.top .cand-pic{aspect-ratio:4/3}
+.cand-back.top .cand-seed{font-size:11px}
+.cand-back.top .cand-size{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -28,6 +28,7 @@
   </div>
   <div class="group" role="group" aria-label="木">
     <button class="main" id="regen" disabled title="同じ樹種・樹齢で別のシードを試す">別のシード</button>
+    <button id="cands" disabled title="シード違いの候補を並べて選ぶ">候補</button>
     <button id="play" disabled title="1年目から今の樹齢まで育つ様子を再生">成長を再生</button>
   </div>
   <div class="spacer"></div>
@@ -91,7 +92,7 @@
   <p>芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作ります。太さはパイプモデル、葉は黄金角で配置します。</p>
   <h3>流れ</h3>
   <ol>
-    <li>「生成」で樹種と樹齢を決め、「別のシード」で気に入る個体を探します。</li>
+    <li>「生成」で樹種と樹齢を決め、「別のシード」か「候補」（シード違いを並べて選ぶ）で気に入る個体を探します。</li>
     <li>「幹」「樹冠」「根」で形を整えます。編集はシードごとに保存されます。</li>
     <li>上の ↶ ↷（Ctrl+Z／Ctrl+Shift+Z）で、値の変更と編集をまとめて戻す・やり直すことができます。作業は自動で保存され、開き直すと続きから始まります。</li>
     <li>PCでは「保存」で設定と編集をJSONに残し、「書き出し（FBX）」でモデルを書き出します。</li>
