@@ -72,10 +72,12 @@ renderer.setAnimationLoop(t => {
   if (!draw && windy) { cap = frameCost > 40 ? 66 : 33; draw = now - lastDraw >= cap - 4; }
   if (!draw) { drewLast = false; return; }
   windUpdate(U.uTime.value);   // 幹と主枝の骨を回す
+  const wire = P.shading === 'wire'; setFaceOffset(wire);
   // 影は3フレームに1回だけ描き直す（風が止まっていれば描き直さない）
   if ((++frame % 3 === 0 && windy) || shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
   const t0 = performance.now();
   renderer.render(scene, camera);
+  if (wire) drawWireframe();
   // 描画の重さ：続けて描いたときの間隔（GPU 待ちも含む。間引いたときは間引いた分を引く）と、render 自体の時間の大きいほう
   const gap = drewLast || cap ? Math.min(now - lastDraw - cap, 500) : 0;
   frameCost = frameCost * 0.85 + Math.max(performance.now() - t0, gap) * 0.15;
