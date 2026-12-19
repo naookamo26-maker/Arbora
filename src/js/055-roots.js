@@ -22,8 +22,17 @@
 //   groundY：まわりの地面の高さ（地面のメッシュと人をこの高さへ置く）
 //   rock   ：岩の形（表示用のメッシュを作るための距離関数。無ければ null）
 const ROOT_SURFACES = {
-  // 平らな地面（y = 0）
-  ground: () => ({ f: (x, y, z) => y, soil: () => 1, groundY: 0, rock: null }),
+  // 幹の原点と遠景は固定し、緩い傾斜と短い起伏を重ねる。単位は m。
+  ground: p => {
+    const k=p.groundRelief??0, a=p.seed*.73, smooth=THREE.MathUtils.smoothstep;
+    const height=(x,z)=>{
+      const r=Math.hypot(x,z);
+      const u=x*Math.cos(a)+z*Math.sin(a), v=z*Math.cos(a)-x*Math.sin(a);
+      return k*smooth(r,.18,1.5)*(1-smooth(r,5,8))*
+        (.16*Math.sin(.84*u)+.067*Math.sin(2.8*v+a)*Math.cos(1.7*u)+.025*Math.sin(4*u+2*v));
+    };
+    return {f:k ? (x,y,z)=>y-height(x,z) : (x,y,z)=>y, height:k?height:null, soil:()=>1,groundY:0,rock:null};
+  },
   // 岩の上（試作）：木の根元（原点）が岩のてっぺんに乗る。まわりの地面は岩の高さ rockH だけ下
   rock: p => {
     const H = p.rockH ?? 1.2, a = p.rockW ?? 2.2, b = H * 0.9, gY = -H, sd = (p.seed % 97) * 0.37;
@@ -44,7 +53,7 @@ const ROOT_SURFACES = {
 };
 let surfCache = null;
 const rootSurface = p => {
-  const key = [p.rootSurface, p.rockH, p.rockW, p.seed].join(',');
+  const key = [p.rootSurface, p.rockH, p.rockW, p.seed, p.groundRelief].join(',');
   if (!surfCache || surfCache.key !== key) surfCache = { key, S: (ROOT_SURFACES[p.rootSurface] || ROOT_SURFACES.ground)(p) };
   return surfCache.S;
 };
@@ -54,6 +63,22 @@ let rockMesh = null;
 function syncSurfaceScene(p){
   const S = rootSurface(p);
   ground.position.y = S.groundY;
+  const key=S.height?surfCache.key:'flat';
+  if(ground.userData.surface!==key){
+    ground.userData.surface=key;
+    // 近景だけを10cm刻みにし、外周の一列で従来の遠景まで延ばす。
+    const n=S.height?162:1, g=new THREE.PlaneGeometry(2,2,n,n);
+    const {position,uv}=g.attributes;
+    const coord=i=>i===0?-1500:i===n?1500:(i-n/2)*.1;
+    for(let i=0;i<position.count;i++){
+      const x=coord(i%(n+1)), z=coord(Math.floor(i/(n+1)));
+      position.setXYZ(i,x,S.height?.(x,z)??0,z);
+      uv.setXY(i,x/4,-z/4);
+    }
+    g.computeVertexNormals();
+    ground.geometry.dispose();
+    ground.geometry=g;
+  }
   if (rockMesh && rockMesh.userData.key !== surfCache.key) { scene.remove(rockMesh); rockMesh.geometry.dispose(); rockMesh = null; }
   if (S.rock && !rockMesh) {
     // 球を岩の距離0の面へ引き寄せて形を作る
@@ -77,7 +102,7 @@ function syncSurfaceScene(p){
     rockMesh.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse *= 0.5;'); };
     scene.add(rockMesh);
   }
-  person.position.y = S.groundY;
+  person.position.y = S.height?.(person.position.x,person.position.z)??S.groundY;
 }
 
 // 地表の法線（距離の勾配）
@@ -123,7 +148,9 @@ function retainRootSection(root,R,rMin){
 function growRoots(T, p, FL){
   // 樹齢が若くルートフレアがまだ無い木（FL が null）は、張り出しなしとして根を伸ばす
   FL ??= { pineAge: 0, supports: [] };
-  const SP = SPECIES[p.species] || {}, S = rootSurface(p);
+  // 地面モードの骨格は地表からの相対高で育て、編集後に親子を一緒に地形へ沿わせる。
+  const surface=rootSurface(p);
+  const SP = SPECIES[p.species] || {}, S = surface.height ? ROOT_SURFACES.ground({}) : surface;
   const R = rng(p.seed * 53 + 11), R0 = T.rad[0];
   const expose = (SP.rootExpose ?? 1) * (p.rootExpose ?? 1), rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1), lift = (SP.rootLift ?? 1) * (p.rootLift ?? 1);
   // 地表に根が見える長さ（m）。幹が太い（老木）ほど長い
@@ -396,6 +423,7 @@ function growRoots(T, p, FL){
       parent.rs[i]*=1+(scale-1)*THREE.MathUtils.smoothstep(i-k,0,2);
     for(let i=0;i<child.rs.length;i++) child.rs[i]*=scale;
   }
+  if(!S.rock) settleRootGroups(roots,mains,R0,p.seed);
   shapeRoots(roots,p,R0,S);
   // 根の編集後の方向で受け持ちを決める。地表の経路・分岐数は維持。
   if(FL.load && !S.rock) for(const rt of mains){
@@ -407,9 +435,52 @@ function growRoots(T, p, FL){
       rt.rs[i]*=1+.32*force*(1-THREE.MathUtils.smoothstep(distance,2,9));
     }
   }
+  if(surface.height) for(const root of roots) root.pts.forEach((v,i)=>{
+    v.y+=surface.height(v.x,v.z);
+    root.nrm[i]=surfNormal(surface,v.x,v.y,v.z);
+  });
   T.mainRoots=mains;
-  T.rootContacts=p.rootEdits?.some(e=>e.seed===p.seed)?rootContacts(T.mainRoots,R0):[];
+  T.rootContacts=p.rootEdits?.some(e=>e.seed===p.seed)?rootContacts(T.mainRoots,R0,surface.height):[];
   return roots;
+}
+
+// 長く露出している主根の偏りを地際全体で共有する。水平の経路や分岐は変えない。
+function settleRootGroups(roots,mains,R,seed){
+  const smooth=THREE.MathUtils.smoothstep, maturity=smooth(R,.085,.29);
+  if(!maturity || mains.length<3) return;
+  const spans=mains.map(r=>{
+    let span=0;
+    for(let i=0;i<r.pts.length;i++){
+      const v=r.pts[i];
+      if(v.y+.8*r.rs[i]>0) span=Math.max(span,Math.hypot(v.x,v.z)/R);
+    }
+    return span;
+  });
+  const mean=spans.reduce((a,b)=>a+b,0)/spans.length;
+  const angles=mains.map(r=>Math.atan2(r.pts[r.handle].z,r.pts[r.handle].x));
+  let x=0,z=0;
+  angles.forEach((a,i)=>{
+    const w=THREE.MathUtils.clamp(spans[i]-mean,-2,2);
+    x+=w*Math.cos(a); z+=w*Math.sin(a);
+  });
+  const open=Math.hypot(x,z)>.25 ? Math.atan2(z,x) : seed*2.4;
+  const cover=new Map();
+  mains.forEach((r,i)=>{
+    const shade=maturity*smooth(-Math.cos(angles[i]-open),-.08,.92);
+    r.flare.cover=shade;
+    cover.set(r.id,shade);
+  });
+  // 親と子に同じ空間変換を適用。深い根は動かさず、手動の再入位置はこの後で反映。
+  for(const r of roots){
+    const amount=cover.get(r.id)??cover.get(r.parent);
+    if(!amount) continue;
+    cover.set(r.id,amount);
+    for(const v of r.pts){
+      const d=Math.hypot(v.x,v.z)/R;
+      const near=1-smooth(Math.abs(v.y)/R,.45,1.6);
+      v.y-=R*.57*amount*near*smooth(d,1.55,3.85);
+    }
+  }
 }
 
 // 根の断面の縦・横の倍率（幹の近くの主根は縦に高い板根状、離れると上が平たく横に広い）
@@ -438,7 +509,7 @@ function appendRoots(T, p, FL, A, sk){
       for(let i=0;i<pts.length;i++){
         const v=pts[i], distance=Math.hypot(v.x,v.z)/R0;
         const ceiling=crown/(1+.55*Math.max(0,distance-1.65));
-        const drop=Math.max(0,v.y+.84*rs[i]-ceiling);
+        const drop=Math.max(0,S.f(v.x,v.y,v.z)+.84*rs[i]-ceiling);
         pts[i]=v.clone().setY(v.y-drop);
       }
       pts.unshift(center); rs.unshift(rt.rs[0]); nrm.unshift(nrm[0]);
@@ -548,7 +619,8 @@ function appendRoots(T, p, FL, A, sk){
           const a=start+3*j;
           A.pos[a]=pts[i].x+(A.pos[a]-pts[i].x)*scale;
           A.pos[a+2]=pts[i].z+(A.pos[a+2]-pts[i].z)*scale;
-          if(A.pos[a+1]>0) A.pos[a+1]*=Math.sqrt(scale);
+          const above=S.f(A.pos[a],A.pos[a+1],A.pos[a+2]);
+          if(above>0) A.pos[a+1]+=above*(Math.sqrt(scale)-1);
         }
         rs[i]*=Math.sqrt(scale);
       }
@@ -562,7 +634,7 @@ function appendRoots(T, p, FL, A, sk){
         if (n.lengthSq() > 0.5) { const o = (base + i * S1 + j) * 3; A.nor[o] = n.x; A.nor[o + 1] = n.y; A.nor[o + 2] = n.z; }
       }
     }
-    A.joins.push({pts, rs, seg, base, ring, origin:pts[0], radius:r0, root:true, profile, ground:S,
+    A.joins.push({pts, rs, seg, base, ring, origin:pts[0], radius:r0, root:true, profile, surfaceFork:rt.surfaceFork, ground:S,
       id:rt.id, parent:rt.parent, surface:!!rt.y0});
     tris += (pts.length-1)*seg*2;
   }

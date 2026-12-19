@@ -16,7 +16,7 @@ const treeProject = (() => {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
     widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
     trunkThick:[.3,3], trunkBend:[0,3], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
-    rootExpose:[0,3], leafAmount:[0,2.5], leafSize:[.05,.6]
+    rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.05,.6]
   };
   const flags = ['breakage','blossom','roots','leaves'];
   const keys = ['species',...Object.keys(limits),...flags];
@@ -58,7 +58,7 @@ const treeProject = (() => {
       check('trunkCurve' in d || 'crown' in d);
       const species=d.species??P.species;
       check(layers.has(species));
-      base={...P,...(species===P.species?{}:speciesDefaults(species)),...d};
+      base={...P,groundRelief:0,...(species===P.species?{}:speciesDefaults(species)),...d};
       edit={...empty()};
       for(const k of Object.keys(edit)) if(k in d) edit[k]=d[k];
     } else {
@@ -71,6 +71,7 @@ const treeProject = (() => {
     }
     check(base && layers.has(base.species));
     if(!("barkRelief" in base)) base.barkRelief=1;
+    if(!("groundRelief" in base)) base.groundRelief=0;
     for(const [k,bounds] of Object.entries(limits)) check(range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
@@ -110,6 +111,7 @@ const treeProject = (() => {
   function load(text){
     const d=JSON.parse(text);
     check(d && d.base && layers.has(d.base.species) && d.layers);
+    if(!("groundRelief" in d.base)) d.base.groundRelief=0;
     for(const [k,v] of Object.entries(d.layers)) if(layers.has(k)) layers.set(k,{...empty(),...v});
     Object.assign(P,Object.fromEntries(keys.filter(k=>k in d.base).map(k=>[k,d.base[k]])));
   }

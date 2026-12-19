@@ -420,6 +420,36 @@ function branchCollar(g,pos){
   return field;
 }
 
+// 子根が親の側面を抜ける位置から幹側へ、二股の背を連続させる。
+// 分岐の向きに沿う短い範囲だけに作用させ、土に潜った先端は持ち上げない。
+function supportRootForks(grids,pos,blend,soil){
+  const smooth=THREE.MathUtils.smoothstep,R=grids[0].rs[0];
+  const forks=[];
+  for(const g of grids) if(g.surfaceFork){
+    const a=g.origin,b=g.pts[g.first],x=b.x-a.x,z=b.z-a.z,len=Math.hypot(x,z);
+    if(len<.01) continue;
+    const r=Math.min(g.radius,.38*R);
+    const weight=smooth(r,.025,.10)*smooth(soil.f(b.x,b.y,b.z)/r,-1.1,-.15);
+    if(weight) forks.push({a,dx:x/len,dz:z/len,len,r,weight});
+  }
+  if(!forks.length) return;
+  for(const v of blend){
+    const x=pos[3*v],y=pos[3*v+1],z=pos[3*v+2];
+    if(y>2*R || y< -R) continue;
+    const d=soil.f(x,y,z);
+    let lift=0;
+    for(const f of forks){
+      const u=x-f.a.x,w=z-f.a.z,r=f.r;
+      const along=u*f.dx+w*f.dz, side=(u*f.dz-w*f.dx)/r;
+      if(Math.abs(side)>1.6 || along< -2*r || along>f.len+2*r) continue;
+      const reach=smooth(along,-2*r,.4*f.len)*(1-smooth(along,f.len,f.len+2*r));
+      const back=smooth(d/r,-.85,.15)*(1-smooth(d/r,1.5,3));
+      lift=Math.max(lift,.49*r*f.weight*reach*back*(1-smooth(Math.abs(side),.1,1.6)));
+    }
+    pos[3*v+1]+=lift;
+  }
+}
+
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
 function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const strength=grids[0].barkStrength;
@@ -707,15 +737,17 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(const [v,d] of collars) point(v).add(d).toArray(pos,3*v);
   unfoldForks(pos,idx,start,blend,forks,upper);
   if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
+  const soil=grids.find(g=>g.ring)?.ground;
   // 接地線を固定し、幹の共有輪と地下には影響させない。
   for(const [v,w] of profile){
-    const y=pos[3*v+1];
+    const y=soil.f(pos[3*v],pos[3*v+1],pos[3*v+2]);
     if(y<=0) continue;
     const R=grids[0].rs[0];
     pos[3*v+1]+=w*y/(1+y/(1.25*R));
     blend.add(v);
   }
   profile.clear();
+  if(soil && !soil.rock) supportRootForks(grids,pos,blend,soil);
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();

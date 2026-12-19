@@ -69,15 +69,16 @@ const rootEditor=(()=>{
     if(!list.some(r=>r.id===slot)) slot=list[0].id;
     Object.assign(state,defaults,selected(),{slot:String(slot+1)});
     ctls.forEach(c=>c.update());
+    const height=v=>rootSurface(P).height?.(v.x,v.z)??0;
     for(const root of list){
       const v=root.pts[root.handle];
       const mesh=new THREE.Mesh(dot,colors[+(root.id===slot)]);
-      mesh.position.copy(v); mesh.position.y=Math.max(.02,v.y+root.rs[0]*.5);
-      if(root.id===slot && v.y+root.rs[root.handle]<0){
+      mesh.position.copy(v); mesh.position.y=Math.max(height(v)+.02,v.y+root.rs[0]*.5);
+      if(root.id===slot && v.y+root.rs[root.handle]<height(v)){
         const pts=root.pts.slice(0,root.handle+1).map((q,i)=>
-          new THREE.Vector3(q.x,Math.max(.02,q.y+root.rs[i]),q.z));
+          new THREE.Vector3(q.x,Math.max(height(q)+.02,q.y+root.rs[i]),q.z));
         guide.geometry.dispose();
-        guide.geometry=new THREE.BufferGeometry().setFromPoints(pts.slice(Math.max(0,pts.findLastIndex(q=>q.y>.02)-1)));
+        guide.geometry=new THREE.BufferGeometry().setFromPoints(pts.slice(Math.max(0,pts.findLastIndex(q=>q.y>height(q)+.02)-1)));
         guide.material.dashSize=tree.rad[0]*.12;
         guide.material.gapSize=tree.rad[0]*.08;
         guide.computeLineDistances();markers.add(guide);
