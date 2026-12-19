@@ -27,6 +27,10 @@ cases.push({species:"マツ",age:60,seed:4990,breakage:true,
 const matrix=process.argv.includes('--uv-matrix');
 const samples=matrix ? Object.keys(SPECIES).flatMap(species=>
   [speciesDefaults(species).seed,17,42].map(seed=>({species,seed,breakage:true}))) : cases;
+const forks=process.argv.includes('--forks');
+if(forks) samples.splice(0,samples.length,...Object.keys(SPECIES).map(species=>({
+  species,age:speciesDefaults(species).age,breakage:true
+})));
 if(process.argv.includes('--profile')){
   const line=[[0,0,0],[0,2,0],[0,5,0],[0,10,0]];
   samples.splice(0,samples.length,...Object.keys(SPECIES).map(species=>({
@@ -91,7 +95,7 @@ for (const options of samples) {
     assert.equal(a.count,count);
     assert.ok(a.array.every(Number.isFinite));
   }
-  if(species==='マツ' && p.knobby>0){
+  if(forks || (species==='マツ' && p.knobby>0)){
     const weights=g.attributes.skinWeight;
     for(let i=0;i<count;i++){
       const total=weights.getX(i)+weights.getY(i)+weights.getZ(i)+weights.getW(i);
@@ -121,6 +125,14 @@ for (const options of samples) {
   if(p.rootSurface==="ground" && p.age>=45) assert.equal(g.userData.junctions.extruded,tree.mainRoots.length);
   assert.ok(roots>0 && branches>0);
   assert.equal(roots,tree.rootInfo.n);
+  if(forks){
+    const {extrudedBranches,bifurcations}=g.userData.junctions;
+    const target=species==='サクラ'||species==='マツ';
+    assert.equal(extrudedBranches>0,target);
+    assert.equal(bifurcations>0,target);
+    assert.ok(bifurcations<=extrudedBranches && extrudedBranches<=branches);
+    console.log(species,'押し出した主枝',extrudedBranches,'うち二股',bifurcations);
+  }
   checkCore(g);
   const keyaki=species==='ケヤキ' && options.age===36 && options.seed===12;
   if(keyaki ||

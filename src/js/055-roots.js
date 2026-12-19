@@ -86,6 +86,37 @@ function surfNormal(S, x, y, z){
   const l = Math.hypot(nx, ny, nz) || 1; return new THREE.Vector3(nx / l, ny / l, nz / l);
 }
 
+// 幹の肥大に合わせ、地中に入っても主根と一次側根の断面を保つ。
+// 根の本数や分岐位置を変えず、細根と先端では追加の肥大を止める。
+function rootGrowthFactor(R,depth,progress,r,rMin){
+  const smooth=THREE.MathUtils.smoothstep;
+  const maturity=smooth(R,.075,.42);
+  const support=depth===0 ? 1 : depth===1 ? .6 : .18;
+  return 1+maturity*support*smooth(r,rMin,3*rMin)*
+    (.4+.62*smooth(progress,.08,1))*(1-smooth(progress,1.3,2));
+}
+
+// 残りの実長が長い根には、幹径に応じた支持断面を残す。
+// 地表からの深さだけで急に細らせず、一次側根も分岐後しばらく厚くする。
+function retainRootSection(root,R,rMin){
+  if(root.depth>1) return;
+  const {pts,rs}=root, smooth=THREE.MathUtils.smoothstep;
+  const mature=smooth(R,.08,.4);
+  if(!mature) return;
+  const distance=[0];
+  for(let i=1;i<pts.length;i++) distance.push(distance[i-1]+pts[i].distanceTo(pts[i-1]));
+  const length=distance.at(-1);
+  if(!length) return;
+  const main=!!root.y0;
+  const support=Math.min(rs[0]*.62, R*(main ? .53 : root.depth ? .2 : .32), length*(main ? .055 : .045));
+  for(let i=1;i<rs.length-1;i++){
+    const t=distance[i]/length;
+    const extra=support*mature*smooth(t,0,.32)*(1-smooth(t,.32,1))*smooth(rs[i],rMin,2*rMin);
+    // 追加断面積を合成。既存の節の膨らみを残し、途中からの再肥大を防ぐ。
+    rs[i]=Math.max(rs[i],Math.min(rs[i-1],Math.hypot(rs[i],extra)));
+  }
+}
+
 // 根の骨組みを育てる。戻り値は根ごとの点列 { pts, rs, nrm, depth, id, rise }
 //   地表に見える部分のあと、地中も「地中の根の深さ」まで少しずつ潜りながら「地中の根の長さ」だけ伸ばす（書き出しで地面を外しても根がある）
 //   根どうしは重なってよいが、めり込まないよう、近づいたら押し出す（地表ではほかの根の上へ乗り上げる向きに押す）
@@ -286,7 +317,10 @@ function growRoots(T, p, FL){
       hPrev = S.f(v.x, v.y, v.z);
       // 細くなる。地表の部分はゆっくり、地中ではやや早く
       r *= Math.exp(-ds / (under > 0 ? LtapU : LtapA));
-      pts.push(v.clone()); rs.push(rE); nrm.push(surfNormal(S, v.x, v.y, v.z));
+      // 肥大は断面に反映し、伸長・分岐判定に使う半径は維持する。
+      const reachRatio=under>0 ? 1+under : sSoil/Math.max(.05,Lexp);
+      const gain=S.rock ? 1 : rootGrowthFactor(R0,q.depth,reachRatio,rE,rMin);
+      pts.push(v.clone()); rs.push(rE*gain); nrm.push(surfNormal(S, v.x, v.y, v.z));
       addPt(v, rE, me, q.par, s);
       if (r < rMin || under >= 1 || v.y < -60 || (q.deep && S.f(v.x, v.y, v.z) < -Ddeep)) break;
       // 枝分かれ（2段まで）。地表では少なく、地中で増える
@@ -317,8 +351,10 @@ function growRoots(T, p, FL){
         r = Math.pow(Math.max(1e-9, Math.pow(r, 2.3) - Math.pow(rc, 2.3) * 0.5), 1 / 2.3);   // 分けた分だけ細く（半分ほど）
       }
     }
+    if(!S.rock && pts.length>1) rs[0]*=rootGrowthFactor(R0,q.depth,q.sSoil/Math.max(.05,Lexp),rs[0],rMin);
     if (pts.length >= 3) roots.push({ surfaceFork:q.surfaceFork, flare:q.flare, load:q.load, pts, rs, nrm, depth: q.depth, id: me, parent:q.par, rise, y0: q.y0 || 0 });
   }
+  if(!S.rock) for(const rt of roots) retainRootSection(rt,R0,rMin);
   // 主根の太さとその方向に張り出す枝の荷重から、幅広い支持根と細い根を分ける。
   const mains=roots.filter(rt=>rt.y0);
   for(const rt of mains){

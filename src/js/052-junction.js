@@ -1,7 +1,26 @@
+// 分岐の押し出しと辺の細分化で同じ属性補間を使う。
+function woodMidpoint(a,b,pos,nor,channels){
+  for(let j=0;j<3;j++) pos.push((pos[3*a+j]+pos[3*b+j])*0.5);
+  nor.push(0,0,0);
+  for(const [attr,size] of channels){
+    if(size===4) continue;
+    for(let j=0;j<size;j++) attr.push((attr[size*a+j]+attr[size*b+j])*0.5);
+  }
+  const bones=channels[5][0], weights=channels[6][0], mix=new Map();
+  for(const u of [a,b]) for(let j=0;j<4;j++){
+    const bone=bones[4*u+j], w=weights[4*u+j];
+    if(w) mix.set(bone,(mix.get(bone)||0)+w*0.5);
+  }
+  const pairs=[...mix].sort((a,b)=>b[1]-a[1]).slice(0,4);
+  const total=pairs.reduce((acc,p)=>acc+p[1],0)||1;
+  for(const [bone,w] of pairs){bones.push(bone); weights.push(w/total);}
+  for(let j=mix.size;j<4;j++){bones.push(0); weights.push(0);}
+}
+
 // 幹・主枝・根は共通の頂点番号で面を組む。細枝はこの範囲の外に残す。
 function trunkJunctions(pos, nor, idx, trunk, children, channels){
   const point = i => new THREE.Vector3().fromArray(pos,3*i);
-  const stats = {start:idx.length, roots:0, branches:0};
+  const stats = {start:idx.length, roots:0, branches:0, extrudedBranches:0, bifurcations:0};
   const uv=channels[2][0], charts=stats.charts=new Map();
   const roots = new Map();
   const grids = [trunk];
@@ -152,7 +171,43 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
 
   // 断面間の対応を距離で決め、両輪の辺を一度ずつ逆向きに共有する。
   const blend=new Set();
-  function stitch(g, rim, child){
+  // 太い主枝は幹の区画を一周そのまま押し出し、枝側で分割数を減らす。
+  // 枝に近い太さの二股では幹の続きにも反対側の肩を作る。
+  function formFork(g,child,row){
+    const {axis,origin,R}=child.fork, r=Math.min(child.radius,R);
+    const dir=child.pts[child.first].clone().sub(origin);
+    dir.addScaledVector(axis,-dir.dot(axis));
+    if(dir.length()<.25*R) return false;
+    dir.normalize();
+    const split=THREE.MathUtils.smoothstep(r/R,.62,.9);
+    if(split>.5) stats.bifurcations++;
+    const radial=new THREE.Vector3();
+    for(const step of [-1,1]){
+      let distance=0;
+      for(let i=row+(step>0?1:0);i>=g.first && i<=g.last;i+=step){
+        if(i!==row) distance+=g.pts[i].distanceTo(g.pts[i-step]);
+        const t=distance/r;
+        if(t>4.5) break;
+        const gain=step<0 ? 1-THREE.MathUtils.smoothstep(t,.4,4.5)
+          : 1-THREE.MathUtils.smoothstep(t,0,1.7);
+        if(!gain) break;
+        for(let j=0;j<g.seg;j++){
+          const v=g.at(i,j);
+          radial.fromArray(pos,3*v).sub(g.pts[i]).normalize();
+          const dot=radial.dot(dir);
+          const load=.22*Math.max(0,dot)**4+.14*split*Math.max(0,-dot)**3;
+          if(load>0){
+            point(v).addScaledVector(radial,r*gain*load).toArray(pos,3*v);
+            blend.add(v);
+          }
+        }
+      }
+    }
+    stats.extrudedBranches++;
+    return true;
+  }
+
+  function stitch(g, rim, child, extrude=false){
     rim.forEach(i=>blend.add(i));
     for(let j=0;j<child.seg;j++) blend.add(child.at(child.first,j));
     const m=rim.length, n=child.seg, ring=j=>child.at(child.first,j);
@@ -162,7 +217,27 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       for(let j=0;j<n;j++) sum+=point(ring(j)).distanceToSquared(point(rim[(s+Math.round(j*m/n))%m]));
       if(sum<cost){cost=sum; offset=s;}
     }
-    const edge=i=>rim[(offset+i)%m];
+    const base=i=>rim[(offset+i)%m];
+    const neck=[];
+    if(extrude) child.neck=neck;
+    if(extrude){
+      const {axis}=child.fork, center=child.pts[child.first];
+      const tangent=center.clone().sub(child.origin).normalize();
+      const down=tangent.clone().multiplyScalar(axis.dot(tangent)).sub(axis).normalize();
+      for(let i=0;i<m;i++){
+        const u=i*n/m, j=Math.floor(u), a=base(i), b=ring(Math.round(u));
+        const target=point(ring(j)).lerp(point(ring(j+1)),u-j);
+        const underside=Math.max(0,target.clone().sub(center).normalize().dot(down));
+        const v=pos.length/3;
+        woodMidpoint(a,b,pos,nor,channels);
+        // 股の上側を残し、下側の稜を枝の下面へ曲げる。
+        const reach=Math.min(child.rs[child.first],point(a).distanceTo(target));
+        point(a).lerp(target,.5).addScaledVector(down,.17*reach*underside).toArray(pos,3*v);
+        neck.push(v);
+        blend.add(v);
+      }
+    }
+    const edge=i=>extrude ? neck[i%m] : base(i);
     // 親の切り口を子の円筒の一段手前に展開。周回の最後だけ U を折り返す。
     const top=uv[2*ring(0)+1];
     let span=0;
@@ -174,6 +249,15 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     let before=cut>0;
     const U=i=>left+spanU*((i-rimCut)/m+Number(before));
     const V=j=>(j===cut && before) || (j===n && !cut) ? child.wrap : uv[2*ring(j)];
+    if(extrude){
+      const low=bottom-(top-bottom);
+      for(let i=0;i<m;i++){
+        const a=base(i),b=base(i+1),c=edge(i),d=edge(i+1);
+        const l=left+spanU*((i-rimCut+m)%m)/m, r=l+spanU/m;
+        g.faces.push(Object.assign([a,b,c],{chart:[l,low,r,low,l,bottom]}),
+          Object.assign([b,d,c],{chart:[r,low,r,bottom,l,bottom]}));
+      }
+    }
     for(let i=0,j=0;i<m || j<n;){
       if(j===cut && i===rimCut) before=false;
       if((i+1)*n <= (j+1)*m){
@@ -227,7 +311,8 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     const exit=child.pts[k];
     const anchor=child.root ? exit : child.origin.clone().lerp(exit,0.40);
     const rim=opening(parent,exit,child.rs[k],anchor,!child.root,child.surface);
-    stitch(parent,rim,child);
+    const extrude=child.growFork && child.fork && rim.length>=8 && formFork(parent,child,baseRow);
+    stitch(parent,rim,child,extrude);
     grids.push(child);
     if(child.root){roots.set(child.id,child); stats.roots++;}
     else stats.branches++;
@@ -303,6 +388,7 @@ function compactWood(idx, channels){
 function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const strength=grids[0].barkStrength;
   const forkUV=[];
+  for(const g of grids) if(g.neck) for(const v of g.neck) forkUV[v]=1;
   for(const g of grids){
     if(g.root) continue;
     for(let i=g.first;i<=g.last;i++){
@@ -311,16 +397,17 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     }
   }
 
-  // 接合前に外皮の範囲を記録し、根・細枝・股の内側は保護する。
+  // 平滑化の範囲とは独立に、太さと地面からの高さで樹皮の変位を決める。
   const mask=new Map(), smooth=THREE.MathUtils.smoothstep;
   if(strength) for(const g of grids){
     if(g.root) continue;
+    if(g.neck) for(const v of g.neck) mask.set(v,smooth(g.rs[g.first],.06,.19));
     for(let i=g.first;i<=g.last;i++){
       const weight=smooth(g.rs[i],0.06,0.19);
       if(!weight) continue;
       for(let j=0;j<g.seg;j++){
         const v=g.at(i,j);
-        if(!blend.has(v) && pos[3*v+1]>0)
+        if(pos[3*v+1]>0)
           mask.set(v,weight*smooth(pos[3*v+1],0,0.32));
       }
     }
@@ -335,21 +422,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     mid.set(id,v);
     forkUV[v]=((forkUV[a]||0)+(forkUV[b]||0))*0.5;
     if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
-    for(let j=0;j<3;j++) pos.push((pos[3*a+j]+pos[3*b+j])*0.5);
-    nor.push(0,0,0);
-    for(const [attr,size] of channels){
-      if(size===4) continue;
-      for(let j=0;j<size;j++) attr.push((attr[size*a+j]+attr[size*b+j])*0.5);
-    }
-    const bones=channels[5][0], weights=channels[6][0], mix=new Map();
-    for(const u of [a,b]) for(let j=0;j<4;j++){
-      const bone=bones[4*u+j], w=weights[4*u+j];
-      if(w) mix.set(bone,(mix.get(bone)||0)+w*0.5);
-    }
-    const pairs=[...mix].sort((a,b)=>b[1]-a[1]).slice(0,4);
-    const total=pairs.reduce((acc,p)=>acc+p[1],0)||1;
-    for(const [bone,w] of pairs){bones.push(bone); weights.push(w/total);}
-    for(let j=mix.size;j<4;j++){bones.push(0); weights.push(0);}
+    woodMidpoint(a,b,pos,nor,channels);
   }
   const end=idx.length;
   for(let i=start;i<end;i+=3){
@@ -492,6 +565,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     }
     for(let pass=0;pass<10;pass++) relax(pos,0.42,local);
   }
+  if(grids[0].barkName==='matsu') fairRingSpacing(grids,pos,mid,count,blend);
   // 主枝の股に残った鋭い折れの周辺だけを Loop 細分割する。
   // 面をまたいで同じ辺の中点を共有し、周囲の粗い面も同時に分ける。
   function roundCreases(){
@@ -609,15 +683,23 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     triangulate(idx.length,active);
   }
   // UVの継ぎ目は片側の高さだけで共有頂点を変位させる。
-  const sample=pineHeightSampler(), uv=channels[2][0], local=new Map();
+  const sample=barkHeightSampler(grids[0].barkName), uv=channels[2][0], local=new Map();
   for(const [i,chart] of charts) for(let j=0;j<3;j++){
     const v=idx[i+j];
     if(mask.has(v)) local.set(v,sample(chart[2*j],chart[2*j+1]));
   }
+  // 股や細分化で辺の短い箇所では変位だけを局所的に抑える。
+  const limitAt=new Float32Array(pos.length/3).fill(Infinity);
+  for(const i of active) for(let j=0;j<3;j++){
+    const a=idx[i+j], b=idx[i+(j+1)%3];
+    const span=A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
+    limitAt[a]=Math.min(limitAt[a],span);
+    limitAt[b]=Math.min(limitAt[b],span);
+  }
   for(const [v,w] of mask){
     A.fromArray(pos,3*v); B.fromArray(nor,3*v);
     const h=local.get(v)??sample(uv[2*v],uv[2*v+1]);
-    A.addScaledVector(B,0.022*strength*w*(h-0.52)).toArray(pos,3*v);
+    A.addScaledVector(B,THREE.MathUtils.clamp(strength*w*h,-.32*limitAt[v],.32*limitAt[v])).toArray(pos,3*v);
     nor.fill(0,3*v,3*v+3);
   }
   for(const i of active){
@@ -920,13 +1002,19 @@ function cleanForkEdges(pos,idx,start,blend,forks,charts){
 }
 
 // CanvasTexture の上下反転に合わせてUVから高さを読む。
-let pineHeightCache;
-function pineHeightSampler(){
+const barkHeightCache=new Map();
+function barkHeightSampler(name){
   const R=128;
-  if(!pineHeightCache){
-    pineHeightCache=BARK2.build('matsu',R).height;
+  if(!barkHeightCache.has(name)){
+    // 樹種ごとの高さ分布を中心化し、標準偏差をメートル単位で指定する。
+    const height=BARK2.build(name,R).height;
+    const mean=height.reduce((sum,h)=>sum+h,0)/height.length;
+    const sigma=Math.sqrt(height.reduce((sum,h)=>sum+(h-mean)**2,0)/height.length);
+    const amplitude={matsu:.0047,sakura:.002,keyaki:.0028,sugi:.0035}[name];
+    const scale=amplitude/Math.max(1e-6,sigma);
+    barkHeightCache.set(name,height.map(h=>THREE.MathUtils.clamp((h-mean)*scale,-3*amplitude,3*amplitude)));
   }
-  const height=pineHeightCache;
+  const height=barkHeightCache.get(name);
   function read(u,v){
     const x=u*R-0.5,y=-v*R-0.5,i=Math.floor(x),j=Math.floor(y);
     const a=i&127,b=(i+1)&127,c=(j&127)*R,d=((j+1)&127)*R;
@@ -934,4 +1022,53 @@ function pineHeightSampler(){
       +(height[d+a]*(1-x+i)+height[d+b]*(x-i))*(y-j);
   }
   return read;
+}
+
+// 接合部の平滑化で断面が密集すると輪状にくびれる。
+// 周方向の稜を残し、同じ母線上の頂点だけを軸方向に再配分する。
+function fairRingSpacing(grids,pos,mid,count,blend){
+  for(const g of grids){
+    const trunk=g===grids[0];
+    if(trunk ? !g.collar : !g.neck) continue;
+    const first=trunk ? g.collar.top : g.first, radius=g.rs[first];
+    let last=first, length=0;
+    while(last<g.last && length<(trunk?6:2.6)*radius){
+      length+=g.pts[last].distanceTo(g.pts[last+1]);
+      last++;
+    }
+    const midpoint=(a,b)=>mid.get(Math.min(a,b)*count+Math.max(a,b));
+    for(let j=0;j<g.seg;j++){
+      const line=[], between=[];
+      for(let i=first;i<=last;i++){
+        const a=g.at(i,j), b=g.at(i,j+1);
+        if(g.cuts.has(a)||g.cuts.has(g.at(i,j-1))) break;
+        line.push(a);
+        between.push(midpoint(a,b));
+        if(i===last) break;
+        const c=g.at(i+1,j);
+        line.push(midpoint(a,c));
+        between.push(midpoint(b,c));
+      }
+      smoothLine(line);
+      smoothLine(between);
+    }
+    function smoothLine(line){
+      const path=line.filter(v=>v!==undefined);
+      if(path.length<5) return;
+      const values=path.map(v=>new THREE.Vector3().fromArray(pos,3*v));
+      const next=values.map(p=>p.clone());
+      const passes=trunk?80:32;
+      for(let step=0;step<passes;step++){
+        for(let i=1;i<path.length-1;i++){
+          const w=THREE.MathUtils.smoothstep(Math.min(i,path.length-1-i),0,5);
+          next[i].addVectors(values[i-1],values[i+1]).multiplyScalar(.5).lerp(values[i],1-.82*w);
+        }
+        for(let i=1;i<path.length-1;i++) values[i].copy(next[i]);
+      }
+      for(let i=1;i<path.length-1;i++){
+        values[i].toArray(pos,3*path[i]);
+        blend.add(path[i]);
+      }
+    }
+  }
 }
