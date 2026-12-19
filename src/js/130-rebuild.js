@@ -118,6 +118,9 @@ function busy(on, text){
 }
 let pending = 0, wantFrame = false;
 function schedule(frame){
+  // 成長の再生中に値を変えたら、再生をやめて元の樹齢で作り直す（再生の最後の年の生成は rebuild を直接呼ぶので、ここは通らない）。
+  // やめないと、作りかけの最後の年が中止されたまま再生中の印が残り、軽い表示も候補の更新も止まっていた
+  if (playback) stopGrowth();
   editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
   if (typeof candidates !== 'undefined' && !playback) candidates.sync();   // 候補の一覧（165）
   clearTimeout(pending);
