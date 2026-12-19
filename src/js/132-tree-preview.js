@@ -7,6 +7,8 @@
 const treePreview = (() => {
   let worker = null, broken = !MESH_WORKER, seq = 0, sentId = 0, valid = 0, waiting = null, mesh = null;
   const NOTE = '軽い表示中（枝の骨格だけ）。離すと木を作り直します';
+  const NONE = 'この環境では軽い表示が使えません。離すと木を作り直します';
+  const WAIT = '軽い表示を準備中…（離すと木を作り直します）';
   const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 });
   function spawn(){
@@ -14,7 +16,7 @@ const treePreview = (() => {
       const url = URL.createObjectURL(new Blob([MESH_WORKER.src], { type: 'text/javascript;charset=utf-8' }));
       worker = new Worker(url, MESH_WORKER.module ? { type: 'module' } : undefined);
       worker.onmessage = received;
-      worker.onerror = e => { e.preventDefault?.(); stopWorker(); broken = true; };
+      worker.onerror = e => { e.preventDefault?.(); console.error('軽い表示の Worker が止まりました', e.message); stopWorker(); broken = true; };
       return true;
     } catch (e) { broken = true; return false; }
   }
@@ -56,7 +58,8 @@ const treePreview = (() => {
   }
   // ドラッグ中の値で骨格を作る。前の依頼が終わるまでは最新の値だけを待たせる
   function request(over){
-    if (broken) return;
+    if (broken) { $('msg').textContent = NONE; return; }
+    if (!(mesh && mesh.visible)) $('msg').textContent = WAIT;
     waiting = { ...P, ...over };
     if (!sentId) send();
   }
@@ -69,7 +72,7 @@ const treePreview = (() => {
   function clear(){
     waiting = null; valid = seq;
     if (mesh) mesh.visible = false;
-    if ($('msg').textContent === NOTE) $('msg').textContent = '';
+    if ([NOTE, WAIT, NONE].includes($('msg').textContent)) $('msg').textContent = '';
     showTree(true);
   }
   // 本番の木ができたあと、同じ値で骨格だけを作っておく（結果は使わない）。成長の結果が Worker に残るので、
