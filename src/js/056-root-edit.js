@@ -31,15 +31,15 @@ function shapeRoots(roots,p,R,S){
 }
 
 // 接合部を除き、地表付近で中心線が互いの半径内に入った主根を一組一回表示。
-function rootContacts(roots,R){
+function rootContacts(roots,R,height){
   const hits=[];
   for(let i=0;i<roots.length;i++) for(let j=0;j<i;j++){
     let best=.85, center;
     const a=roots[i],b=roots[j];
     a.pts.forEach((v,k)=>{
-      if(v.y < -a.rs[k] || Math.hypot(v.x,v.z)<1.7*R)return;
+      if(v.y-(height?.(v.x,v.z)??0) < -a.rs[k] || Math.hypot(v.x,v.z)<1.7*R)return;
       b.pts.forEach((u,l)=>{
-        if(u.y < -b.rs[l] || Math.hypot(u.x,u.z)<1.7*R)return;
+        if(u.y-(height?.(u.x,u.z)??0) < -b.rs[l] || Math.hypot(u.x,u.z)<1.7*R)return;
         const gap=v.distanceTo(u)/(a.rs[k]+b.rs[l]);
         if(gap<best){best=gap;center=v.clone().lerp(u,.5);}
       });

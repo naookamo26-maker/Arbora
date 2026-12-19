@@ -140,12 +140,14 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       const d=Math.max(0,h);
       let ridge=0, rib=0;
       for(const {root,col} of sectors){
-        const {width,height,weight}=root.flare;
+        const {width,height,weight,cover=0}=root.flare;
         const diff=Math.abs(j-col), arc=Math.min(diff,seg-diff)*2*Math.PI/seg;
         // 裾で稜を広げ、隣の稜との間に深い谷を作らない。
-        const spread=.31*width/(1+.06*d);
+        // 早く潜る側では裾を共有し、露出側は地際だけ稜を分ける。
+        const foot=1-smooth(d,.15,1.65);
+        const spread=.31*width*(1+foot*(.43*cover-.09*smooth(R,.085,.29)))/(1+.06*d);
         const taper=(1-smooth(d,.5,1.6+.28*height))/(1+.21*d);
-        ridge=Math.max(ridge,weight*Math.exp(-.5*(arc/spread)**2)*taper);
+        ridge=Math.max(ridge,weight*(1-.22*cover*foot)*Math.exp(-.5*(arc/spread)**2)*taper);
         // 幹の中心軸が元に戻る高さと、各主根の稜が消える高さを分ける。
         const falloff=1-smooth(d,.55,1.85+.27*height);
         const breadth=Math.max(2*Math.PI/seg,.94*spread);
