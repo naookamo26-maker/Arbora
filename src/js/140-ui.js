@@ -170,6 +170,8 @@ K.select(displayUI,P,'shading',{label:'表示',options:{'通常':'textured','テ
   applyShading();
 }});
 K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
+// 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）
+const petalCtl=K.toggle(displayUI,P,'petals',{label:'花びらを舞わせる',onChange:()=>petals.sync()});
 // 地面の起伏：根は地面に沿って伸びる（055-roots.js の ROOT_SURFACES.ground）ので、変えると根を作り直す
 const groundUI=K.section(sceneUI,'地面');
 slider(groundUI,'groundRelief',0,1,'地面の起伏');
@@ -190,6 +192,7 @@ function syncOptions(){
   const cherry=P.species==='サクラ', bloom=cherry && P.blossom;
   const conifer=SPECIES[P.species].kind==='conifer';
   blossomCtl.show(cherry);
+  petalCtl.show(bloom && P.leaves);
   amountCtl.name(bloom?'花の量':'葉の量').show(P.leaves);
   sizeCtl.show(P.leaves && !bloom);
   pruneCtl.show(P.veteran); woundHint.hidden=!P.veteran;

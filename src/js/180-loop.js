@@ -60,7 +60,7 @@ function setLowRes(on){
 }
 renderer.setAnimationLoop(t => {
   const dt = Math.min((t - lastTime) / 1000, 0.1); lastTime = t;
-  const windy = P.windOn && P.wind > 0;
+  const windy = P.windOn && P.wind > 0, falling = petals.active();
   if (windy) U.uTime.value += dt * P.windSpeed;
   controls.update();
   sky.position.copy(camera.position); // 空は常にカメラを中心に置き、描画範囲から外れないようにする
@@ -69,9 +69,10 @@ renderer.setAnimationLoop(t => {
   // カメラが止まってしばらくしたら元の解像度に戻して描き直す
   if (lowRes && !moving && now - stillSince > 150) setLowRes(false);
   let draw = changed || shadowDirty || now - touchedAt < 600 || now - lastDraw > 2000, cap = 0;
-  if (!draw && windy) { cap = frameCost > 40 ? 66 : 33; draw = now - lastDraw >= cap - 4; }
+  if (!draw && (windy || falling)) { cap = frameCost > 40 ? 66 : 33; draw = now - lastDraw >= cap - 4; }
   if (!draw) { drewLast = false; return; }
   windUpdate(U.uTime.value);   // 幹と主枝の骨を回す
+  if (falling) petals.update(Math.min((now - lastDraw) / 1000, 0.1));   // 花びらは描くコマごとに進める
   const wire = P.shading === 'wire'; setFaceOffset(wire);
   // 影は3フレームに1回だけ描き直す（風が止まっていれば描き直さない）
   if ((++frame % 3 === 0 && windy) || shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
