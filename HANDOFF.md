@@ -642,3 +642,7 @@ node tools/check-root-groups.cjs は4樹種の標準シード・17・42と幹半
 053-weather.js が傷の経過年と元の枝の生存期間から巻き込みと腐朽を近似。空洞は共有面を内側に押し込む袋状で、貫通しない。木口と腐朽面は aUV2 に局所UVと面種別を渡して085-bark-joint.jsで描く。FBXには形状と樹皮のUVが残るが、専用シェーダーの模様は焼き込まない。樹木のジオメトリとFBXに頂点カラーは使わない。花はテクスチャの3区画を使用。画面内の葉の色むらはインスタンス単位。
 
 node tools/check-veteran.cjs --mesh で履歴・旧保存・葉・4樹種の木部を検査。node tools/check-fbx.cjs /tmp/test.fbx と tools/check-fbx-blender.py で頂点カラー層が無いことを検査。
+
+### 剪定位置と枝襟
+
+剪定した側枝は ageWood で生枝の肥大計算後に1節だけ残す。親枝の表面から枝半径の約1.4～2.3倍外へ出し、元の角度と巻き込みに応じて調整する。これは造形用の目安。切り口の位置は T.wounds の tip、枝襟を支える親節は node で追う。木口の中心を撮影する際は geometry.userData.woundViews の pruned が true の項目を使う。pruningProfile が外周から木口へ折り返す断面を定義し、050-branch-mesh.js で枝と連続した面にする。木口の法線は切った枝の軸方向に固定。自然落枝の傷や空洞には引き続き veteranSurface を使う。
