@@ -12,6 +12,19 @@ async function rebuild(){
   next.rig = windRigOf(next);   // 風の骨（幹と主枝）
   const t1 = performance.now();
   busy(true, '枝のメッシュを作成中…');
+  // 成長の再生中は前の年の木を残したまま次へ進む（毎年骨格に切り替わるとちらつく）
+  if (!playback) {
+    treePreview.show(next);
+    // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
+    if (wantFrame) {
+      let top = 0, w = 0;
+      for (let i = 0; i < next.n; i++) { top = Math.max(top, next.py[i]); w = Math.max(w, Math.abs(next.px[i]), Math.abs(next.pz[i])); }
+      frameTree(top, w * 2 + P.leafSize * 2); wantFrame = false;
+    }
+    // 同じスレッドでメッシュを作るときは画面が止まるので、先に骨格を1回描いておく
+    if (!meshBuilder.inWorker) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+    if (run !== buildRun) return null;
+  }
   const geo = await meshBuilder.build(next, Q);
   if (run !== buildRun) { geo.dispose(); return null; }
   const t2 = performance.now();
@@ -77,9 +90,9 @@ async function rebuild(){
 }
 
 // 木の全体が画面に収まる斜め前からの視点（140-ui.js の「全体」ボタンでも使う）
-function frameTree(top){
+function frameTree(top, width = tree.width){
   controls.target.set(0, top * 0.5, 0);
-  const d = Math.max(top, tree.width) * 2.1 * Math.max(1, 0.72 / camera.aspect);
+  const d = Math.max(top, width) * 2.1 * Math.max(1, 0.72 / camera.aspect);
   camera.position.set(d * 0.55, top * 0.35, d * 0.85);
   controls.update();
 }
