@@ -3,6 +3,7 @@
    節間ごとの細い円柱で表示する。枝のメッシュ・葉・根は作らないので、骨格が使い回せる値なら
    0.1秒ほどで追従する（樹齢・密度・シードは成長をやり直すので1秒ほど）。
    つまみを離すと今までどおりの生成が始まり、完成した木と入れ替えるまでこの表示を残す。
+   簡易表示の枝と葉の板も影を落とす（環境 → 表示 → 影）。
    起動直後・「別のシード」・樹種の切り替えなど、ふつうの生成でも骨格ができた時点で同じ表示を出す（show）。
    葉・花は本番と同じ配置に色だけの板を置く（葉の表示を切っているときは出さない）。
    Worker の起動は 131 の startMeshWorker（枝メッシュと同じ方法）。どれも使えないときは、このスレッドで作る。
@@ -55,6 +56,7 @@ const treePreview = (() => {
   function showTree(on){
     if (trunk) trunk.visible = on;
     for (const m of leafChunks) m.visible = on;
+    shadowDirty = true;
   }
   function received(e){
     const d = e.data;
@@ -93,7 +95,7 @@ const treePreview = (() => {
     if (!cards || cards.instanceMatrix.count < n || key !== cardKey) {
       if (cards) { scene.remove(cards); cards.geometry.dispose(); cards.dispose(); }
       cards = new THREE.InstancedMesh(cardGeo(info), cardMat, Math.ceil(n * 1.3));
-      cards.frustumCulled = false;
+      cards.frustumCulled = false; cards.castShadow = cards.receiveShadow = true;
       scene.add(cards);
       cardKey = key;
     }
@@ -102,17 +104,19 @@ const treePreview = (() => {
     cards.count = n;
     cardMat.color.set(blooming() ? 0xf3c9d6 : P.leafColor);
     cards.visible = true;
+    shadowDirty = true;   // 影マップは自動で描き直さないので、形が変わるたびに描き直す
   }
   function draw(d, note = NOTE){
     if (!mesh || mesh.instanceMatrix.count < d.count) {
       if (mesh) { scene.remove(mesh); mesh.dispose(); }
       mesh = new THREE.InstancedMesh(geo, mat, Math.ceil(d.count * 1.3));
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
     }
     mesh.instanceMatrix.array.set(d.matrices);
     mesh.instanceMatrix.needsUpdate = true;
     mesh.count = d.count;
+    shadowDirty = true;
     mat.color.set(P.barkColor).multiplyScalar(1.2);
     mesh.visible = true;
     drawCards(d.leaves || new Float32Array(0));
