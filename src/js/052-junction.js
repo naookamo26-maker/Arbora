@@ -219,7 +219,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     }
     const base=i=>rim[(offset+i)%m];
     const neck=[];
-    if(extrude) child.neck=neck;
+    if(extrude){ child.neck=neck; child.fork.rim=rim; }
     if(extrude){
       const {axis}=child.fork, center=child.pts[child.first];
       const tangent=center.clone().sub(child.origin).normalize();
@@ -384,6 +384,42 @@ function compactWood(idx, channels){
   for(let i=0;i<idx.length;i++) idx[i]=map[idx[i]];
 }
 
+// 枝軸から見た幹の先端側が股、反対側が枝襟。太さが近い二股では襟を弱める。
+function branchCollar(g,pos){
+  const {axis,origin,R,rim}=g.fork, center=g.pts[g.first];
+  const along=center.clone().sub(origin).normalize();
+  const up=axis.clone().addScaledVector(along,-axis.dot(along));
+  const field=new Map(), smooth=THREE.MathUtils.smoothstep;
+  if(up.length()<.18) return field;
+  up.normalize();
+  const side=along.clone().cross(up);
+  const r=Math.min(R,g.radius,g.rs[g.first]);
+  if(!(r>0)) return field;
+  let reach=0;
+  for(let i=g.first;i<=g.last;i++){
+    const p=g.pts[i];
+    reach=Math.max(reach,Math.hypot(p.x-origin.x,p.z-origin.z));
+  }
+  const support=(.16+.13*smooth(reach/r,5,18))*(1-.58*smooth(g.radius/R,.58,.95));
+  function section(v,collar,ridge){
+    const radial=new THREE.Vector3().fromArray(pos,3*v).sub(center);
+    radial.addScaledVector(along,-radial.dot(along));
+    const len=radial.length();
+    if(len<.12*r) return;
+    radial.divideScalar(len);
+    const y=radial.dot(up), across=radial.dot(side);
+    // 肩は下面から側面へ回り込み、股の中央は埋めずに両脇へ筋を立てる。
+    const lower=collar*support*(1-smooth(y,-.9,.38));
+    const lip=ridge*.135*smooth(y,.02,.66)*Math.exp(-(((Math.abs(across)-.62)/.3)**2));
+    const delta=radial.multiplyScalar(lower).addScaledVector(side,Math.sign(across)*lip);
+    field.set(v,delta.multiplyScalar(r*smooth(len/r,.12,.64)));
+  }
+  for(const v of rim) section(v,.34,1);
+  for(const v of g.neck) section(v,1,.92);
+  for(let j=0;j<g.seg;j++) section(g.at(g.first,j),.46,.15);
+  return field;
+}
+
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
 function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const strength=grids[0].barkStrength;
@@ -392,6 +428,12 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(const g of grids) if(g.profile?.length){
     for(let i=1;i<=g.last;i++) if(g.profile[i]){
       for(let j=0;j<g.seg;j++) profile.set(g.at(i,j),g.profile[i]);
+    }
+  }
+  const collars=new Map();
+  for(const g of grids) if(g.neck){
+    for(const [v,d] of branchCollar(g,pos)){
+      if(!collars.has(v)||collars.get(v).lengthSq()<d.lengthSq()) collars.set(v,d);
     }
   }
   const forkUV=[];
@@ -482,6 +524,12 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     }else for(const v of mid.values()) blend.add(v);
   }
   triangulate(end);
+  const zero=new THREE.Vector3();
+  for(const [edge,v] of mid){
+    const a=Math.floor(edge/count), b=edge%count;
+    if(collars.has(a)||collars.has(b))
+      collars.set(v,new THREE.Vector3().addVectors(collars.get(a)||zero,collars.get(b)||zero).multiplyScalar(.5));
+  }
   // 外側の一周も含めて滑らかにし、細分割の境界に筋が残るのを防ぐ。
   const outer=new Set();
   for(let i=start;i<idx.length;i+=3){
@@ -643,6 +691,20 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     triangulate(idx.length);
   }
   for(const g of grids) if(g!==grids[0] && !g.root && g.radius>grids[0].rs[0]*.12) forks.push({origin:g.pts[g.first],r:1.3*g.radius});
+  // 変位だけを周囲へなじませ、接合部全体の平滑化で枝襟が消えるのを防ぐ。
+  for(let pass=0;pass<3 && collars.size;pass++){
+    const next=new Map();
+    for(const [v,around] of adj){
+      if(!around.length) continue;
+      const delta=new THREE.Vector3();
+      for(const u of around) if(collars.has(u)) delta.add(collars.get(u));
+      delta.multiplyScalar(.48/around.length).addScaledVector(collars.get(v)||zero,.52);
+      if(delta.lengthSq()>1e-14) next.set(v,delta);
+    }
+    collars.clear();
+    for(const [v,d] of next) collars.set(v,d);
+  }
+  for(const [v,d] of collars) point(v).add(d).toArray(pos,3*v);
   unfoldForks(pos,idx,start,blend,forks,upper);
   if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
   // 接地線を固定し、幹の共有輪と地下には影響させない。
@@ -750,6 +812,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     A.addScaledVector(B,THREE.MathUtils.clamp(strength*w*h,-.32*limitAt[v],.32*limitAt[v])).toArray(pos,3*v);
     nor.fill(0,3*v,3*v+3);
   }
+  // 樹皮を変位した後に細長い面が折り返す場合だけ、共有辺の両端をならす。
+  if(grids[0].barkName==='sakura') relaxBarkFolds(pos,idx,active,mask);
   for(const i of active){
     const a=idx[i],b=idx[i+1],c=idx[i+2];
     A.fromArray(pos,3*a); B.fromArray(pos,3*b); C.fromArray(pos,3*c);
@@ -762,6 +826,42 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(const v of mask.keys()) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);
   shadeCollar();
 }
+function relaxBarkFolds(pos,idx,active,mask){
+  const count=pos.length/3, a=new THREE.Vector3(),b=a.clone(),c=a.clone();
+  const edges=new Map(), region=new Set();
+  for(const i of active){
+    a.fromArray(pos,3*idx[i]);
+    const normal=b.fromArray(pos,3*idx[i+1]).sub(a)
+      .cross(c.fromArray(pos,3*idx[i+2]).sub(a)).normalize().clone();
+    for(let j=0;j<3;j++){
+      const x=idx[i+j],y=idx[i+(j+1)%3],other=edges.get(y*count+x);
+      if(!other) edges.set(x*count+y,normal);
+      else if(normal.dot(other)<-.75){region.add(x);region.add(y);}
+    }
+  }
+  if(!region.size) return;
+  // 折れた辺だけを動かすと細い三角形が残るため、隣接する二周まで含める。
+  for(let pass=0;pass<2;pass++){
+    const extra=new Set();
+    for(const i of active) for(let j=0;j<3;j++){
+      if(region.has(idx[i+j])) extra.add(idx[i+(j+1)%3]);
+    }
+    for(const v of extra) region.add(v);
+  }
+  const links=new Map();
+  for(const v of region) if(mask.has(v)) links.set(v,[]);
+  for(const i of active) for(let j=0;j<3;j++) links.get(idx[i+j])?.push(idx[i+(j+1)%3]);
+  const targets=new Map();
+  for(let pass=0;pass<14;pass++){
+    for(const [v,ring] of links){
+      a.set(0,0,0);
+      for(const u of ring) a.add(b.fromArray(pos,3*u));
+      targets.set(v,b.fromArray(pos,3*v).lerp(a.divideScalar(ring.length),.72).clone());
+    }
+    for(const [v,target] of targets) target.toArray(pos,3*v);
+  }
+}
+
 // 細分割と平滑化で縮んだ枝の輪を、骨格の太さと実測面積から補正する。
 // 幹との境界は固定し、中点には両端の変位を補間して段差を作らない。
 function restoreCollars(grids,pos,mid,count,blend){

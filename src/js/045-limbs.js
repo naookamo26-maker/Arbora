@@ -270,3 +270,58 @@ function spreadCherryArms({n,px,py,pz,par,dx,dz,cont,rad,kids},age){
     if(d){ px[i]+=d.ox; pz[i]+=d.oz; shifts.set(i,d); }
   }
 }
+
+// サクラの太い軸だけに細りを加える。長枝の支持径と枝先は従来値を優先する。
+function refineCherryDiameter({rad,kids,px,py,pz,par},thickness){
+  const R=rad[0], smooth=THREE.MathUtils.smoothstep;
+  const maturity=smooth(R,.10*thickness,.27*thickness);
+  if(!maturity || !(thickness>0)) return;
+  const original=rad.slice(), reach=new Float64Array(rad.length), floor=new Float64Array(rad.length);
+  // 各節から最遠の枝先まで、曲がりを含めた実長を親へ渡す。
+  for(let i=rad.length-1;i>0;i--){
+    const q=par[i], r=original[i];
+    const run=reach[i]+Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]);
+    reach[q]=Math.max(reach[q],run);
+    const stout=smooth(r/thickness,.065,.135)*(1-smooth(run*thickness/(2*r),29,40));
+    // 保護した子より親が細くならないように、必要な太さも根元へ戻す。
+    floor[i]=Math.max(floor[i],r*(1-.29*maturity*stout),Math.min(r,run*thickness/80));
+    floor[q]=Math.max(floor[q],floor[i]);
+  }
+  // 根元は動かさず、寸胴な幹だけ胸高に向けて絞る。
+  const taper=.12*maturity*(1-smooth(reach[0]*thickness/(2*R),26,42));
+  for(let i=0;i<rad.length;i++){
+    if(!kids[i].length) continue;
+    const share=rad[i]/original[i];
+    let area=0, available=0;
+    for(const j of kids[i]){
+      const r=original[j], inherit=1-(1-share)*Math.sqrt(r/original[i]);
+      const trunk=1-taper*smooth(py[j],0,1.3)*smooth(r/R,.66,.98);
+      rad[j]=Math.max(floor[j],Math.min(rad[i],r*inherit,r*trunk));
+      area+=rad[j]**2;
+      available+=rad[j]**2-floor[j]**2;
+    }
+    if(kids[i].length<2 || available<=0) continue;
+    // 余裕のある断面積だけを配分。保護径を割る場合は目標比を超えてよい。
+    const excess=area-1.08*rad[i]**2;
+    if(excess<=0) continue;
+    const fraction=Math.min(1,excess/available)*smooth(original[i]/R,.26,.5);
+    for(const j of kids[i]){
+      const spare=rad[j]**2-floor[j]**2;
+      if(spare>0) rad[j]=Math.sqrt(rad[j]**2-fraction*spare);
+    }
+  }
+  // 連続する二股で支持径が優先された分は親へ戻し、面積比の悪化を防ぐ。
+  for(let i=rad.length-1;i>0;i--){
+    if(!kids[i].length) continue;
+    let area=0, largest=0;
+    for(const j of kids[i]){
+      area+=rad[j]**2;
+      // 子の支持径を戻すときも、元の細りの一部を親側に残す。
+      const span=Math.hypot(px[i]-px[j],py[i]-py[j],pz[i]-pz[j]);
+      const taperGain=Math.min(original[i]/original[j],1+.018*span);
+      largest=Math.max(largest,rad[j]*taperGain);
+    }
+    const need=kids[i].length>1 ? Math.sqrt(area/1.10) : 0;
+    rad[i]=Math.min(original[i],Math.max(rad[i],largest,need));
+  }
+}
