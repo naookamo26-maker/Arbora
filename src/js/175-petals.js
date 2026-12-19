@@ -1,12 +1,12 @@
 /* ---------- 桜の花びら ----------
    満開のサクラのとき、花房のあたりから花びらを落とす。風の向き・強さ・突風に合わせて流れ、
    ひらひら回りながら落ちて、地面にしばらく積もってから小さくなって消える。消えた花びらは樹冠から出直す。
-   1枚の InstancedMesh（PC 1600枚・スマホ 700枚）で描き、影は落とさない。環境の「表示」で切り替える（保存しない）。 */
+   1枚の InstancedMesh（PC 3200枚・スマホ 1400枚）で描き、影は落とさない。環境の「表示」で切り替える（保存しない）。 */
 const petals = (() => {
-  const N = matchMedia('(max-width:760px)').matches ? 700 : 1600;
-  // 花びら1枚：長さ約3.4cm（実物は約1.5cm。離れて見ても粒が分かるよう大きめ）。先端に浅い切れ込みを入れ、少し反らせる
+  const N = matchMedia('(max-width:760px)').matches ? 1400 : 3200;
+  // 花びら1枚：長さ約5cm（実物は約1.5cm。離れて見ても粒が分かるよう大きめ）。先端に浅い切れ込みを入れ、少し反らせる
   const geo = (() => {
-    const s = new THREE.Shape(), L = 0.034, W = 0.013;
+    const s = new THREE.Shape(), L = 0.05, W = 0.019;
     s.moveTo(0, 0);
     s.bezierCurveTo(W * 0.9, L * 0.12, W * 1.25, L * 0.62, W * 0.62, L * 0.97);
     s.quadraticCurveTo(W * 0.28, L * 1.02, 0, L * 0.88);
@@ -15,7 +15,7 @@ const petals = (() => {
     const g = new THREE.ShapeGeometry(s, 5), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i);
-      p.setZ(i, (x / W) ** 2 * 0.0034 - (y / L) ** 2 * 0.0023);
+      p.setZ(i, (x / W) ** 2 * 0.005 - (y / L) ** 2 * 0.0034);
       p.setY(i, y - L * 0.5);   // 回転の中心を花びらの真ん中に
     }
     g.computeVertexNormals();
