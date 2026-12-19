@@ -3,10 +3,12 @@
    候補は骨格（generate）と葉の位置だけを Worker で作り、最初の視点から見た小さな絵にする（枝のメッシュは作らない）。
    どの絵も同じ縮尺で描き、右下に人型（1.7m）の棒を添えるので、大きさも比べられる。
    Worker は 131 の startMeshWorker で起動する（枝メッシュ・軽い表示とは別の Worker）。使えないときはこのスレッドで1つずつ作る。
-   選ぶと editHistory.changeSeed（145）でシードを変える。戻すで元のシードに戻せる。 */
+   選ぶと editHistory.changeSeed（145）でシードを変える。戻すで元のシードに戻せる。
+   PC では画面の左に開いたままの窓にし（3Dビューはその右に縮める）、選んでも閉じない。いまのシードの絵に枠を付け、
+   見比べながら選び直せる。シード以外の設定が変わったら、同じシードの並びで描き直す。スマホは全面の一覧で、選ぶと閉じる。 */
 const candidates = (() => {
   const COUNT = () => isMobile() ? 6 : 8;   // いまの木を含めた数
-  let box = null, grid = null, tiles = [], run = 0, workers = [], starting = null, queue = [], busyN = 0, scale = null;
+  let box = null, grid = null, tiles = [], run = 0, docked = false, key = '', workers = [], starting = null, queue = [], busyN = 0, scale = null;
   const blooming = () => P.species === 'サクラ' && P.blossom;
   let leafTriKey = '', leafTriVal = 0;
   function leafTri(){
@@ -120,9 +122,9 @@ const candidates = (() => {
   /* ---------- 画面 ---------- */
   function tile(seed, now){
     const canvas = K.el('canvas', { className: 'cand-pic' });
-    const note = K.el('span', { className: 'cand-seed', textContent: now ? 'いまの木（シード ' + seed + '）' : 'シード ' + seed });
+    const note = K.el('span', { className: 'cand-seed', textContent: 'シード ' + seed + (now ? '（開いたとき）' : '') });
     const size = K.el('span', { className: 'cand-size', textContent: '作成中…' });
-    const b = K.el('button', { type: 'button', className: 'cand' + (now ? ' now' : ''), title: now ? 'いまの木のまま閉じる' : 'この木にする' }, canvas, note, size);
+    const b = K.el('button', { type: 'button', className: 'cand', title: 'この木にする' }, canvas, note, size);
     const t = { seed, now, canvas, note, size, el: b, data: null };
     b.onclick = () => pick(t);
     return t;
@@ -130,13 +132,21 @@ const candidates = (() => {
   function status(){
     box.querySelector('.cand-status').textContent = busyN > 0 ? '候補を作っています…（残り ' + busyN + '）' : '絵を押すとその木にします。戻す（↶）で元に戻せます';
   }
-  function fill(){
-    run++; scale = null; queue = []; busyN = 0;
+  // シード以外の設定（樹種・樹齢・形の値・編集）。変わったら候補を描き直す
+  const keyOf = () => JSON.stringify({ ...P, seed: 0 });
+  // いまのシードの絵に枠を付ける
+  function mark(){ for (const t of tiles) t.el.classList.toggle('now', t.seed === P.seed); }
+  function fill(keep){
+    run++; scale = null; queue = []; busyN = 0; key = keyOf();
     grid.replaceChildren();
-    const seen = new Set([P.seed]);
-    const seeds = [P.seed];
-    while (seeds.length < COUNT()) { const s = 1 + Math.floor(Math.random() * 9998); if (!seen.has(s)) { seen.add(s); seeds.push(s); } }
+    let seeds = keep;
+    if (!seeds) {
+      const seen = new Set([P.seed]);
+      seeds = [P.seed];
+      while (seeds.length < COUNT()) { const s = 1 + Math.floor(Math.random() * 9998); if (!seen.has(s)) { seen.add(s); seeds.push(s); } }
+    }
     tiles = seeds.map((s, i) => tile(s, i === 0));
+    mark();
     grid.append(...tiles.map(t => t.el));
     for (const t of tiles) { request(t); busyN++; }
     status();
@@ -152,23 +162,44 @@ const candidates = (() => {
       K.el('div', { className: 'cand-box' }, head, grid));
     box.addEventListener('click', e => { if (e.target === box) hide(); });
     document.body.append(box);
-    addEventListener('keydown', e => { if (!box.hidden && e.key === 'Escape') { e.preventDefault(); hide(); } });
-    addEventListener('resize', () => { if (!box.hidden) tiles.forEach(draw); });
+    addEventListener('keydown', e => {
+      if (box.hidden || e.key !== 'Escape' || e.target.closest?.('input,select,textarea')) return;
+      e.preventDefault(); hide();
+    });
+    addEventListener('resize', () => {
+      if (box.hidden) return;
+      if (docked === isMobile()) { hide(); return; }   // PC とスマホの表示が入れ替わったら閉じる
+      tiles.forEach(draw);
+    });
   }
   function show(){
     if (!box) build();
+    docked = !isMobile();
+    box.classList.toggle('side', docked);
+    document.documentElement.classList.toggle('cands-open', docked);
     box.hidden = false;
+    $('cands').classList.add('on');
     fill();
+    if (docked) requestAnimationFrame(() => resize());   // 3Dビューの幅が変わる（180）
   }
   function hide(){
-    if (!box) return;
+    if (!box || box.hidden) return;
     box.hidden = true; run++; queue = [];
+    $('cands').classList.remove('on');
+    if (docked) { document.documentElement.classList.remove('cands-open'); requestAnimationFrame(() => resize()); }
   }
   async function pick(t){
-    hide();
-    if (!t.now) await editHistory.changeSeed(t.seed);
+    if (!docked) hide();
+    if (t.seed !== P.seed) await editHistory.changeSeed(t.seed);
+    mark();
   }
-  return { show, hide };
+  // 木を作り直すたび（130 の schedule）。シードが変わったら枠を移し、ほかの設定が変わったら同じシードで描き直す
+  function sync(){
+    if (!box || box.hidden) return;
+    mark();
+    if (keyOf() !== key) fill(tiles.map(t => t.seed));
+  }
+  return { show, hide, sync, get open(){ return !!box && !box.hidden; } };
 })();
-$('cands').onclick = () => candidates.show();
+$('cands').onclick = () => candidates.open ? candidates.hide() : candidates.show();
 $('cands').disabled = false;

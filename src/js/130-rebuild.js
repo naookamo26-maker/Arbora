@@ -119,6 +119,7 @@ function busy(on, text){
 let pending = 0, wantFrame = false;
 function schedule(frame){
   editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
+  if (typeof candidates !== 'undefined' && !playback) candidates.sync();   // 候補の一覧（165）
   clearTimeout(pending);
   wantFrame ||= frame;
   busy(true, '骨格を計算中…');
