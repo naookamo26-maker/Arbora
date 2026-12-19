@@ -1,8 +1,8 @@
 /* ---------- 枝のメッシュを別スレッド（Worker）で作る ----------
    buildBranches と woodRenderUV は時間がかかる（サクラ50年で約8秒）。この間も画面が止まらないように Worker で作る。
    MESH_WORKER は build.py が埋め込む Worker のソース（src/worker/mesh.js）。本体（three に CDN の URL）では、
-   モジュール Worker で import する → だめなら three.js を取ってきて通常の Worker に埋め込む、の順に試す
-   （スマホの Claude アプリ内の表示ではモジュール Worker が動かないため）。オフライン版は埋め込み済み。
+   モジュール Worker で import する → だめなら埋め込んだ three.js（gzip）を展開して通常の Worker に入れる、の順に試す
+   （スマホの Claude アプリ内では、Worker の import も fetch も CDN に届かないため）。オフライン版は埋め込み済み。
    どれも動かない環境や、src を直接読む検査のときは、これまでどおりこのスレッドで作る。
    結果は同じ（同じ骨格と P から、同じコードで作る）。 */
 const MESH_WORKER = null; // build:mesh-worker
@@ -25,7 +25,16 @@ const startMeshWorker = (() => {
     if (!W.three) return [['埋め込み', async () => ({ src: W.src })]];
     return [
       ['モジュール', async () => ({ src: `import * as THREE from '${W.three}';\n` + W.src, module: true })],
-      ['通常', async () => { const r = await fetch(W.three); if (!r.ok) throw new Error('three.js を取得できない ' + r.status); return { src: classic(await r.text()) + W.src }; }],
+      ['通常', async () => {
+        // 埋め込んだ three.js（gzip＋base64）を展開する。なければ CDN から取る
+        if (W.packed) {
+          const bytes = Uint8Array.from(atob(W.packed), c => c.charCodeAt(0));
+          const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+          return { src: classic(text) + W.src };
+        }
+        const r = await fetch(W.three); if (!r.ok) throw new Error('three.js を取得できない ' + r.status);
+        return { src: classic(await r.text()) + W.src };
+      }],
     ];
   }
   // 起動して、Worker から「準備できた」の合図が来たら渡す
