@@ -21,3 +21,9 @@ function skeletonMatrices(t){
   }
   return { matrices: m, count: k };
 }
+// 葉の配置（leafMatrices の Matrix4 の配列）を、行列16個ずつの配列に詰める
+function leafCardMatrices(ms){
+  const a = new Float32Array(ms.length * 16);
+  ms.forEach((m, i) => a.set(m.elements, i * 16));
+  return a;
+}

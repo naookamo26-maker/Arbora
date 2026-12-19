@@ -6,15 +6,18 @@
    preview の依頼（132-tree-preview.js）では P の値だけを受け取り、generate の骨格を
    節間ごとの円柱の行列（16個ずつ）にして返す。成長の結果は Worker の中に残るので、2回目からは速い。 */
 postMessage({ ready: true });
-function previewOf(id, p){
+function previewOf(id, p, leaf){
   Object.assign(P, p);
-  const { matrices, count } = skeletonMatrices(generate(derive(P)));
-  postMessage({ id, preview: true, matrices, count }, [matrices.buffer]);
+  const Q = derive(P), t = generate(Q);
+  const { matrices, count } = skeletonMatrices(t);
+  // 葉・花：本番と同じ配置（leaf は画面側から渡す葉1つの三角形数。null なら葉は出さない）
+  const leaves = leaf ? leafCardMatrices(leafMatrices(t, Q, leaf.tri)) : new Float32Array(0);
+  postMessage({ id, preview: true, matrices, count, leaves }, [matrices.buffer, leaves.buffer]);
 }
 onmessage = e => {
   const { id, tree, p } = e.data;
   if (e.data.preview) {
-    try { previewOf(id, p); } catch (err) { postMessage({ id, preview: true, error: String((err && err.stack) || err) }); }
+    try { previewOf(id, p, e.data.leaf); } catch (err) { postMessage({ id, preview: true, error: String((err && err.stack) || err) }); }
     return;
   }
   try {

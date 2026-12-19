@@ -14,7 +14,7 @@ async function rebuild(){
   busy(true, '枝のメッシュを作成中…');
   // 成長の再生中は前の年の木を残したまま次へ進む（毎年骨格に切り替わるとちらつく）
   if (!playback) {
-    treePreview.show(next);
+    treePreview.show(next, undefined, Q);
     // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
     if (wantFrame) {
       let top = 0, w = 0;
