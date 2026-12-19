@@ -1,4 +1,4 @@
-/* ---------- 骨格の軽い表示用の行列 ----------
+/* ---------- 骨格の簡易表示用の行列 ----------
    generate の骨格を、節間ごとの円柱（半径1・高さ1、y が軸。132-tree-preview.js）の行列にする。
    Worker（src/worker/mesh.js）と、Worker が使えないときの画面側の両方で使う。 */
 function skeletonMatrices(t){
