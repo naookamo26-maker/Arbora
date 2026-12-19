@@ -1,18 +1,29 @@
 
-function rebuild(){
+// 生成は「骨格（このスレッド）→ 枝のメッシュ（Worker、131-mesh-worker.js）→ 葉・影（このスレッド）」の順。
+// メッシュを待つ間も画面は動く。待っている間に次の生成が始まったら、古い結果は捨てて null を返す。
+// それまでは前の木を表示したままにし、tree も完成してから入れ替える。
+let buildRun = 0;
+async function rebuild(){
+  const run = ++buildRun;
   try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
-  shadowDirty = true;
   const t0 = performance.now();
   const Q = derive(P);
-  tree = generate(Q);
+  const next = generate(Q);
+  next.rig = windRigOf(next);   // 風の骨（幹と主枝）
+  const t1 = performance.now();
+  busy(true, '枝のメッシュを作成中…');
+  const geo = await meshBuilder.build(next, Q);
+  if (run !== buildRun) { geo.dispose(); return null; }
+  const t2 = performance.now();
+  tree = next;
+  treePreview.clear();
+  shadowDirty = true;
   TC.contacts(tree.contacts);
   if(ground.material.userData.soilRadius) ground.material.userData.soilRadius.value=Math.max(0.35,tree.rad[0]*5.2);
-  const t1 = performance.now();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   clearLeafChunks();
   if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
-  tree.rig = windRigOf(tree);   // 風の骨（幹と主枝）
-  trunk = new THREE.SkinnedMesh(woodRenderUV(buildBranches(tree, Q)), barkMat);
+  trunk = new THREE.SkinnedMesh(geo, barkMat);
   rootEditor.sync();
   windAttach(trunk, tree.rig);
   trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);
@@ -59,7 +70,7 @@ function rebuild(){
   const tris=triangles(trunk.geometry);
   const canopyTris=leaves ? triangles(leaves.geometry)*leaves.count : 0;
   measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m　△ '+(tris+canopyTris).toLocaleString('ja-JP');
-  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '）']];
+  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '・枝 ' + Math.round(t2 - t1) + (meshBuilder.inWorker ? '' : '・同じスレッド') + '）']];
   if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
   $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
   return top;
@@ -72,14 +83,39 @@ function frameTree(top){
   camera.position.set(d * 0.55, top * 0.35, d * 0.85);
   controls.update();
 }
-let pending = 0;
+// 状態バーの「生成中」の表示と中止ボタン
+function busy(on, text){
+  $('busy').classList.toggle('on', on);
+  if (text) $('busytext').textContent = text;
+}
+let pending = 0, wantFrame = false;
 function schedule(frame){
   clearTimeout(pending);
-  $('busy').classList.add('on');
-  pending = setTimeout(() => requestAnimationFrame(() => {
-    const top = rebuild();
-    $('busy').classList.remove('on');
-    if (frame) frameTree(top);
+  wantFrame ||= frame;
+  busy(true, '骨格を計算中…');
+  pending = setTimeout(() => requestAnimationFrame(async () => {
+    try {
+      const top = await rebuild();
+      if (top === null) return;   // 新しい生成に置き換わった
+      busy(false);
+      if (wantFrame) frameTree(top);
+      wantFrame = false;
+      treePreview.warm();
+    } catch (e) {
+      if (e === BUILD_CANCELLED) return;
+      console.error(e); busy(false); wantFrame = false; treePreview.clear();
+      $('msg').textContent = '生成できませんでした：' + e.message;
+    }
   }), 30);
+}
+// 中止：作りかけのメッシュを捨て、前の木を表示したままにする
+function cancelBuild(){
+  clearTimeout(pending);
+  buildRun++; wantFrame = false;
+  meshBuilder.cancel();
+  treePreview.clear();
+  stopGrowth(false);
+  busy(false);
+  $('msg').textContent = '生成を中止しました。表示は前の木のままです';
 }
 

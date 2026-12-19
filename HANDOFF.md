@@ -47,12 +47,15 @@
 | `070-tessera-graphs.js` | Tessera 形式のマテリアルグラフ（TX・barkGraph・leafGraph） |
 | `080-wind.js` | 風の頂点シェーダー（windPatch）。細い枝と葉のそよぎ、葉が乗る骨の行列の読み出し |
 | `085-wind-bones.js` | 風の骨（windRigOf・windSkeletonOf・windAttach・windUpdate）。幹と主枝を骨で揺らす |
+| `086-bark-pattern.js` | 樹皮の模様の高さ場（BARK2・BARK2_OF）。枝メッシュの樹皮変位とテクスチャの両方で使うので、別スレッドでも読めるよう 08x に置く |
 | `085-bark-joint.js` | 枝の付け根で親の樹皮の模様を混ぜるシェーダー（jointPatch。windPatch を包む） |
 | `090-scene.js` | レンダラー・カメラ・HDRI・空・地面・人 |
-| `100-materials.js` | 樹皮・葉のマテリアル、樹皮テクスチャ生成（BARK2・Worker）、applyTextures |
+| `100-materials.js` | 樹皮・葉のマテリアル、樹皮テクスチャ生成（Worker）、applyTextures |
 | `110-leaf-shapes.js` | 樹種ごとの葉の形、写真の葉、小枝（twigGeo）、葉のチャンク、葉の色 |
 | `120-ao.js` | 樹冠の自己遮蔽の焼き込み（bakeAO） |
-| `130-rebuild.js` | rebuild・schedule（生成の実行と統計表示） |
+| `130-rebuild.js` | rebuild・schedule（生成の実行と統計表示）、busy（状態バーの進行表示）、cancelBuild（中止） |
+| `131-mesh-worker.js` | 枝メッシュを別スレッドで作る（meshBuilder）。使えないときや失敗したときは同じスレッドで作る |
+| `132-tree-preview.js` | スライダーをドラッグしている間の軽い表示（treePreview）。骨格だけを Worker で作り、節間ごとの円柱で見せる |
 | `135-ui-kit.js` | パラメータ欄の部品（スライダー・数値入力・切替・選択・ボタン・折り畳み）。標準値と違う項目に印を付け、項目ごとに標準へ戻せる |
 | `140-ui.js` | モード（生成・幹・樹冠・根・環境）とパラメータ欄、ツールバーのファイル操作、視点ボタン、状態バーの詳細、使い方 |
 | `150-sketch.js` | 樹冠の輪郭スケッチ |
@@ -64,6 +67,7 @@
 - `assets/hdri/`：空の HDR を RGBE 形式で PNG にしたもの（Poly Haven、CC0）。
 - `assets/leaf/`：LeafSet024 の葉テクスチャ（ambientCG、CC0。gray・normal・rough）。
 - `assets/textures/`：Tessera で作った樹皮・葉のテクスチャと作例（参考素材。アプリからは読んでいない。Tessera ツール側は別スレッドの担当）。
+- `src/worker/mesh.js`：枝メッシュ用の Worker の本体。ビルド時に three.js と 01x〜08x のファイルの後ろへつないで1つの Worker にする。
 - `tools/build.py`：ビルド（本体とオフライン版）。
 - `tools/mk2.sh`：headless Chrome で描画を確認するスクリプト。
 - `tools/leaf_prep.py`：葉テクスチャの前処理（輪郭は K=12 点）。
@@ -590,3 +594,13 @@ npm run build、check-wood.cjs 通常と --uv-matrix（4樹種×3シード）、
 
 047-growth.js の crownLoad が編集後の節間の体積と折れていない枝先を使って荷重の偏りを見積もる。葉の量は反映し、表示切替は無視する。葉量1では木部の22%相当を葉群に配分する造形上の仮定。幹に沿って補間した荷重側の半径を最大16%広げる。平地の主根は編集後の向きで判定し、稜の幅と高さ、根の半径（最大32%）を補正。ケヤキは既存の成長処理と重なるため効果を半減。物理的な応力解析ではない。
 検証は node tools/check-crown-load.cjs と node tools/check-wood.cjs --forks。後者のサクラ7784の分岐でUV伸長面積率1.01%、反転0。
+
+## 生成の待ち時間（U2）
+
+時間の大半（サクラ7784の50年で約10秒のうち8秒強）は buildBranches、中でも 052-junction の枝分かれの面づくりにかかる。これを Worker に移し、生成中も画面を回せるようにした。骨格の generate は短い（成長の結果が残っていれば 0.1 秒以下）ので同じスレッドのまま。
+
+- 渡し方：木は structuredClone で送り、P は値のコピーを送る。Q は関数を含むので Worker 側で derive し直す。tree.growth の関数は列挙されないプロパティにしてあり（047 の growthFns）、Worker 側で付け直す。Worker が返すのはジオメトリ（配列は転送）と buildBranches が木に足す swA・swB・mainRoots・rootContacts・rootInfo。Vector3 はただのオブジェクトで届くので 131 で戻す。
+- 本体は CDN の three.js を import するモジュール Worker、オフライン版は three.js を埋め込んだ通常の Worker（Blob URL）。どちらも単体の HTML のまま。
+- 状態バーに「枝のメッシュを作成中…」と「中止」。中止すると作りかけを捨てて前の木のまま。次の生成で Worker を作り直す。Worker が使えないときは同じスレッドで作り、統計の生成時間に「同じスレッド」と出る。
+- 検査：node tools/check-mesh-worker.cjs（4樹種で、別の実行環境に木と P だけを渡して作った枝メッシュが一致するか）。headless Chrome で既定の木の頂点が変更前と一致、生成中に長い処理が増えないこと、中止・再生成・成長の再生・スマホ表示を確認。
+- スライダーを動かしている間の軽い表示（132-tree-preview.js）：骨格が変わるスライダー（140-ui.js の SKELETON_KEYS）をドラッグしている間、同じ Worker のソースから作った2つ目の Worker で generate だけを行い、節間ごとの円柱の行列を返して InstancedMesh で描く。本番の枝・葉は隠す。P は書き換えず、ドラッグ中の値を重ねた写しを送る。依頼は1つずつで、待つのは最新の値だけ。本番の木ができたら（rebuild の入れ替え時）・中止したら消す。値を戻して離したときはすぐ消す。本番の生成のあとに同じ値で骨格を作っておき（warm）、Worker の中の成長の結果を温めておく。樹高などは骨格の計算が 0.1 秒以下、樹齢・密度・シードは成長をやり直すので 1 秒前後。

@@ -10,16 +10,21 @@ function stopGrowth(restoreAge=true){
 }
 $('play').disabled=false;
 $('play').onclick=()=>{
-  if(playback){ stopGrowth(); rebuild(); return; }
+  if(playback){ stopGrowth(); schedule(false); return; }
   const run=playback={end:P.age};
   $('play').textContent='停止';
   let y=1;
-  const step=()=>{
+  const step=async()=>{
     if(playback!==run) return;
     P.age=y++;
     ageCtl.update();
     // 途中で作れない年があっても、ボタンが「停止」のまま固まらないように元へ戻す
-    try { rebuild(); } catch (e) { console.error(e); $('msg').textContent='成長の再生を続けられませんでした：'+e.message; stopGrowth(); rebuild(); return; }
+    try {
+      if(await rebuild()===null || playback!==run) return;   // 別の操作で生成が置き換わった
+    } catch (e) {
+      if(e===BUILD_CANCELLED) return;
+      console.error(e); $('msg').textContent='成長の再生を続けられませんでした：'+e.message; stopGrowth(); schedule(false); return;
+    }
     if(y>run.end) stopGrowth();
     else setTimeout(()=>requestAnimationFrame(step),60);
   };
