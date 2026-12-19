@@ -44,7 +44,7 @@ const meshBuilder = (() => {
       worker.onerror = e => { e.preventDefault?.(); fail(); };
       ready = false;
       // 起動の合図が来なければ（埋め込み表示で黙って止められた場合など）、このスレッドで作る
-      readyTimer = setTimeout(() => { if (!ready) fail(); }, 20000);
+      readyTimer = setTimeout(() => { if (!ready) { console.warn('枝メッシュの Worker が起動しません'); fail(); } }, 8000);
       return true;
     } catch (e) { fail(); return false; }
   }

@@ -1,0 +1,22 @@
+/* ---------- 骨格の軽い表示用の行列 ----------
+   generate の骨格を、節間ごとの円柱（半径1・高さ1、y が軸。132-tree-preview.js）の行列にする。
+   Worker（src/worker/mesh.js）と、Worker が使えないときの画面側の両方で使う。 */
+function skeletonMatrices(t){
+  const { n, px, py, pz, par, rad } = t;
+  const m = new Float32Array(n * 16);
+  let k = 0;
+  for (let i = 1; i < n; i++) {
+    const q = par[i], dx = px[i] - px[q], dy = py[i] - py[q], dz = pz[i] - pz[q];
+    if (dx * dx + dy * dy + dz * dz < 1e-10) continue;
+    // 円柱（半径1・高さ1、y が軸）を、節間の向き・長さ・太さに合わせる。
+    // 曲がり目で隙間が出ないよう、両端を半径の半分ずつ延ばして隣と重ねる
+    const r = Math.max(rad[i], 0.003), l = Math.hypot(dx, dy, dz), ax = dx / l, ay = dy / l, az = dz / l, e = Math.min(r * 0.5, l), L = l + 2 * e;
+    let ux = -az, uy = 0, uz = ax;                                    // 軸 × (0,1,0) の向き
+    if (ux * ux + uz * uz < 1e-6) { ux = 1; uy = 0; uz = 0; }       // 軸がほぼ真上・真下のとき
+    const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
+    const wx = ay * uz - az * uy, wy = az * ux - ax * uz, wz = ax * uy - ay * ux;
+    m.set([ux * r, uy * r, uz * r, 0, ax * L, ay * L, az * L, 0, wx * r, wy * r, wz * r, 0, px[q] - ax * e, py[q] - ay * e, pz[q] - az * e, 1], k * 16);
+    k++;
+  }
+  return { matrices: m, count: k };
+}
