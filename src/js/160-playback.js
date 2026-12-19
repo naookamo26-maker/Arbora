@@ -26,9 +26,12 @@ $('play').onclick=()=>{
         const Q=derive(P), t=generate(Q);
         if(playback!==run) return;
         treePreview.show(t, treePreview.GROWING+'　'+P.age+' 年', Q);
-      } else if(await rebuild()===null || playback!==run) return;   // 最後の年だけ完成した木。別の操作で置き換わったら終わる
+      } else if(await rebuild()===null || playback!==run){   // 最後の年だけ完成した木。別の操作で置き換わったら終わる
+        if(playback===run) stopGrowth(false);
+        return;
+      }
     } catch (e) {
-      if(e===BUILD_CANCELLED) return;
+      if(e===BUILD_CANCELLED){ if(playback===run) stopGrowth(false); return; }   // 中止しても「停止」のまま残さない
       console.error(e); $('msg').textContent='成長の再生を続けられませんでした：'+e.message; stopGrowth(); schedule(false); return;
     }
     if(y>run.end){ busy(false); stopGrowth(); }   // rebuild を直接呼んでいるので、状態バーの表示はここで消す
