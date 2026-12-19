@@ -601,7 +601,7 @@ npm run build、check-wood.cjs 通常と --uv-matrix（4樹種×3シード）、
 時間の大半（サクラ7784の50年で約10秒のうち8秒強）は buildBranches、中でも 052-junction の枝分かれの面づくりにかかる。これを Worker に移し、生成中も画面を回せるようにした。骨格の generate は短い（成長の結果が残っていれば 0.1 秒以下）ので同じスレッドのまま。
 
 - 渡し方：木は structuredClone で送り、P は値のコピーを送る。Q は関数を含むので Worker 側で derive し直す。tree.growth の関数は列挙されないプロパティにしてあり（047 の growthFns）、Worker 側で付け直す。Worker が返すのはジオメトリ（配列は転送）と buildBranches が木に足す swA・swB・mainRoots・rootContacts・rootInfo。Vector3 はただのオブジェクトで届くので 131 で戻す。
-- 本体は CDN の three.js を import するモジュール Worker、オフライン版は three.js を埋め込んだ通常の Worker（Blob URL）。どちらも単体の HTML のまま。
+- 本体は MESH_WORKER に CDN の URL を持ち、起動時に「モジュール Worker で import」→「three.js を fetch して通常の Worker に埋め込む」の順に試す（スマホの Claude アプリ内ではモジュール Worker が動かず「同じスレッド」になっていた）。オフライン版は three.js を埋め込んだ通常の Worker。どちらも単体の HTML のまま。Worker の起動（131 の startMeshWorker）は枝メッシュと軽い表示で共通で、うまくいった方法を覚えておく。統計の「別スレッド」の行に、動いている方法か使えない理由を出す。
 - 状態バーに「枝のメッシュを作成中…」と「中止」。中止すると作りかけを捨てて前の木のまま。次の生成で Worker を作り直す。Worker が使えないときは同じスレッドで作り、統計の生成時間に「同じスレッド」と出る。
 - 検査：node tools/check-mesh-worker.cjs（4樹種で、別の実行環境に木と P だけを渡して作った枝メッシュが一致するか）。headless Chrome で既定の木の頂点が変更前と一致、生成中に長い処理が増えないこと、中止・再生成・成長の再生・スマホ表示を確認。
 - スライダーを動かしている間の軽い表示（132-tree-preview.js）：骨格が変わるスライダー（140-ui.js の SKELETON_KEYS）をドラッグしている間、同じ Worker のソースから作った2つ目の Worker で generate だけを行い、節間ごとの円柱の行列を返して InstancedMesh で描く。本番の枝・葉は隠す。P は書き換えず、ドラッグ中の値を重ねた写しを送る。依頼は1つずつで、待つのは最新の値だけ。本番の木ができたら（rebuild の入れ替え時）・中止したら消す。値を戻して離したときはすぐ消す。本番の生成のあとに同じ値で骨格を作っておき（warm）、Worker の中の成長の結果を温めておく。Worker が起動の合図を6秒以内に返さない・止まったときは画面側で作る（1フレームに1回、最新の値だけ）。ただし成長のやり直しになる樹齢・シード・密度は画面が止まるので、その旨を状態バーに出して離したときの生成だけにする。枝メッシュの Worker も起動の合図を8秒待って、来なければ同じスレッドで作る。
