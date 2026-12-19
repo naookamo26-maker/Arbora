@@ -77,8 +77,10 @@ function applyTreeChange(keepNewAge=false){
 }
 // 標準値は樹種ごとの初期値（010-params.js の speciesDefaults）
 const def=key=>()=>speciesDefaults(P.species)[key];
+// 骨格が変わる値は、ドラッグ中に軽い表示で追従する（132-tree-preview.js）。節・樹皮・葉・根は骨格を変えないので対象外
+const SKELETON_KEYS=new Set(['age','seed','density','heightScale','widthScale','trunkThick','trunkBend','crownDepth','branchDrop']);
 const slider=(page,key,min,max,label,onChange=re,step=0.01,useDefault=true)=>
-  K.slider(page,P,key,{min,max,step,label,onChange,def:useDefault?def(key):null});
+  K.slider(page,P,key,{min,max,step,label,onChange,onDrag:SKELETON_KEYS.has(key)?treePreview.drag(key):null,def:useDefault?def(key):null});
 function resetButton(page,keys){
   K.button(page,'このページの形を標準に戻す',()=>{
     const d=speciesDefaults(P.species);

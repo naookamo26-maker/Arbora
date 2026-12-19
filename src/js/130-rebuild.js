@@ -16,6 +16,7 @@ async function rebuild(){
   if (run !== buildRun) { geo.dispose(); return null; }
   const t2 = performance.now();
   tree = next;
+  treePreview.clear();
   shadowDirty = true;
   TC.contacts(tree.contacts);
   if(ground.material.userData.soilRadius) ground.material.userData.soilRadius.value=Math.max(0.35,tree.rad[0]*5.2);
@@ -99,9 +100,10 @@ function schedule(frame){
       busy(false);
       if (wantFrame) frameTree(top);
       wantFrame = false;
+      treePreview.warm();
     } catch (e) {
       if (e === BUILD_CANCELLED) return;
-      console.error(e); busy(false); wantFrame = false;
+      console.error(e); busy(false); wantFrame = false; treePreview.clear();
       $('msg').textContent = '生成できませんでした：' + e.message;
     }
   }), 30);
@@ -111,6 +113,7 @@ function cancelBuild(){
   clearTimeout(pending);
   buildRun++; wantFrame = false;
   meshBuilder.cancel();
+  treePreview.clear();
   stopGrowth(false);
   busy(false);
   $('msg').textContent = '生成を中止しました。表示は前の木のままです';

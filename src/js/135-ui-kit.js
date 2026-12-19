@@ -1,6 +1,7 @@
 /* ---------- パラメータ欄の部品 ----------
    スライダー・切替・選択・ボタン・折り畳みの小さな部品。どれも { el, update, show } を返す。
    スライダーは、つまみを離したとき（または数値を確定したとき）に1回だけ onChange を呼ぶ。
+   onDrag があれば、つまみを動かしている間は onDrag(値) を、離したときは onDrag(null, 値が変わったか) を呼ぶ。
    標準値 def() と違う値になった項目は印を付け、項目ごとに標準へ戻せる。 */
 const UIKit = (() => {
   const all = new Set();
@@ -22,7 +23,7 @@ const UIKit = (() => {
   }
   // 小数の桁は刻み幅に合わせる
   const digits = step => Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  function slider(parent, obj, key, { min, max, step = 0.01, label, onChange, def }) {
+  function slider(parent, obj, key, { min, max, step = 0.01, label, onChange, onDrag, def }) {
     const id = 'ui' + (++uid);
     const range = el('input', { type: 'range', id, min, max, step });
     const num = el('input', { type: 'number', min, max, step });
@@ -41,8 +42,8 @@ const UIKit = (() => {
       obj[key] = v; update(); onChange?.(v);
     };
     function update() { range.value = obj[key]; num.value = fmt(obj[key]); paint(); }
-    range.oninput = () => { num.value = fmt(range.value); };
-    range.onchange = () => set(range.value);
+    range.oninput = () => { num.value = fmt(range.value); onDrag?.(+range.value); };
+    range.onchange = () => { const before = obj[key]; set(range.value); onDrag?.(null, obj[key] !== before); };
     num.onchange = () => set(num.value);
     reset.onclick = () => { if (def) set(def()); };
     update();
