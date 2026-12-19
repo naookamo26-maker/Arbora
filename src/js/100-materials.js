@@ -56,7 +56,7 @@ function applyTextures(){
         mat.map = tex(B.map, true); mat.normalMap = tex(B.normal); mat.normalScale.set(1, 1);
         const orm = tex(B.orm); mat.roughnessMap = orm; mat.roughness = 1; mat.aoMap = orm;
       }
-    } else if (kind === 'leaf' && photo) {
+    } else if (P.textures && kind === 'leaf' && photo) {
       // 写真の葉：明暗（色は「葉の色」と1枚ごとの色ムラで決める）・法線・粗さを写真素材から使う
       const T = photoLeafTex();
       if (T) { mat.map = T.map; mat.normalMap = T.normal; mat.normalScale.set(0.8, 0.8); mat.roughnessMap = T.rough; mat.roughness = 1; }
@@ -79,18 +79,46 @@ function applyTextures(){
   barkMat.color.copy(barkTint());
   shadowDirty = true;
 }
-// 表示の切り替え（環境 → 表示）。ワイヤーフレームでは木・人・岩・簡易表示を線で描き、影は出さない。
-// 地面と空はそのまま残す。影を切るとライトの影の数が変わるので、three.js がマテリアルを作り直す（初回だけ少し止まる）
+// 表示の切り替え（環境 → 表示）。ワイヤーフレームは、ふつうに描いた面の上に辺の線を重ねる（drawWireframe）。
+// 影を切るとライトの影の数が変わるので、three.js がマテリアルを作り直す（初回だけ少し止まる）
 function applyShading(){
-  sun.castShadow = P.shadows && P.shading !== 'wire';
+  sun.castShadow = P.shadows;
   shadowDirty = true;
 }
-// 木は作り直すたびに新しいメッシュになるので、描く直前に線の表示をそろえる
-function syncWireframe(){
-  const wire = P.shading === 'wire';
-  scene.traverse(o => {
-    const m = o.isMesh && o !== ground && o.material;
-    if (m && m.isMeshStandardMaterial && m.wireframe !== wire) m.wireframe = wire;
-  });
+// 線のマテリアル。木は風で動くので、面と同じ頂点シェーダー（windPatch）で線も揺らす
+const wireOpt = { color: 0x101010, wireframe: true, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, fog: false };
+// 遠くでは辺が密集して真っ黒に見えるので、カメラからの距離の2乗に応じて線を薄くする（5m までは濃さそのまま）
+function wireFade(mat){
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(mat, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'float wf = 5.0 * gl_FragCoord.w; diffuseColor.a *= clamp(wf * wf, 0.03, 1.0);\n#include <opaque_fragment>');
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '-wirefade';
+  return mat;
+}
+const WIRE = new Map([
+  [barkMat, wireFade(windPatch(new THREE.MeshBasicMaterial(wireOpt), false))],
+  [leafMat, wireFade(windPatch(new THREE.MeshBasicMaterial({ ...wireOpt, side: THREE.DoubleSide }), true))],
+]);
+const wirePlain = wireFade(new THREE.MeshBasicMaterial(wireOpt));
+// 面を描いたあと、木・人型・岩・簡易表示だけを線のマテリアルに差し替えてもう一度描く（地面と空は描かない）。
+// 線が面に埋もれないよう、ワイヤーフレームの間は面を少し奥へずらす（polygonOffset）
+function wireTargets(){
+  const list = [];
+  scene.traverse(o => { if (o.visible && o.isMesh && o !== ground && o.material && o.material.isMeshStandardMaterial) list.push(o); });
+  return list;
+}
+function setFaceOffset(on){
+  for (const o of wireTargets()) { const m = o.material; if (m.polygonOffset !== on) { m.polygonOffset = on; m.polygonOffsetFactor = on ? 1 : 0; m.polygonOffsetUnits = on ? 1 : 0; } }
+}
+function drawWireframe(){
+  const list = wireTargets(), saved = list.map(o => o.material), bg = scene.background, sv = sky.visible, gv = ground.visible, ac = renderer.autoClear;
+  list.forEach(o => { o.material = WIRE.get(o.material) || wirePlain; });
+  scene.background = null; sky.visible = ground.visible = false; renderer.autoClear = false;
+  renderer.shadowMap.needsUpdate = false;
+  renderer.render(scene, camera);
+  list.forEach((o, i) => { o.material = saved[i]; });
+  scene.background = bg; sky.visible = sv; ground.visible = gv; renderer.autoClear = ac;
 }
 const depthMat = (leaf) => windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: leaf ? THREE.DoubleSide : THREE.FrontSide }), leaf);

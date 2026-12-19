@@ -162,11 +162,11 @@ K.toggle(sceneUI,P,'person',{label:'人型（1.7m）',onChange:v=>{person.visibl
 K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:applyBackground});
 K.select(sceneUI,P,'hdri',{label:'環境光',options:Object.keys(HDRIS),onChange:setHDRI});
 K.slider(sceneUI,P,'envLight',{min:0,max:2,label:'光の強さ',onChange:v=>envProbe.intensity=v});
-// 表示：通常（質感あり）・テクスチャなし（色だけ）・ワイヤーフレーム。質感の有無は葉の形も変わるので木を作り直す
+// 表示：通常（質感あり）・テクスチャなし（色だけ）・ワイヤーフレーム（通常の面に辺の線を重ねる）。質感の有無はマテリアルだけを切り替える（木は作り直さない）
 const displayUI=K.section(sceneUI,'表示');
 K.select(displayUI,P,'shading',{label:'表示',options:{'通常':'textured','テクスチャなし':'solid','ワイヤーフレーム':'wire'},onChange:v=>{
-  const tex=v==='textured';
-  if(tex!==P.textures){ P.textures=tex; re(); }
+  const tex=v!=='solid';
+  if(tex!==P.textures){ P.textures=tex; applyTextures(); }
   applyShading();
 }});
 K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
