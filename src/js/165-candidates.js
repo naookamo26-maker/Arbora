@@ -5,10 +5,11 @@
    Worker は 131 の startMeshWorker で起動する（枝メッシュ・軽い表示とは別の Worker）。使えないときはこのスレッドで1つずつ作る。
    選ぶと editHistory.changeSeed（145）でシードを変える。戻すで元のシードに戻せる。
    PC では画面の左に開いたままの窓にし（3Dビューはその右に縮める）、選んでも閉じない。いまのシードの絵に枠を付け、
-   見比べながら選び直せる。シード以外の設定が変わったら、同じシードの並びで描き直す。スマホは全面の一覧で、選ぶと閉じる。 */
+   見比べながら選び直せる。シード以外の設定が変わったら、同じシードの並びで描き直す。
+   スマホは同じ挙動で、3Dビューの上に横に並べる窓にする（3Dビューはその下に縮める）。 */
 const candidates = (() => {
   const COUNT = () => isMobile() ? 6 : 8;   // いまの木を含めた数
-  let box = null, grid = null, tiles = [], run = 0, docked = false, key = '', workers = [], starting = null, queue = [], busyN = 0, scale = null;
+  let box = null, grid = null, tiles = [], run = 0, phone = false, key = '', workers = [], starting = null, queue = [], busyN = 0, scale = null;
   const blooming = () => P.species === 'サクラ' && P.blossom;
   let leafTriKey = '', leafTriVal = 0;
   function leafTri(){
@@ -67,7 +68,7 @@ const candidates = (() => {
     busyN--;
     if (d.error) { console.error(d.error); j.tile.note.textContent = '作れませんでした'; return; }
     j.tile.data = d;
-    j.tile.size.textContent = '高さ ' + d.top.toFixed(1) + ' m・幅 ' + d.crown.toFixed(1) + ' m';
+    j.tile.size.textContent = phone ? '高 ' + d.top.toFixed(1) + '・幅 ' + d.crown.toFixed(1) + ' m' : '高さ ' + d.top.toFixed(1) + ' m・幅 ' + d.crown.toFixed(1) + ' m';
     // 縮尺は全候補で共通。大きい候補が届いたら全部描き直す
     const s = fit();
     if (!scale || s !== scale) { scale = s; tiles.forEach(draw); } else draw(j.tile);
@@ -160,7 +161,6 @@ const candidates = (() => {
       K.el('h2', { textContent: '候補から選ぶ' }), K.el('span', { className: 'cand-status' }), more, close);
     box = K.el('div', { className: 'cand-back', hidden: true, role: 'dialog', ariaLabel: '候補から選ぶ' },
       K.el('div', { className: 'cand-box' }, head, grid));
-    box.addEventListener('click', e => { if (e.target === box) hide(); });
     document.body.append(box);
     addEventListener('keydown', e => {
       if (box.hidden || e.key !== 'Escape' || e.target.closest?.('input,select,textarea')) return;
@@ -168,28 +168,28 @@ const candidates = (() => {
     });
     addEventListener('resize', () => {
       if (box.hidden) return;
-      if (docked === isMobile()) { hide(); return; }   // PC とスマホの表示が入れ替わったら閉じる
+      if (phone !== isMobile()) { hide(); return; }   // PC とスマホの表示が入れ替わったら閉じる
       tiles.forEach(draw);
     });
   }
   function show(){
     if (!box) build();
-    docked = !isMobile();
-    box.classList.toggle('side', docked);
-    document.documentElement.classList.toggle('cands-open', docked);
+    phone = isMobile();
+    box.classList.toggle('side', !phone);
+    box.classList.toggle('top', phone);
+    document.documentElement.classList.add('cands-open');
     box.hidden = false;
     $('cands').classList.add('on');
     fill();
-    if (docked) requestAnimationFrame(() => resize());   // 3Dビューの幅が変わる（180）
+    requestAnimationFrame(() => resize());   // 3Dビューの大きさが変わる（180）
   }
   function hide(){
     if (!box || box.hidden) return;
     box.hidden = true; run++; queue = [];
     $('cands').classList.remove('on');
-    if (docked) { document.documentElement.classList.remove('cands-open'); requestAnimationFrame(() => resize()); }
+    document.documentElement.classList.remove('cands-open'); requestAnimationFrame(() => resize());
   }
   async function pick(t){
-    if (!docked) hide();
     if (t.seed !== P.seed) await editHistory.changeSeed(t.seed);
     mark();
   }

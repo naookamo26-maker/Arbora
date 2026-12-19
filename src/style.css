@@ -9,6 +9,7 @@
   --card:light-dark(rgba(255,255,255,.86),rgba(18,26,22,.84));
   --top:48px;--rail:60px;--side:328px;--foot:30px;--left:0px}
 :root.cands-open{--left:340px}
+@media(max-width:760px){:root{--candtop:0px;--candh:184px}:root.cands-open{--left:0px;--candtop:var(--candh)}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden}
@@ -120,14 +121,14 @@ body.bare #view{inset:0;width:100%;height:100%}
   #busy button{min-height:24px;padding:0 16px}
   :root{--top:44px;--rail:0px;--side:0px;--foot:24px;--tabs:54px}
   /* 3Dビューは引き出したシートの上だけに描く（--sheet は 140-ui.js がシートの高さを入れる） */
-  #view{top:calc(var(--top) + var(--foot));bottom:calc(var(--tabs) + var(--sheet,0px));height:calc(100% - var(--top) - var(--foot) - var(--tabs) - var(--sheet,0px))}
+  #view{top:calc(var(--top) + var(--foot) + var(--candtop));bottom:calc(var(--tabs) + var(--sheet,0px));height:calc(100% - var(--top) - var(--foot) - var(--candtop) - var(--tabs) - var(--sheet,0px))}
   #topbar{gap:8px;padding:0 8px}
   #topbar h1{font-size:16px}
   #topbar .group button{padding:0 10px}
   #statusbar{top:var(--top);bottom:auto;height:var(--foot);border-top:0;border-bottom:1px solid var(--line);gap:10px;padding:0 10px;font-size:11px}
   #detailbtn{flex:none;min-height:24px;padding:0 10px;font-size:11px}
   #statusbar:has(#busy.on) #treeMetrics{display:none}
-  #details{top:calc(var(--top) + var(--foot) + 8px);bottom:auto;left:10px;right:10px;width:auto;max-height:calc(100dvh - var(--top) - var(--foot) - var(--sheet,0px) - var(--tabs) - 24px)}
+  #details{top:calc(var(--top) + var(--foot) + var(--candtop) + 8px);bottom:auto;left:10px;right:10px;width:auto;max-height:calc(100dvh - var(--top) - var(--foot) - var(--sheet,0px) - var(--tabs) - 24px)}
   #views{top:auto;bottom:calc(var(--tabs) + var(--sheet,0px) + 8px);left:50%;transform:translateX(-50%)}
   #modes{top:auto;bottom:0;left:0;right:0;width:auto;height:var(--tabs);flex-direction:row;padding:4px;border-left:0;border-top:1px solid var(--line)}
   #modes button{flex:1;min-height:0}
@@ -175,9 +176,17 @@ button.danger{background:#b3402e;color:#fff;border-color:transparent;font-weight
 #cands.on{background:var(--panel2);border-color:var(--accent)}
 .cand-seed{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cand-size{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-@media(max-width:760px){
-  .cand-back{padding:8px}
-  .cand-grid{grid-template-columns:repeat(2,1fr);gap:8px;padding:8px}
-  .cand-status{display:none}
-  .cand-pic{aspect-ratio:4/3}
-}
+/* スマホ：3Dビューの上に横に並べる窓（--candh の高さ） */
+.cand-back.top{inset:calc(var(--top) + var(--foot)) 0 auto 0;height:var(--candh);display:block;padding:0;background:none;z-index:8}
+.cand-back.top[hidden]{display:none}
+.cand-back.top .cand-box{width:100%;height:100%;max-height:none;border-radius:0;border-width:0 0 1px 0;box-shadow:none}
+.cand-back.top .cand-head{padding:4px 8px;gap:6px}
+.cand-back.top .cand-head h2{flex:1;font-size:13px}
+.cand-back.top .cand-head button{min-height:28px;padding:0 10px;font-size:12px}
+.cand-back.top .cand-status{display:none}
+.cand-back.top .cand-grid{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:112px;gap:6px;padding:6px 8px;overflow-x:auto;overflow-y:hidden;flex:1}
+.cand-back.top .cand{padding:4px;gap:0}
+.cand-back.top .cand.now{padding:3px}
+.cand-back.top .cand-pic{aspect-ratio:4/3}
+.cand-back.top .cand-seed{font-size:11px}
+.cand-back.top .cand-size{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
