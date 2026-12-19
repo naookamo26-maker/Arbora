@@ -239,6 +239,7 @@ $('detailbtn').onclick=()=>{
   $('detailbtn').setAttribute('aria-expanded',String(!d.hidden));
 };
 $('helpbtn').onclick=()=>$('help').showModal();
+$('cancelbuild').onclick=()=>cancelBuild();
 
 syncOptions();
 UI.setMode('generate');

@@ -28,6 +28,12 @@ function growthProfile(T,p){
       parts.push({arc,angle:Math.atan2(d.z,d.x),power:Math.min(1,T.rad[j]/R+load),r:T.rad[j]});
     }
   }
+  return growthFns({parts,bias:{x:bias.x,z:bias.z},strength,R,seed:p.seed});
+}
+// root と section は列挙しないプロパティにする。木を Worker へ送ると関数は structuredClone で
+// 落ちるので、受け側（131-mesh-worker.js）で growthFns を呼び直してデータから作り直す。
+function growthFns(g){
+  const {parts,bias,strength,R,seed}=g;
   function root(angle){
     const x=Math.cos(angle),z=Math.sin(angle);
     let bearing=0,turn=0;
@@ -44,10 +50,10 @@ function growthProfile(T,p){
     const active=[];
     const u=arc/R;
     // 根張りの上から最初の大きな分岐にかけて、荷重の偏った側を太らせる。
-    const axis=Math.atan2(bias.z,bias.x)+0.44*Math.sin(u*0.38+p.seed);
+    const axis=Math.atan2(bias.z,bias.x)+0.44*Math.sin(u*0.38+seed);
     const lower=THREE.MathUtils.smoothstep(u,0,4)*(1-THREE.MathUtils.smoothstep(u,15,26));
-    const swell=0.048*Math.sin(u*0.81+p.seed*1.31)+0.027*Math.cos(u*1.45+p.seed);
-    const bend=0.084*Math.sin(u*0.48+p.seed*0.83);
+    const swell=0.048*Math.sin(u*0.81+seed*1.31)+0.027*Math.cos(u*1.45+seed);
+    const bend=0.084*Math.sin(u*0.48+seed*0.83);
     for(const b of parts){
       const delta=b.arc-arc;
       if(delta< -3*b.r || delta>22*R) continue;
@@ -55,17 +61,17 @@ function growthProfile(T,p){
       const k=b.power*(delta<0?Math.exp(delta/b.r):Math.exp(-delta/(8*R)));
       active.push([Math.cos(phase),Math.sin(phase),k]);
     }
-    const fall=Math.exp(-Math.max(0,arc)/(8*R)), twist=0.4*Math.sin(arc/(R*3)+p.seed);
+    const fall=Math.exp(-Math.max(0,arc)/(8*R)), twist=0.4*Math.sin(arc/(R*3)+seed);
     return (nx,nz)=>{
       let ridge=0, rib=0;
       for(const [x,z,k] of active) ridge+=k*(Math.max(0,x*nx+z*nz)**12-0.075);
       const a=Math.atan2(nz,nx)+twist;
       const th=Math.atan2(nz,nx)-axis;
       const grain=lower*(swell+bend*Math.cos(th)+0.078*Math.cos(2*th)+0.033*Math.cos(5*th+0.25*u));
-      return 1+strength*THREE.MathUtils.clamp(grain+0.225*ridge+fall*(0.065*Math.cos(3*a)+0.04*Math.cos(5*a+p.seed)+0.055*(nx*bias.x+nz*bias.z)),-0.14,0.29);
+      return 1+strength*THREE.MathUtils.clamp(grain+0.225*ridge+fall*(0.065*Math.cos(3*a)+0.04*Math.cos(5*a+seed)+0.055*(nx*bias.x+nz*bias.z)),-0.14,0.29);
     };
   }
-  return {root,section,strength};
+  return Object.defineProperties(g,{root:{value:root},section:{value:section}});
 }
 
 // 地際の幹を主根ごとの扇形に分配する。根を編集して方角が重なっても

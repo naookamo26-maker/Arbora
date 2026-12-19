@@ -48,13 +48,13 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 #statusbar{position:fixed;left:0;right:0;bottom:0;height:var(--foot);display:flex;align-items:center;gap:16px;padding:0 12px;background:var(--panel);border-top:1px solid var(--line);font-size:12px;z-index:10}
 #treeMetrics{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 #msg{flex:1;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#busy{color:var(--accent);font-weight:700;opacity:0;transition:opacity .2s}
-#busy.on{opacity:1}
+#busy{display:none;align-items:center;gap:8px;color:var(--accent);font-weight:700}
+#busy.on{display:inline-flex}
+#busy button{min-height:22px;padding:0 10px;font-size:12px;font-weight:400}
 #detailbtn{min-height:22px;padding:0 10px;font-size:12px}
 #details{position:fixed;right:calc(var(--rail) + var(--side) + 10px);bottom:calc(var(--foot) + 10px);width:300px;max-height:60vh;overflow:auto;padding:12px 14px;border-radius:10px;background:var(--card);backdrop-filter:blur(8px);box-shadow:0 4px 20px rgba(0,0,0,.14);z-index:11}
 .stats{display:grid;grid-template-columns:auto auto;gap:2px 14px;margin:0;font-size:12px}
 .stats dt{color:var(--muted)}.stats dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
-@media(prefers-reduced-motion:reduce){#busy{transition:none}}
 
 /* ---------- パラメータ欄の部品（135-ui-kit.js） ---------- */
 .page{display:none}.page.on{display:block}
@@ -116,6 +116,7 @@ body.bare #view{inset:0;width:100%;height:100%}
 
 /* ---------- スマホ ---------- */
 @media(max-width:760px){
+  #busy button{min-height:24px;padding:0 16px}
   :root{--top:44px;--rail:0px;--side:0px;--foot:24px;--tabs:54px}
   /* 3Dビューは引き出したシートの上だけに描く（--sheet は 140-ui.js がシートの高さを入れる） */
   #view{top:calc(var(--top) + var(--foot));bottom:calc(var(--tabs) + var(--sheet,0px));height:calc(100% - var(--top) - var(--foot) - var(--tabs) - var(--sheet,0px))}
