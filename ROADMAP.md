@@ -203,3 +203,4 @@ blender -b --factory-startup --python-exit-code 1 -P tools/check-fbx-blender.py 
 
 - [参考作品の根元](https://cdnb.artstation.com/p/assets/images/images/086/087/219/large/theophile-lebeau-camphor-hero.jpg?1742357651) の側面を基に、幹から地表へ下るにつれて傾斜が緩くなる形を採用。各主根の軌道に沿って一つの稜を作り、稜の間に幹の元の面を残す。
 - [板根の支持機能を比較した研究](https://doi.org/10.1093/jxb/48.9.1703) の要旨と[ミネソタ大学の植栽資料](https://extension.umn.edu/how/planting-and-transplanting-trees-and-shrubs) を参照。研究対象は熱帯樹であり、サクラやマツの寸法には転用していない。断面の勾配と係数は造形上の近似。
+- ユーザー撮影の街路樹（歩道と縁石の間の植栽帯、樹種未確認）。写真左は幹の裾が幅広く張ってすぐ土に隠れ、右は隣り合う太い根の間に落ち葉のたまる細長いくぼみがある。右奥には低く曲がりながら細く伸びる根も見える。今後は同じ個体の中で、裾の広がり、根の間の隙間、地表に見える長さが方向ごとに違うかを斜め上から確認する。舗装に囲まれた一例なので、寸法比は固定しない。

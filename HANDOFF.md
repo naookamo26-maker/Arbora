@@ -590,3 +590,14 @@ npm run build、check-wood.cjs 通常と --uv-matrix（4樹種×3シード）、
 
 047-growth.js の crownLoad が編集後の節間の体積と折れていない枝先を使って荷重の偏りを見積もる。葉の量は反映し、表示切替は無視する。葉量1では木部の22%相当を葉群に配分する造形上の仮定。幹に沿って補間した荷重側の半径を最大16%広げる。平地の主根は編集後の向きで判定し、稜の幅と高さ、根の半径（最大32%）を補正。ケヤキは既存の成長処理と重なるため効果を半減。物理的な応力解析ではない。
 検証は node tools/check-crown-load.cjs と node tools/check-wood.cjs --forks。後者のサクラ7784の分岐でUV伸長面積率1.01%、反転0。
+
+## 桜と松の主枝の枝襟
+
+052-junction.js の branchCollar は幹から押し出した主枝だけを対象に、幹軸を枝の断面へ投影して下面と股を判別する。下面は付け根からの水平到達距離に応じて厚くし、太さの近い二股では抑える。股の中央は固定に近づけ、両脇の短い稜を作る。接合面の平滑化後、折れ込みの補正前に変位を適用する。
+参考は[オークの枝襟](https://commons.wikimedia.org/wiki/File:Branch_collar_on_Qrob_02.JPG)と[ミネソタ大学の剪定図](https://extension.umn.edu/planting-and-growing-guides/pruning-trees-and-shrubs)。樹種固有の寸法は転用していない。
+検証は node tools/check-branch-collar.cjs、node tools/check-ring-spacing.cjs、node tools/check-wood.cjs --forks。桜7784の検査範囲では反転0、急な折れ1。複数シードと幹の急な手動変形での全周確認は残る。
+
+## 桜の支持径と分岐の断面積
+
+045-limbs.js の refineCherryDiameter は既存の長枝補強と枝間隔の調整後に適用する。標準倍率では半径6.5cm以下、または枝先までの実長が直径の40倍以上の節を保護する。これは造形用の閾値。分岐の断面積比は1.08を目安に、保護径と親から子への細りを優先する。幹の付け根は固定。樹皮の変位後に強い折り返しを検出した桜の局所だけを relaxBarkFolds で補正する。
+標準50年・7784は骨格の胸高直径67.8→66.2cm、第一分岐の面積比1.29→1.10、直後の第二分岐は1.32→1.23。追加の減径前後は node tools/check-cherry-diameter.cjs で7784・12・17を比較し、主枝4mの細りは node tools/check-habit.cjs で確認する。
