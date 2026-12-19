@@ -15,7 +15,7 @@ const treeProject = (() => {
   const limits = {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
     widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
-    trunkThick:[.3,3], trunkBend:[0,3], knobby:[0,6], rootThick:[.2,3],
+    trunkThick:[.3,3], trunkBend:[0,3], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
     rootExpose:[0,3], leafAmount:[0,2.5], leafSize:[.05,.6]
   };
   const flags = ['breakage','blossom','roots','leaves'];
@@ -70,6 +70,7 @@ const treeProject = (() => {
         useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
     }
     check(base && layers.has(base.species));
+    if(!("barkRelief" in base)) base.barkRelief=1;
     for(const [k,bounds] of Object.entries(limits)) check(range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');

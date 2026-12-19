@@ -12,7 +12,7 @@ const P = {
   trunkFollow: 0.9,
   twig: 0.005, flare: 1.0,
   // 根（055-roots.js）：表示、地表に見える範囲・幹を上る高さ・浮き上がり（樹種の値への倍率）、地表の形
-  roots: true, rootCount: 6, rootDepth: 1.0, rootUnder: 1.0, rootDownMul: 1.0, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, rootLift: 1.0, rootSurface: 'ground', rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, trunkThick: 1.0, growthRelief: 1, knobby: 1.0,
+  roots: true, rootCount: 6, rootDepth: 1.0, rootUnder: 1.0, rootDownMul: 1.0, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, rootLift: 1.0, rootSurface: 'ground', rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, trunkThick: 1.0, growthRelief: 1, knobby: 1.0, barkRelief: 1,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
   barkTintColor: '#ffffff', barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
   windOn: true, wind: 0.5, windSpeed: 1.0, gust: 0.6, limbSway: 1.0, showBones: false, branchSway: 1.0, leafFlutter: 0.1, windDir: 30, trunkSway: 1.0, translucency: 0.9, hdri: '晴れ時々くもりの空', hdriBg: true, envLight: 0.85, selfAO: 0.5,
@@ -39,7 +39,7 @@ const SPECIES_PRESET = { 'ケヤキ': { age: 50, seed: 12 }, 'サクラ': { age:
 const shapeKeys = [
   'heightScale','widthScale','crownDepth','branchDrop','leafAmount',
   'upright','leader','open','sunTop','rough','prune','density','tipDensity','bend','tropism',
-  'trunkThick','trunkBend','growthRelief','knobby','twig','flare','trunkFollow',
+  'trunkThick','trunkBend','growthRelief','knobby','barkRelief','twig','flare','trunkFollow',
   'rootCount','rootDepth','rootUnder','rootDownMul','rootThick','rootExpose','rootRise','rootLift'
 ];
 const baseShape = Object.fromEntries(shapeKeys.map(k => [k,P[k]]));

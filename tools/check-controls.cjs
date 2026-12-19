@@ -45,7 +45,8 @@ assert.deepEqual(replay.px,mature.px);
 assert.deepEqual(generate(derive(p)).px,base.px);
 console.log('4樹種・枝折れの再生と無効化 OK');
 {
-  const make=()=>({n:4,par:[-1,0,1,2],order:[0,0,0,1],px:[0,0,0,1],py:[0,1,2,2],pz:[0,0,0,0],dx:[],dy:[],dz:[]});
+  // 老松の曲がりは下幹に生じるので、測定点の上に樹頂を置く。
+  const make=()=>({n:5,par:[-1,0,1,2,2],order:[0,0,0,1,0],px:[0,0,0,1,0],py:[0,1,2,2,8],pz:[0,0,0,0,0],dx:[],dy:[],dz:[]});
   const p={age:60,seed:7,trunkBend:1};
   for(const options of [{age:8},{trunkBend:0},{sim:{tc:{}}},{crown:{}}]){
     const t=make();
@@ -65,6 +66,8 @@ for(const species of Object.keys(SPECIES)){
   const settings={...P,...speciesDefaults(species),species,age:25};
   const make=edit=>generate(derive({...settings,...edit}));
   const original=make({});
+  const flat=make({barkRelief:0}), rough=make({barkRelief:2});
+  for(const k of ['px','py','pz','rad','par']) assert.deepEqual(flat[k],rough[k]);
   const top=t=>Math.max(...t.py);
   const width=t=>Math.max(...['px','pz'].map(k=>Math.max(...t[k])-Math.min(...t[k])));
   const high=make({heightScale:1.35}),wide=make({widthScale:0.72});
