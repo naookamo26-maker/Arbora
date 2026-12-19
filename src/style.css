@@ -2,7 +2,7 @@
    IDEA: 植物標本の観察台。空気の中に一本の木が立っている。
    PICTURE: 中央の3Dビューポートに生成した木と影。
    COLOUR and TYPE: 朝の空の淡い青から地面の苔色へ。Zen Kaku Gothic New。
-   LAYOUT: 上にツールバー、左にモード、右にパラメータ欄、下に状態バー。スマホはモードを下のタブ、パラメータを引き出しにする。 */
+   LAYOUT: 上にツールバー、右にモードとパラメータ欄を並べる、下に状態バー。スマホはモードを下のタブ、パラメータを引き出しにする。 */
 :root{color-scheme:light dark;
   --ink:light-dark(#1d2a1f,#e8efe6);--muted:light-dark(#53625a,#a9b8ae);--accent:light-dark(#2f6b3a,#8fd19a);
   --panel:light-dark(#f6f8f4,#151d19);--panel2:light-dark(#eaefe8,#1d2722);--line:light-dark(#d3dbd2,#2c3832);
@@ -24,14 +24,15 @@ button:disabled{opacity:.45;cursor:default}
 select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel)}
 
 /* ---------- 画面の枠 ---------- */
-#view{position:fixed;left:var(--rail);right:var(--side);top:var(--top);bottom:var(--foot);width:calc(100% - var(--rail) - var(--side));height:calc(100% - var(--top) - var(--foot));display:block;touch-action:none}
+#view{position:fixed;left:0;right:calc(var(--rail) + var(--side));top:var(--top);bottom:var(--foot);width:calc(100% - var(--rail) - var(--side));height:calc(100% - var(--top) - var(--foot));display:block;touch-action:none}
 #topbar{position:fixed;left:0;right:0;top:0;height:var(--top);display:flex;align-items:center;gap:14px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line);z-index:10}
 #topbar h1{font-size:18px;letter-spacing:.02em;padding-right:4px}
 #topbar .group{display:flex;gap:6px}
 #topbar .spacer{flex:1}
-#views{position:fixed;top:calc(var(--top) + 10px);left:calc(var(--rail) + 10px);display:flex;gap:4px;padding:4px;border-radius:9px;background:var(--card);backdrop-filter:blur(8px);z-index:5}
+#views{position:fixed;top:calc(var(--top) + 10px);left:10px;display:flex;gap:4px;padding:4px;border-radius:9px;background:var(--card);backdrop-filter:blur(8px);z-index:5}
 #views button{min-height:28px;padding:0 10px;border-color:transparent;font-size:12px}
-#modes{position:fixed;left:0;top:var(--top);bottom:var(--foot);width:var(--rail);display:flex;flex-direction:column;gap:2px;padding:8px 6px;background:var(--panel);border-right:1px solid var(--line);z-index:9}
+/* モードはパラメータ欄のすぐ左に置き、モードと値の間をマウスが大きく行き来しないようにする */
+#modes{position:fixed;right:var(--side);top:var(--top);bottom:var(--foot);width:var(--rail);display:flex;flex-direction:column;gap:2px;padding:8px 6px;background:var(--panel);border-left:1px solid var(--line);z-index:9}
 #modes button{min-height:50px;padding:0;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--muted)}
 #modes button span{display:none}
 #modes button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);font-weight:700}
@@ -47,7 +48,7 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 #busy{color:var(--accent);font-weight:700;opacity:0;transition:opacity .2s}
 #busy.on{opacity:1}
 #detailbtn{min-height:22px;padding:0 10px;font-size:12px}
-#details{position:fixed;right:calc(var(--side) + 10px);bottom:calc(var(--foot) + 10px);width:300px;max-height:60vh;overflow:auto;padding:12px 14px;border-radius:10px;background:var(--card);backdrop-filter:blur(8px);box-shadow:0 4px 20px rgba(0,0,0,.14);z-index:11}
+#details{position:fixed;right:calc(var(--rail) + var(--side) + 10px);bottom:calc(var(--foot) + 10px);width:300px;max-height:60vh;overflow:auto;padding:12px 14px;border-radius:10px;background:var(--card);backdrop-filter:blur(8px);box-shadow:0 4px 20px rgba(0,0,0,.14);z-index:11}
 .stats{display:grid;grid-template-columns:auto auto;gap:2px 14px;margin:0;font-size:12px}
 .stats dt{color:var(--muted)}.stats dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){#busy{transition:none}}
@@ -122,7 +123,7 @@ body.bare #view{inset:0;width:100%;height:100%}
   #detailbtn{display:none}
   #details{display:none}
   #views{top:auto;bottom:calc(var(--tabs) + var(--sheet,0px) + 8px);left:50%;transform:translateX(-50%)}
-  #modes{top:auto;bottom:0;left:0;right:0;width:auto;height:var(--tabs);flex-direction:row;padding:4px;border-right:0;border-top:1px solid var(--line)}
+  #modes{top:auto;bottom:0;left:0;right:0;width:auto;height:var(--tabs);flex-direction:row;padding:4px;border-left:0;border-top:1px solid var(--line)}
   #modes button{flex:1;min-height:0}
   #modes button svg{width:22px;height:22px}
   #modes button span{display:block;font-size:10.5px;line-height:1.1}
