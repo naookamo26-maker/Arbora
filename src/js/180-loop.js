@@ -1,6 +1,7 @@
 /* ---------- ループ ---------- */
-function resize(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-addEventListener('resize', resize); resize();
+// 3Dビューはツールバーやパラメータ欄を除いた範囲（style.css の #view）。大きさが変わったら描画の解像度を合わせる
+function resize(){ const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(canvas); resize();
 let frame = 0, shadowDirty = true;
 renderer.shadowMap.autoUpdate = false;
 renderer.setAnimationLoop(t => {
@@ -14,4 +15,5 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 setHDRI(P.hdri);
+UI.start();
 schedule(true);

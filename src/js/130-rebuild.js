@@ -65,6 +65,13 @@ function rebuild(){
   return top;
 }
 
+// 木の全体が画面に収まる斜め前からの視点（140-ui.js の「全体」ボタンでも使う）
+function frameTree(top){
+  controls.target.set(0, top * 0.5, 0);
+  const d = Math.max(top, tree.width) * 2.1 * Math.max(1, 0.72 / camera.aspect);
+  camera.position.set(d * 0.55, top * 0.35, d * 0.85);
+  controls.update();
+}
 let pending = 0;
 function schedule(frame){
   clearTimeout(pending);
@@ -72,7 +79,7 @@ function schedule(frame){
   pending = setTimeout(() => requestAnimationFrame(() => {
     const top = rebuild();
     $('busy').classList.remove('on');
-    if (frame) { controls.target.set(0, top * 0.5, 0); const d = Math.max(top, tree.width) * 2.1 * Math.max(1, 0.72 / camera.aspect); camera.position.set(d * 0.55, top * 0.35, d * 0.85); }
+    if (frame) frameTree(top);
   }), 30);
 }
 

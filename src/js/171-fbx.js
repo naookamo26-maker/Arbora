@@ -269,13 +269,9 @@ async function fbxTextures(mat,tint){
   return out;
 }
 
-// デスクトップで静止時の木だけを書き出す。地面・人型・風のリグは含めない。
+// 静止時の木だけを書き出す。地面・人型・風のリグは含めない。
 {
-  const button=$('fbx');
-  const desktop=matchMedia('(any-pointer: fine)');
-  const update=()=>{button.hidden=!desktop.matches;};
-  desktop.addEventListener('change',update);
-  update();
+  const button=$('fbx');   // PC以外では style.css の .pc-only で隠す
   button.onclick=async()=>{
     if(!trunk || $('busy').classList.contains('on')) return;
     const message=$('msg'), name='Arbora_'+P.seed+'.fbx';

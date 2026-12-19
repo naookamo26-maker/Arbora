@@ -3,15 +3,15 @@
 
 分割したソース（src/）から、次の2つを作る。
 
-  dist/index.html          本体。three.js と lil-gui は CDN から読む。
+  dist/index.html          本体。three.js は CDN から読む。
                            dist/hdri/ と dist/leaf/ も一緒に置く（Artifact にも同じ構成で入っている）。
-  dist/arbora-offline.html オフライン版。three.js・アドオン・lil-gui・本体・HDRI・葉テクスチャを
+  dist/arbora-offline.html オフライン版。three.js・アドオン・本体・HDRI・葉テクスチャを
                            1つの通常の <script> に埋め込んだ単体 HTML。
   dist/offline/            オフライン版の Artifact に送るもの（ダウンロード用ページ index.html と、
                            オフライン版の中身を .txt にした arbora-offline.txt）。
 
 使い方:
-  npm ci                 # three@0.170.0 と lil-gui@0.20.0（オフライン版にだけ必要）
+  npm ci                 # three@0.170.0（オフライン版にだけ必要）
   python3 tools/build.py           # 両方
   python3 tools/build.py --main    # 本体だけ（node_modules 不要）
 
@@ -72,7 +72,6 @@ def build_offline(src):
     if not (NM / 'three').exists():
         sys.exit('node_modules がありません。先に `npm ci` を実行してください。')
     three_body, three_obj = esm_tail_exports((NM / 'three/build/three.module.min.js').read_text())
-    gui_body, gui_obj = esm_tail_exports((NM / 'lil-gui/dist/lil-gui.esm.min.js').read_text())
     J = NM / 'three/examples/jsm'
 
     main = re.search(r'<script type="module">(.*?)</script>', src, re.S)
@@ -81,7 +80,6 @@ def build_offline(src):
       "import * as THREE from 'three';": '',
       "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';": 'const { OrbitControls } = __ADD.orbit;',
       "import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';": 'const { LightProbeGenerator } = __ADD.probe;',
-      "import GUI from 'lil-gui';": 'const GUI = __GUI.default;',
     }
     for k, v in imp.items():
         assert code.count(k) == 1, k; code = code.replace(k, v)
@@ -94,7 +92,6 @@ def build_offline(src):
     bundle = ('window.__HDRI__ = ' + json.dumps(hdri) + ';\n'
       + 'window.__LEAFTEX__ = ' + json.dumps(leaftex) + ';\n'
       + f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n'
-      + f'const __GUI = (()=>{{{gui_body}\nreturn {gui_obj};}})();\n'
       + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ', probe: ' + addon(J / 'lights/LightProbeGenerator.js') + ' };\n'
       + '(async () => {\n' + code + '\n})();\n')
     bundle = bundle.replace('</script', '<\\/script')

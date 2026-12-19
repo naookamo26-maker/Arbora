@@ -4,7 +4,7 @@ $('regen').disabled = false;
 let playback = null;
 function stopGrowth(restoreAge=true){
   if(!playback) return;
-  if(restoreAge){ P.age=playback.end; ageCtl.updateDisplay(); }
+  if(restoreAge){ P.age=playback.end; ageCtl.update(); }
   playback=null;
   $('play').textContent='成長を再生';
 }
@@ -17,7 +17,7 @@ $('play').onclick=()=>{
   const step=()=>{
     if(playback!==run) return;
     P.age=y++;
-    ageCtl.updateDisplay();
+    ageCtl.update();
     // 途中で作れない年があっても、ボタンが「停止」のまま固まらないように元へ戻す
     try { rebuild(); } catch (e) { console.error(e); $('msg').textContent='成長の再生を続けられませんでした：'+e.message; stopGrowth(); rebuild(); return; }
     if(y>run.end) stopGrowth();
@@ -25,9 +25,3 @@ $('play').onclick=()=>{
   };
   step();
 };
-{ const info = document.querySelector('.info'), fb = $('fold');
-  const setFold = f => { info.classList.toggle('folded', f); fb.setAttribute('aria-expanded', String(!f)); fb.textContent = f ? '▼' : '▲'; fb.title = f ? '開く' : '畳む'; };
-  let f0 = innerWidth < 600; try { const v = localStorage.getItem('tree-info-folded'); if (v !== null) f0 = v === '1'; } catch {}
-  setFold(f0);
-  fb.onclick = () => { const f = !info.classList.contains('folded'); setFold(f); try { localStorage.setItem('tree-info-folded', f ? '1' : '0'); } catch {} }; }
-
