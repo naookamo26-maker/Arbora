@@ -3,6 +3,14 @@
 // メッシュを待つ間も画面は動く。待っている間に次の生成が始まったら、古い結果は捨てて null を返す。
 // それまでは前の木を表示したままにし、tree も完成してから入れ替える。
 let buildRun = 0;
+// 人型は最初の視点から見て右側の、いちばん外まで伸びた枝先の真下（樹冠の端）に立たせる。幹を隠さず、枝張りと比べやすい。
+// 骨格だけで決まるので、軽い表示の時点（起動直後を含む）で置いておく
+function placePerson(t){
+  let r = t.rad[0] * 3 + 1.2;
+  for (let i = 0; i < t.n; i++) r = Math.max(r, 0.85 * t.px[i] - 0.55 * t.pz[i]);
+  person.position.set(0.85 * r, 0, -0.55 * r);
+  shadowDirty = true;
+}
 async function rebuild(){
   const run = ++buildRun;
   try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
@@ -15,6 +23,7 @@ async function rebuild(){
   // 成長の再生中は前の年の木を残したまま次へ進む（毎年骨格に切り替わるとちらつく）
   if (!playback) {
     treePreview.show(next, undefined, Q);
+    placePerson(next);
     // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
     if (wantFrame) {
       let top = 0, w = 0;
@@ -74,10 +83,7 @@ async function rebuild(){
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
-  // 人型は最初の視点から見て右側の、いちばん外まで伸びた枝先の真下（樹冠の端）に立たせる。幹を隠さず、枝張りと比べやすい
-  { let r = tree.rad[0] * 3 + 1.2;
-    for (let i = 0; i < tree.n; i++) r = Math.max(r, 0.85 * tree.px[i] - 0.55 * tree.pz[i]);
-    person.position.set(0.85 * r, 0, -0.55 * r); }
+  placePerson(tree);
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
   const span=a=>a.reduce((s,x)=>Math.max(s,x),-Infinity)-a.reduce((s,x)=>Math.min(s,x),Infinity);
   const crownWidth=Math.max(span(tree.px),span(tree.pz));
