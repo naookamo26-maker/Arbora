@@ -1,7 +1,8 @@
 /* ---------- モード・パラメータ欄・ツールバー・視点 ----------
    画面の右端のモード（生成・幹・樹冠・根・環境）を選ぶと、パラメータ欄がそのモードのページに切り替わる。
    スマホではモードが下のタブ、パラメータ欄が下から引き出すシートになる（style.css）。 */
-const re=()=>schedule(false), reF=()=>schedule(true);
+// 作り直してもカメラはそのまま（視点を合わせるのは起動直後と「全体」ボタンだけ）
+const re=()=>schedule(false);
 const measures=$('treeMetrics');
 const K=UIKit;
 const isMobile=()=>matchMedia('(max-width:760px)').matches;
@@ -73,7 +74,7 @@ function refresh(){
 }
 function applyTreeChange(keepNewAge=false){
   stopGrowth(!keepNewAge);
-  rootEditor.close(); SK.close(); TC.close(); refresh(); reF();
+  rootEditor.close(); SK.close(); TC.close(); refresh(); re();
 }
 // 標準値は樹種ごとの初期値（010-params.js の speciesDefaults）
 const def=key=>()=>speciesDefaults(P.species)[key];
@@ -85,7 +86,7 @@ function resetButton(page,keys){
   K.button(page,'このページの形を標準に戻す',()=>{
     const d=speciesDefaults(P.species);
     for(const k of keys) if(k in d) P[k]=d[k];
-    refresh(); reF();
+    refresh(); re();
   });
 }
 
@@ -98,8 +99,8 @@ K.select(generateUI,P,'species',{label:'樹種',options:Object.keys(SPECIES),onC
 const ageCtl=slider(generateUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(true),1);
 slider(generateUI,'seed',1,9999,'シード',()=>editHistory.seedSlid(),1,false);
 generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
-slider(generateUI,'density',0.5,1.6,'枝の密度',reF);
-K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:reF});
+slider(generateUI,'density',0.5,1.6,'枝の密度',re);
+K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:re});
 const blossomCtl=K.toggle(generateUI,P,'blossom',{label:'満開にする（サクラ）',onChange:()=>{syncOptions();re();}});
 const sizeUI=K.section(generateUI,'大きさ');
 slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
@@ -140,7 +141,7 @@ const sizeCtl=slider(foliage,'leafSize',0.05,0.6,'葉の大きさ（m）');
 const outlineUI=K.section(crownUI,'樹冠の輪郭');
 outlineUI.append(K.el('p',{className:'hint',textContent:'正面から見た外形を描くと、その内側だけで枝を育てます（広葉樹のみ）。'}));
 K.button(outlineUI,'輪郭を描く',()=>{ rootEditor.close(); UI.reveal('crown',$('sketch')); SK.open(); },{main:true});
-const crownCtl=K.toggle(outlineUI,P,'useCrown',{label:'輪郭に合わせる',onChange:reF});
+const crownCtl=K.toggle(outlineUI,P,'useCrown',{label:'輪郭に合わせる',onChange:re});
 outlineUI.append($('sketch'));
 
 /* ---------- 根 ---------- */

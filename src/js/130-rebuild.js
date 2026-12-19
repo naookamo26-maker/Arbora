@@ -74,7 +74,8 @@ async function rebuild(){
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
-  person.position.set(w * 0.5 + 1.2, 0, w * 0.15);
+  // 人型は幹のすぐ横（最初の視点から見て右）。幹を隠さず、木の大きさと比べやすい位置
+  { const r = tree.rad[0] * 3 + 1.2; person.position.set(0.85 * r, 0, -0.55 * r); }
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
   const span=a=>a.reduce((s,x)=>Math.max(s,x),-Infinity)-a.reduce((s,x)=>Math.min(s,x),Infinity);
   const crownWidth=Math.max(span(tree.px),span(tree.pz));
@@ -91,9 +92,13 @@ async function rebuild(){
 
 // 木の全体が画面に収まる斜め前からの視点（140-ui.js の「全体」ボタンでも使う）
 function frameTree(top, width = tree.width){
-  controls.target.set(0, top * 0.5, 0);
-  const d = Math.max(top, width) * 2.1 * Math.max(1, 0.72 / camera.aspect);
-  camera.position.set(d * 0.55, top * 0.35, d * 0.85);
+  // 木（高さ top・幅 width）が画面に収まる最短の距離を、縦横の画角から求める。少しだけ余白を残す
+  const h = top / 2, w = width / 2;
+  const v = THREE.MathUtils.degToRad(camera.fov) / 2, hz = Math.atan(Math.tan(v) * camera.aspect);
+  const d = Math.max(h / Math.tan(v), w / Math.tan(hz)) * 1.08 + w * 0.6;   // 奥行き（樹冠の手前側）のぶんを足す
+  const dir = new THREE.Vector3(0.55, 0.22, 0.85).normalize();
+  controls.target.set(0, h, 0);
+  camera.position.copy(controls.target).addScaledVector(dir, d);
   controls.update();
 }
 // 状態バーの「生成中」の表示と中止ボタン
