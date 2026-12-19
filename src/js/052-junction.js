@@ -387,6 +387,13 @@ function compactWood(idx, channels){
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
 function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const strength=grids[0].barkStrength;
+  // 接合部をならす間は背の高低差を別に保持し、分割された辺にも補間する。
+  const profile=new Map();
+  for(const g of grids) if(g.profile?.length){
+    for(let i=1;i<=g.last;i++) if(g.profile[i]){
+      for(let j=0;j<g.seg;j++) profile.set(g.at(i,j),g.profile[i]);
+    }
+  }
   const forkUV=[];
   for(const g of grids) if(g.neck) for(const v of g.neck) forkUV[v]=1;
   for(const g of grids){
@@ -400,7 +407,18 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   // 平滑化の範囲とは独立に、太さと地面からの高さで樹皮の変位を決める。
   const mask=new Map(), smooth=THREE.MathUtils.smoothstep;
   if(strength) for(const g of grids){
-    if(g.root) continue;
+    // 共有輪は幹側の重みを保ち、露出した太い根にも樹種ごとの樹皮を続ける。
+    if(g.root){
+      for(let i=g.ring?1:g.first;i<=g.last;i++){
+        const w=smooth(g.rs[i],.032,.115);
+        if(!w) continue;
+        for(let j=0;j<g.seg;j++){
+          const v=g.at(i,j), h=g.ground.f(pos[3*v],pos[3*v+1],pos[3*v+2]);
+          if(h>0) mask.set(v,w*smooth(h,0,.075));
+        }
+      }
+      continue;
+    }
     if(g.neck) for(const v of g.neck) mask.set(v,smooth(g.rs[g.first],.06,.19));
     for(let i=g.first;i<=g.last;i++){
       const weight=smooth(g.rs[i],0.06,0.19);
@@ -420,6 +438,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     if(mid.has(id)) return;
     const v=pos.length/3;
     mid.set(id,v);
+    if(profile.has(a)||profile.has(b)) profile.set(v,((profile.get(a)||0)+(profile.get(b)||0))*.5);
     forkUV[v]=((forkUV[a]||0)+(forkUV[b]||0))*0.5;
     if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
     woodMidpoint(a,b,pos,nor,channels);
@@ -515,8 +534,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     const R=grids[0].rs[0];
     for(const v of adj.keys()){
       const h=pos[3*v+1]/R;
-      if(h>.35 && h<4.6 && Math.hypot(pos[3*v],pos[3*v+2])<4*R)
-        relief.set(v, [point(v),.84*smooth(h,.35,1.5)*(1-smooth(h,3.4,4.6))]);
+      if(h>.35 && h<4 && Math.hypot(pos[3*v],pos[3*v+2])<4*R)
+        relief.set(v, [point(v),.66*smooth(h,.35,1.2)*(1-smooth(h,1.8,4))]);
     }
   }
   for(let pass=0;pass<11;pass++) relax(pos,0.47);
@@ -626,6 +645,15 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(const g of grids) if(g!==grids[0] && !g.root && g.radius>grids[0].rs[0]*.12) forks.push({origin:g.pts[g.first],r:1.3*g.radius});
   unfoldForks(pos,idx,start,blend,forks,upper);
   if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
+  // 接地線を固定し、幹の共有輪と地下には影響させない。
+  for(const [v,w] of profile){
+    const y=pos[3*v+1];
+    if(y<=0) continue;
+    const R=grids[0].rs[0];
+    pos[3*v+1]+=w*y/(1+y/(1.25*R));
+    blend.add(v);
+  }
+  profile.clear();
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -648,13 +676,27 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
   relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile);
-  if(!strength) return;
+  // 裾の法線と周辺の平均法線との差だけを強調。樹皮の再計算後にも反映する。
+  const accent=new Map();
+  if(relief.size){
+    const broad=nor.slice();
+    for(let pass=0;pass<9;pass++) relax(broad,.6);
+    for(const [v,[,w]] of relief){
+      const delta=pointNormal(v).sub(A.fromArray(broad,3*v).normalize());
+      accent.set(v,delta.multiplyScalar(1.35*w*(1-upper[v])).clampLength(0,.105));
+    }
+  }
+  function pointNormal(v){return new THREE.Vector3().fromArray(nor,3*v);}
+  function shadeCollar(){
+    for(const [v,delta] of accent) A.fromArray(nor,3*v).add(delta).normalize().toArray(nor,3*v);
+  }
+  if(!strength) return shadeCollar();
   // マスクに触れる全ての面を保持し、辺を共有する両面を同時に分割する。
   const active=[];
   for(let i=start;i<idx.length;i+=3){
     if(mask.has(idx[i])||mask.has(idx[i+1])||mask.has(idx[i+2])) active.push(i);
   }
-  if(!active.length) return;
+  if(!active.length) return shadeCollar();
   const limit=pos.length/3+42000;
   for(let pass=0;pass<7;pass++){
     count=pos.length/3;
@@ -667,6 +709,12 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       split(a,b);
       const v=mid.get(key(a,b));
 
+      if(accent.has(a)||accent.has(b)){
+        const delta=new THREE.Vector3();
+        if(accent.has(a)) delta.add(accent.get(a));
+        if(accent.has(b)) delta.add(accent.get(b));
+        accent.set(v,delta.multiplyScalar(.5));
+      }
       A.fromArray(nor,3*a).add(B.fromArray(nor,3*b)).normalize().toArray(nor,3*v);
     }
     for(const i of active){
@@ -712,6 +760,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     }
   }
   for(const v of mask.keys()) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);
+  shadeCollar();
 }
 // 細分割と平滑化で縮んだ枝の輪を、骨格の太さと実測面積から補正する。
 // 幹との境界は固定し、中点には両端の変位を補間して段差を作らない。

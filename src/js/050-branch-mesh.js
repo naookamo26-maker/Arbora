@@ -16,6 +16,7 @@ function buildBranches(T, p){
   let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
   const pineAge=p.species==='マツ' ? THREE.MathUtils.smoothstep(p.age,12,64) : 0;
+  const load=crownLoad(T,p);
   const supports=[];
   for(let q=0;q>=0 && T.rad[q]>maxR*0.28;q=T.cont[q]){
     for(const k of T.kids[q]){
@@ -86,7 +87,7 @@ function buildBranches(T, p){
         pts.length = 0; pts.push(...out); rs.length = 0; rs.push(...ro);
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
-        FL = { F, h, R0, lob, yB, yF, pineAge, supports }; FL0 = FL;
+        FL = { F, h, R0, lob, yB, yF, pineAge, supports, load }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
         if (p.roots) { FL.roots = growRoots(T, p, FL); FL.ribs = FL.roots.filter(rt => rt.y0).map(rt => {
           const v = rt.pts[rt.flare && rt.handle ? rt.handle : Math.min(3,rt.pts.length-1)];
@@ -319,6 +320,7 @@ function buildBranches(T, p){
       const ageWood=s===0 && pineAge ? pineAge*(Math.min(1.5,knob)+0.13*Math.max(0,knob-3))*
         THREE.MathUtils.smoothstep(pts[i].y,0.16,0.85)*THREE.MathUtils.smoothstep(rs[i]/maxR,0.22,0.78) : 0;
       const twist=p.seed*1.73+0.59*aJ+0.28*Math.sin(aJ*1.68);
+      const moment=s===0 && load && rs[i]>.16*maxR ? load.at(Math.max(0,aJ+(FL?.yB??0))) : null;
       const profile=s===0 && T.growth && rs[i]>0.12*maxR
         ? T.growth.section(aJ-(FL ? -FL.yB : 0)) : null;
       for (let j = 0; j <= seg; j++) {
@@ -393,6 +395,10 @@ function buildBranches(T, p){
           rr*=1+0.18*pineAge*flare*Math.max(0,-ny)**3*Math.min(1,knob)*(1+0.1*Math.max(0,knob-3));
         }
         if(profile) rr*=profile(nx,nz);
+        if(moment){
+          const side=Math.max(0,nx*moment.x+nz*moment.z);
+          rr*=1+.16*side*THREE.MathUtils.smoothstep(rs[i]/maxR,.16,.45);
+        }
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz, cf = 1;
         if (W && i < ringF.length) {
@@ -465,7 +471,7 @@ function buildBranches(T, p){
       trunkGrid = {pts, rs, seg, base, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
-        formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)));
+        formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)),load);
         FL.exits=new Map(trunkGrid.collar?.sectors.map(s=>[s.root,s]));
       }
       continue;

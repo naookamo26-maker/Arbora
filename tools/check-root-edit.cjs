@@ -44,11 +44,12 @@ const single=section([0]),pair=section([-.63,.63]);
 for(const side of [-1,1]){
   assert.ok(single(0)[1]>single(side*2)[1]);
   assert.ok(pair(side*4)[1]>pair(0)[1]+.2);
-  assert.ok(pair(side*4,2)[0]/Math.cos(Math.PI/5)>pair(0,2)[0]+.2,"地際より上の稜と谷");
   const depth=h=>pair(side*4,h)[0]/Math.cos(Math.PI/5)-pair(0,h)[0];
-  assert.ok(depth(3)>.3 && depth(4)>.1,"幹の中腹まで続く稜");
-  for(let h=1;h<=6;h++) assert.ok(depth(h)<depth(h-1),"上へ向かって徐々に減衰");
-  assert.ok(Math.abs(depth(6))<1e-6,"上部の幹へ合流");
+  assert.ok(depth(0)>.3 && depth(0)<.5,"裾の張りを残す");
+  assert.ok(depth(2)>.03 && depth(2)<.12,"地際より上の谷は浅く");
+  for(let h=1;h<=3;h++) assert.ok(depth(h)<depth(h-1),"上へ向かって徐々に減衰");
+  assert.ok(depth(3)<.02,"中腹の手前で稜を弱める");
+  for(let h=4;h<=6;h++) assert.ok(Math.abs(depth(h))<1e-6,"幹へ合流");
 }
 const slope=(a,b)=>(b[1]-a[1])/(b[0]-a[0]);
 assert.ok(slope(single(0,2),single(0,1))<slope(single(0,1),single(0)));
@@ -85,3 +86,53 @@ assert.ok(measuredRoot(4,.34,1)>measuredRoot(4,.2,1));
 assert.equal(measuredRoot(4,.07,0),.04);
 assert.equal(measuredRoot(4,.34,2),.04);
 console.log('長い主根・一次側根の中間径と細根の維持 OK');
+
+// 樹皮の変位を切っても、二股の手前から子根の側だけがより大きく張り出す。
+const append=new Function('THREE','BARK2','BARK2_OF',
+  fs.readFileSync(__dirname+'/../src/js/055-roots.js','utf8')+'\nreturn appendRoots'
+)(THREE,{tile:()=>1},{});
+function sectionAtFork(sign){
+  const line=(id,pts,r)=>({id,pts,rs:pts.map(()=>r),nrm:pts.map(()=>new THREE.Vector3(0,1,0)),
+    depth:id,rise:.5,load:.5});
+  const parent=line(0,Array.from({length:18},(_,i)=>new THREE.Vector3(i*.1,0,0)),.15);
+  parent.y0=1;
+  const child=line(1,[0,1,2,3].map(i=>new THREE.Vector3(.9+i*.06,0,sign*i*.1)),.06);
+  Object.assign(child,{parent:0,forkRow:9,surfaceFork:.5});
+  const mesh={pos:[],nor:[],col:[],swa:[],swb:[],uvs:[],uv2:[],skI:[],skW:[],joins:[]};
+  append({rad:[.3]},{rootSurface:'ground',barkRelief:0,age:50},{roots:[parent,child]},mesh,[0,0,0]);
+  assert.ok(mesh.pos.every(Number.isFinite));
+  const seg=mesh.joins[0].seg;
+  return (i,side)=>Math.abs(mesh.pos[3*(i*(seg+1)+(side>0?1:3)*seg/4)+2]);
+}
+const left=sectionAtFork(-1),right=sectionAtFork(1);
+for(const i of [7,9]){
+  assert.ok(left(i,-1)>right(i,-1)+.01);
+  assert.ok(right(i,1)>left(i,1)+.01);
+}
+assert.equal(left(15,1),right(15,1));
+console.log('二股の手前からの非対称な肥大と分岐後の減衰 OK');
+
+// 幹から押し出した根だけに、共有輪を固定した高低差を持たせる。
+function backProfile(species){
+  const ring=Array.from({length:16},(_,i)=>i);
+  const pos=ring.flatMap(i=>[.45,-.18*Math.cos(i*Math.PI/8),.18*Math.sin(i*Math.PI/8)]);
+  const pts=Array.from({length:28},(_,i)=>new THREE.Vector3(.5+.05*i,0,0));
+  const rt={pts,id:0,rs:pts.map(()=>.12),nrm:pts.map(()=>new THREE.Vector3(0,1,0)),
+    depth:0,rise:.5,load:.5,y0:1};
+  const mesh={pos,nor:[],col:[],swa:[],swb:[],uvs:[],uv2:[],skI:[],skW:[],joins:[]};
+  append({rad:[.3]},{species,rootSurface:'ground',barkRelief:0,age:50},
+    {roots:[rt],exits:new Map([[rt,{ring,k:0}]])},mesh,[0,0,0]);
+  const profile=mesh.joins[0].profile;
+  const limit=.6*(species==='サクラ'?.61:.74);
+  for(let i=0;i<pts.length;i++) for(let j=0;j<8;j++){
+    const a=3*(16+i*17+j),b=a+24;
+    assert.ok(Math.hypot(pos[a]-pos[b],pos[a+2]-pos[b+2])<=limit+1e-8);
+  }
+  assert.equal(profile[0],undefined);
+  return Array.from(profile,x=>x??0);
+}
+const cherryBack=backProfile('サクラ'),pineBack=backProfile('マツ');
+assert.ok(Math.max(...cherryBack)>.2 && Math.max(...cherryBack)<.5 && Math.min(...cherryBack)<-.08);
+assert.deepEqual(cherryBack,pineBack);
+assert.ok(cherryBack.slice(1).every((v,i)=>Math.abs(v-cherryBack[i])<.16));
+console.log('主根の背の起伏・共有輪の固定・隆起の抑制 OK');

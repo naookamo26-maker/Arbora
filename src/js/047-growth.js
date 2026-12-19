@@ -99,7 +99,7 @@ function rootSectors(roots,seg,angle0,R){
 
 // 幹の断面に主根の稜を作り、その下端の四辺を主根の第一断面とする。
 // 幹の接線が急に変わっても、地際の輪は水平を保って上から順に積む。
-function formRootCollar(grid,roots,pos,R,strength){
+function formRootCollar(grid,roots,pos,R,strength,load){
   const {pts,base,seg}=grid, smooth=THREE.MathUtils.smoothstep;
   const at=(i,j)=>base+i*(seg+1)+(j+seg)%seg;
   // 地下に追加した6段を基準にする。幹の軸が地表を複数回横切る場合もある。
@@ -136,19 +136,19 @@ function formRootCollar(grid,roots,pos,R,strength){
       for(const {root,col} of sectors){
         const {width,height,weight}=root.flare;
         const diff=Math.abs(j-col), arc=Math.min(diff,seg-diff)*2*Math.PI/seg;
-        // 稜は幹の中ほどまで残し、隣の稜との間に元の幹面を残す。
-        const spread=.25*width/(1+.055*d);
-        const taper=(1-smooth(d,.5,2.8+.58*height))/(1+.21*d);
+        // 裾で稜を広げ、隣の稜との間に深い谷を作らない。
+        const spread=.31*width/(1+.06*d);
+        const taper=(1-smooth(d,.5,1.6+.28*height))/(1+.21*d);
         ridge=Math.max(ridge,weight*Math.exp(-.5*(arc/spread)**2)*taper);
         // 幹の中心軸が元に戻る高さと、各主根の稜が消える高さを分ける。
-        const falloff=1-smooth(d,.9,Math.min(5.9,4.3+.33*height));
+        const falloff=1-smooth(d,.55,1.85+.27*height);
         const breadth=Math.max(2*Math.PI/seg,.94*spread);
         rib=Math.max(rib,weight**.65*falloff*Math.exp(-.5*(arc/breadth)**2));
       }
       const fade=1-smooth(d,1.45,5.8);
       const scale=smooth(i,0,bottom+1);
-      const radius=scale*(1+strength*(.28/(1+.85*d)));
-      const lift=smooth(i,bottom,top)*strength*(.09+.94*ridge)/(1+.23*d);
+      const radius=scale*(1+.16*(load?.support(x,z)??0)+strength*(.28/(1+.85*d)));
+      const lift=smooth(i,bottom,top)*strength*(.09+.64*ridge)/(1+.23*d);
       // 傾斜の内側を支え、地面へ近づくほど速く裾を広げる。
       const arc=Math.max(0,1-d/5);
       const support=lean*side*side*scale*Math.min(1.49,.45*length/R)*arc*arc;
@@ -156,9 +156,9 @@ function formRootCollar(grid,roots,pos,R,strength){
       const brace=lean*side*side*.49*smooth(d,2,3.65)*(1-smooth(d,3.65,5.6));
       const px=(t<1 ? t*head.x : pts[i].x)+R*(radius*x+(lean?support*head.x/length:0));
       const pz=(t<1 ? t*head.z : pts[i].z)+R*(radius*z+(lean?support*head.z/length:0));
-      // 地際の幅を維持し、上部は二重に減衰させず細い稜へ移行する。
+      // 主根の出口から浅い稜へ移行し、幹の裾の広がりは別に保つ。
       const w=smooth(d,0,1.8);
-      const crest=scale*strength*((1-w)*.73*ridge+w*.62*rib);
+      const crest=scale*strength*((1-w)*.52*ridge+w*.19*rib);
       pos[v]+=fade*(px-pos[v])+R*(brace+crest)*x;
       pos[v+1]+=fade*(R*(h+lift)-pos[v+1]);
       pos[v+2]+=fade*(pz-pos[v+2])+R*(brace+crest)*z;
@@ -170,4 +170,58 @@ function formRootCollar(grid,roots,pos,R,strength){
     const path=s.root.pts;
     while(s.k<path.length-1 && Math.hypot(path[s.k].x,path[s.k].z)<reach) s.k++;
   }
+}
+
+// 編集後の骨格から木部と葉群の水平一次モーメントを集計する。
+// 木部は円錐台、葉群は折損していない枝先に分配する造形用の近似。
+// 葉の表示・非表示や描画用の間引きでは幹を変えない。
+function crownLoad(T,p){
+  const {n,px,py,pz,rad,par,kids,cont}=T, R=rad[0], smooth=THREE.MathUtils.smoothstep;
+  const maturity=smooth(p.age,5,44)*Math.min(1,p.growthRelief??1)*(T.growth?.strength ? .5 : 1);
+  if(!maturity || !(R>0)) return null;
+  const mass=new Float64Array(n), mx=new Float64Array(n), mz=new Float64Array(n);
+  const length=i=>Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]);
+  const live=i=>!kids[i].length && !T.broken?.has(i);
+  let wood=0,tips=0;
+  for(let i=1;i<n;i++){
+    const q=par[i], a=rad[q], b=rad[i];
+    // 横枝の始点には太い親の半径をそのまま使わない。
+    const r=cont[q]===i ? a : b;
+    mass[i]=length(i)*(r*r+r*b+b*b)/3;
+    mx[i]=mass[i]*(px[q]+px[i])*.5; mz[i]=mass[i]*(pz[q]+pz[i])*.5;
+    wood+=mass[i];
+    if(live(i)) tips++;
+  }
+  if(!wood) return null;
+  const leaf=wood*.22*(p.leafAmount??1)/Math.max(1,tips);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], foliage=live(i)?leaf:0;
+    mass[i]+=foliage;
+    mx[i]+=foliage*px[i]; mz[i]+=foliage*pz[i];
+    mass[q]+=mass[i]; mx[q]+=mx[i]; mz[q]+=mz[i];
+  }
+  const sections=[];
+  let s=0;
+  for(let i=0;i>=0;i=cont[i]){
+    if(i) s+=length(i);
+    const x=mx[i]-px[i]*mass[i], z=mz[i]-pz[i]*mass[i];
+    const moment=Math.hypot(x,z);
+    const scale=maturity*smooth(rad[i]/R,.16,.6)/Math.hypot(moment,4*R*wood);
+    sections.push({s,x:x*scale,z:z*scale});
+    if(rad[i]<.16*R) break;
+  }
+  // 枝股の上下で急に断面が変わらないよう、幹に沿った距離で補間。
+  function at(arc){
+    let x=0,z=0,total=0;
+    for(const row of sections){
+      const w=1/(1+((row.s-arc)/(2*R))**2)**2;
+      x+=row.x*w; z+=row.z*w; total+=w;
+    }
+    return {x:x/total,z:z/total};
+  }
+  const base=at(0);
+  function support(x,z){
+    return Math.max(0,(base.x*x+base.z*z)/(Math.hypot(x,z)||1));
+  }
+  return {at,support};
 }

@@ -215,7 +215,11 @@ function growRoots(T, p, FL){
     const Dr = Dmax * (0.45 + 0.75 * R()), Ddeep = Dmax * (1.4 + 1.2 * R());   // この根の地中の深さ / 下へ向かう根が届く深さ
     // 細り方：地表の部分はゆっくり（写真のように太いまま地中へ入る）、地中ではそれより早く
     const exposed=q.y0 && !S.rock;
-    let forked=false;
+    // 主根の肩からの水平距離で屈曲点を配置。成長用乱数列は消費しない。
+    const shoulder=R0*(1.85+.38*Math.sin(sd*2.31));
+    const span=R0*(1.7+.42*Math.cos(sd*1.53));
+    const handed=Math.sin(sd*1.17)<0?-1:1;
+    let run=0, forked=false;
     const lateral=q.depth===1 && !q.deep && !S.rock;
     const LtapA = Math.max(0.3, Lexp * (q.depth ? 1.5 : 3)), LtapU = Math.max(0.2, Lund * (q.depth ? 0.5 : 0.7));
     let nextBr = (0.6 + 0.8 * R()) * Math.max(0.6, Lexp * 0.5), nextSink = 0;
@@ -246,9 +250,21 @@ function growRoots(T, p, FL){
         const bend=(exposed ? .24 : .16)*(T.growth?.strength ?? FL.pineAge)*Math.sin(s/(R0*1.65)+me*2.4)*wSurf;
         nd.x-=out.z*bend; nd.z+=out.x*bend;
       }
+      // 曲がりの外側が膨らむよう、方向転換と肥大を同じ区間に置く。
+      let joint=0, undulation=0;
       // 主根の肩を過ぎてから横に曲がり、先では向きを少し戻す。
       if(exposed){
-        const turn=q.turn*wSurf*Math.sin(3.9*sSoil/Math.max(Lexp,.05));
+        const t=(run-shoulder)/span;
+        const pulse=x=>Math.exp(-8*x*x);
+        const first=pulse(t), back=pulse(t-1), last=pulse(t-2.25);
+        const power=THREE.MathUtils.smoothstep(R0,.055,.23)*(1-THREE.MathUtils.smoothstep(sSoil/Math.max(.05,Lexp),.65,1.12));
+        // 地表に沿う区間だけ、一度沈んでから背を出す。高い肩は持ち上げない。
+        const dip=(run-shoulder)/span-.42*Math.sin(sd);
+        undulation=power*wSurf*(.26*pulse(dip-1.12)-.46*pulse(dip-.18));
+        const steer=handed*(first-1.45*back+.88*last)*power;
+        joint=power*(.29*first+.36*back+.22*last-.115*pulse(t-.53)-.09*pulse(t-1.6));
+        const turn=q.turn*wSurf*Math.sin(3.9*sSoil/Math.max(Lexp,.05))
+          +steer*Math.min(.43,1.65*ds/span)*THREE.MathUtils.smoothstep(run/R0,.75,1.55);
         nd.x-=out.z*turn;
         nd.z+=out.x*turn;
       }
@@ -256,6 +272,7 @@ function growRoots(T, p, FL){
         nd.lerp(q.d, .72*(1-s/(q.surfaceFork*.55)));
       if (wSurf > 0) nd.addScaledVector(n, -nd.dot(n) * wSurf);
       d.copy(nd.normalize());
+      if(exposed) run+=ds*Math.hypot(d.x,d.z);
       v.addScaledVector(d, ds); s += ds;
       const sAll = q.s0 + s;
       // 幹を降りる区間は露出距離をほとんど消費しない。土に沿ってから距離を数える。
@@ -271,6 +288,7 @@ function growRoots(T, p, FL){
       // 地中の深さの目標：根ごとに違う深さ Dr へ向かい、その後もゆっくり深くなる。上下にうねる（同じ深さで平らに揃わないように）
       const und = Math.min(1, under * 2.5), wav = Dr * 0.3 * vnoise1(sd + 3, sAll / 1.3) * und;
       let h = soil > 0.5 ? Math.min(e * r, -Dr * und - Dmax * 0.5 * under + wav) : e * r;
+      if(undulation) h+=Math.min(r*.25-h,r*undulation);
       if (h < hPrev - 0.45 * ds) h = hPrev - 0.45 * ds;
       if (h > hPrev + 0.3 * ds && und > 0) h = hPrev + 0.3 * ds;
       if (wSurf > 0) for (let it = 0; it < 3; it++) {
@@ -320,7 +338,7 @@ function growRoots(T, p, FL){
       // 肥大は断面に反映し、伸長・分岐判定に使う半径は維持する。
       const reachRatio=under>0 ? 1+under : sSoil/Math.max(.05,Lexp);
       const gain=S.rock ? 1 : rootGrowthFactor(R0,q.depth,reachRatio,rE,rMin);
-      pts.push(v.clone()); rs.push(rE*gain); nrm.push(surfNormal(S, v.x, v.y, v.z));
+      pts.push(v.clone()); rs.push(rE*gain*(1+joint)); nrm.push(surfNormal(S, v.x, v.y, v.z));
       addPt(v, rE, me, q.par, s);
       if (r < rMin || under >= 1 || v.y < -60 || (q.deep && S.f(v.x, v.y, v.z) < -Ddeep)) break;
       // 枝分かれ（2段まで）。地表では少なく、地中で増える
@@ -347,12 +365,12 @@ function growRoots(T, p, FL){
           cd.normalize();
           d.applyAxisAngle(n,-.21*ang);
         }
-        queue.push({ surfaceFork, p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil, par: me, grace: (r + rc) * 4, free: 0, deep: q.deep });
+        queue.push({ surfaceFork, forkRow:pts.length-1, p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil, par: me, grace: (r + rc) * 4, free: 0, deep: q.deep });
         r = Math.pow(Math.max(1e-9, Math.pow(r, 2.3) - Math.pow(rc, 2.3) * 0.5), 1 / 2.3);   // 分けた分だけ細く（半分ほど）
       }
     }
     if(!S.rock && pts.length>1) rs[0]*=rootGrowthFactor(R0,q.depth,q.sSoil/Math.max(.05,Lexp),rs[0],rMin);
-    if (pts.length >= 3) roots.push({ surfaceFork:q.surfaceFork, flare:q.flare, load:q.load, pts, rs, nrm, depth: q.depth, id: me, parent:q.par, rise, y0: q.y0 || 0 });
+    if (pts.length >= 3) roots.push({ forkRow:q.forkRow, surfaceFork:q.surfaceFork, flare:q.flare, load:q.load, pts, rs, nrm, depth: q.depth, id: me, parent:q.par, rise, y0: q.y0 || 0 });
   }
   if(!S.rock) for(const rt of roots) retainRootSection(rt,R0,rMin);
   // 主根の太さとその方向に張り出す枝の荷重から、幅広い支持根と細い根を分ける。
@@ -366,7 +384,29 @@ function growRoots(T, p, FL){
     const rank=mains.filter(other=>other.mass<rt.mass).length/Math.max(1,mains.length-1);
     rt.load=.78*rank+.22*rt.load;
   }
+  // 地表の二股で分岐後の合計断面積が親を超える分だけ緩和する。
+  // 円相当の半径で近似し、節の直上を避けて測る。手動編集はこの後で適用。
+  for(const child of roots) if(child.surfaceFork){
+    const parent=mains.find(r=>r.id===child.parent);
+    if(!parent) continue;
+    const k=child.forkRow, before=parent.rs[Math.max(0,k-2)];
+    const after=parent.rs[Math.min(k+2,parent.rs.length-1)];
+    const scale=Math.max(.74,Math.min(1,before/Math.hypot(after,child.rs[2])));
+    for(let i=k+1;i<parent.rs.length;i++)
+      parent.rs[i]*=1+(scale-1)*THREE.MathUtils.smoothstep(i-k,0,2);
+    for(let i=0;i<child.rs.length;i++) child.rs[i]*=scale;
+  }
   shapeRoots(roots,p,R0,S);
+  // 根の編集後の方向で受け持ちを決める。地表の経路・分岐数は維持。
+  if(FL.load && !S.rock) for(const rt of mains){
+    const v=rt.pts[rt.handle], force=FL.load.support(v.x,v.z);
+    rt.flare.weight*=1+.21*force;
+    rt.flare.width*=1+.14*force;
+    for(let i=0;i<rt.rs.length;i++){
+      const distance=Math.hypot(rt.pts[i].x,rt.pts[i].z)/R0;
+      rt.rs[i]*=1+.32*force*(1-THREE.MathUtils.smoothstep(distance,2,9));
+    }
+  }
   T.mainRoots=mains;
   T.rootContacts=p.rootEdits?.some(e=>e.seed===p.seed)?rootContacts(T.mainRoots,R0):[];
   return roots;
@@ -381,6 +421,9 @@ function rootSection(rt, along, R0){
 // 主根は幹の頂点を引き継ぎ、側根と地下根は独自の断面から開始する。
 function appendRoots(T, p, FL, A, sk){
   const roots = FL && FL.roots ? FL.roots : growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
+  // 地表の二股を親の断面に対応付ける。子の向きは手動編集後の中心線から取る。
+  const forks=new Map();
+  for(const child of roots) if(child.surfaceFork) forks.set(child.parent,child);
   let tris = 0;
   for (const rt of roots) {
     // 主根は幹の断面から押し出す。幹の内部を通る骨格は描画に使わない。
@@ -400,6 +443,13 @@ function appendRoots(T, p, FL, A, sk){
       }
       pts.unshift(center); rs.unshift(rt.rs[0]); nrm.unshift(nrm[0]);
     }
+    const child=forks.get(rt.id);
+    let forkAlong=0, forkDirection;
+    if(child){
+      const row=child.forkRow-first+(ring?1:0);
+      for(let k=1;k<=row;k++) forkAlong+=pts[k].distanceTo(pts[k-1]);
+      forkDirection=child.pts[Math.min(3,child.pts.length-1)].clone().sub(child.pts[0]).normalize();
+    }
     // 先端を閉じる
     const L = pts.length, dEnd = pts[L - 1].clone().sub(pts[L - 2]).normalize();
     pts.push(pts[L - 1].clone().addScaledVector(dEnd, rs[L - 1] * 2)); rs.push(0); nrm.push(nrm[L - 1]);
@@ -410,6 +460,9 @@ function appendRoots(T, p, FL, A, sk){
     const fC = pts.map(v => S.f(v.x, v.y, v.z));   // 根の中心の地表からの高さ
 
     const main = rt.depth === 0, Htop = rt.y0 ? Infinity : R0 * (0.5 + 1.0 * Math.min(rt.rise, 1));   // 主根は出だしを細くしてあるので、上側を切らない（切ると棚のような平らな面が出た）
+    // 根ごとに位相をずらし、太い部分にだけ長手方向の緩い稜を残す。
+    const profile=[];
+    const phase=rt.id*2.39996, relief=Math.min(1.5,p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38);
     let along = 0, dropped = false;
     for (let i = ring?1:0; i < pts.length; i++) {
       tan.subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
@@ -431,10 +484,35 @@ function appendRoots(T, p, FL, A, sk){
       const syE = ring ? .84 : rt.y0 ? 1 + (sy - 1) * THREE.MathUtils.smoothstep(along, 0, R0 * 1.2) * flat * (1.24-.52*rt.load) : sy;
       const wD = main && rt.y0 && fC[i] > 0 ? 1 - THREE.MathUtils.smoothstep(along, R0 * 3, R0 * 6) : 0;   // 下の面を地面まで下ろす強さ
       const wB = main && rt.y0 ? Math.exp(-along / (R0 * (2 + 1.5 * Math.min(rt.rise, 2)))) : 0;
+      const t=along/Math.max(.09,r0);
+      // 楕円の長軸をゆっくり回し、片側の張りを根の背から側面へ移す。
+      const shape=(rt.y0||rt.surfaceFork) && !S.rock
+        ? THREE.MathUtils.smoothstep(rs[i],.025,.095)*THREE.MathUtils.smoothstep(t,0,1.35)
+          *THREE.MathUtils.smoothstep(fC[i]/Math.max(.001,rs[i]),-1.15,-.25) : 0;
+      const twist=.67*Math.sin(.48*t+phase)+.32*Math.sin(phase);
+      const oval=.20*Math.cos(.93*t+phase);
+      const distance=along-forkAlong;
+      const fork=child ? 1-THREE.MathUtils.smoothstep(Math.abs(distance),0,Math.max(.08,rs[i])*(distance<0?3.4:1.7)) : 0;
+      const side=child ? Math.sign(B.dot(forkDirection)) : 0;
+      // 地表に出る肩の長さを幹径で測る。二股とその先の沈み込みを別々に作る。
+      if(shape && ring){
+        const u=along/R0, peak=.95+.38*Math.sin(phase);
+        const hump=(center,width)=>Math.exp(-(((u-center)/width)**2));
+        profile[i]=shape*(.39*hump(peak,1.05)-.34*hump(peak+1.22,.86)
+          +.31*hump(peak+2.5,1.08)+.10*fork);
+      }
+      const grain=relief*THREE.MathUtils.smoothstep(rs[i],.035,.115)
+        *THREE.MathUtils.smoothstep(t,0,1.15)*THREE.MathUtils.smoothstep(fC[i]/Math.max(.001,rs[i]),-1,0);
       for (let j = 0; j <= seg; j++) {
         const th = j / seg * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
         // 地中側（下半分）は縦に伸ばさない：地面の下に余計な肉を作らない
-        const rr = rs[i];
+        const a=th+.16*Math.sin(.83*t+phase);
+        const ripple=grain ? grain*THREE.MathUtils.smoothstep(c,-.45,.55)
+          *(.058*Math.cos(3*a+phase)+.04*Math.sin(5*a-.46*t-phase)+.022*Math.cos(2*a+1.62*t)) : 0;
+        // 分岐の手前から子根側へ幅を出す。下面と幹の共有輪には変位を残さない。
+        const lobe=shape ? oval*Math.cos(2*(th-twist))+.135*Math.cos(th-twist-.6*Math.sin(phase))
+          +fork*(.09+.29*Math.max(0,sn*side)**2) : 0;
+        const rr = rs[i]*(1+ripple+shape*THREE.MathUtils.smoothstep(c,-.8,.05)*lobe);
         // 根の上側の高さは「幹を上る高さ」までに抑える（付け根の縦長の断面が幹から尖って突き出さないように）
         // 下側：幹の近くで地面より上を通る主根は、断面の下側を地面まで伸ばす（板根。根の下にすき間を作らない。ユーザーの指摘）
         const syj = c >= 0 ? Math.max(0.8, Math.min(syE, (Htop - pts[i].y) / Math.max(1e-3, rr))) : Math.max(1, 1 + (fC[i] / Math.max(1e-3, rr) + 0.2 - 1) * wB * flat);
@@ -456,6 +534,24 @@ function appendRoots(T, p, FL, A, sk){
         A.uv2.push(0,0,0);
         A.skI.push(sk[0], sk[1], 0, 0); A.skW.push(1 - sk[2], sk[2], 0, 0);
       }
+      // 節・荷重・扁平化を合成した実幅に緩い上限を設ける。共有輪は触らない。
+      if(ring && rs[i]>0){
+        const start=3*(base+i*S1);
+        let width=0;
+        for(let j=0;j<seg/2;j++){
+          const a=start+3*j,b=a+3*seg/2;
+          width=Math.max(width,Math.hypot(A.pos[a]-A.pos[b],A.pos[a+2]-A.pos[b+2]));
+        }
+        const limit=2*R0*(p.species==='サクラ'?.61:.74)*(p.rootThick??1);
+        const scale=1/Math.pow(1+(width/Math.max(.001,limit))**4,.25);
+        for(let j=0;j<=seg;j++){
+          const a=start+3*j;
+          A.pos[a]=pts[i].x+(A.pos[a]-pts[i].x)*scale;
+          A.pos[a+2]=pts[i].z+(A.pos[a+2]-pts[i].z)*scale;
+          if(A.pos[a+1]>0) A.pos[a+1]*=Math.sqrt(scale);
+        }
+        rs[i]*=Math.sqrt(scale);
+      }
     }
     if (dropped && !ring) { // 押し下げた所・下ろした所があるので、法線を隣の頂点から求め直す
       const P3 = (i, j) => { const o = (base + i * S1 + j) * 3; return new THREE.Vector3(A.pos[o], A.pos[o + 1], A.pos[o + 2]); }, nr = pts.length;
@@ -466,7 +562,7 @@ function appendRoots(T, p, FL, A, sk){
         if (n.lengthSq() > 0.5) { const o = (base + i * S1 + j) * 3; A.nor[o] = n.x; A.nor[o + 1] = n.y; A.nor[o + 2] = n.z; }
       }
     }
-    A.joins.push({pts, rs, seg, base, ring, origin:pts[0], radius:r0, root:true,
+    A.joins.push({pts, rs, seg, base, ring, origin:pts[0], radius:r0, root:true, profile, ground:S,
       id:rt.id, parent:rt.parent, surface:!!rt.y0});
     tris += (pts.length-1)*seg*2;
   }
