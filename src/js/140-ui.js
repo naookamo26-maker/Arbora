@@ -1,7 +1,8 @@
 /* ---------- モード・パラメータ欄・ツールバー・視点 ----------
    画面の右端のモード（生成・幹・樹冠・根・環境）を選ぶと、パラメータ欄がそのモードのページに切り替わる。
    スマホではモードが下のタブ、パラメータ欄が下から引き出すシートになる（style.css）。 */
-const re=()=>schedule(false), reF=()=>schedule(true);
+// 作り直してもカメラはそのまま（視点を合わせるのは起動直後と「全体」ボタンだけ）
+const re=()=>schedule(false);
 const measures=$('treeMetrics');
 const K=UIKit;
 const isMobile=()=>matchMedia('(max-width:760px)').matches;
@@ -73,17 +74,19 @@ function refresh(){
 }
 function applyTreeChange(keepNewAge=false){
   stopGrowth(!keepNewAge);
-  rootEditor.close(); SK.close(); TC.close(); refresh(); reF();
+  rootEditor.close(); SK.close(); TC.close(); refresh(); re();
 }
 // 標準値は樹種ごとの初期値（010-params.js の speciesDefaults）
 const def=key=>()=>speciesDefaults(P.species)[key];
+// 骨格か葉の配置が変わる値は、ドラッグ中に軽い表示で追従する（132-tree-preview.js）。節・樹皮・根は対象外
+const SKELETON_KEYS=new Set(['age','seed','density','heightScale','widthScale','trunkThick','trunkBend','crownDepth','branchDrop','leafAmount','leafSize']);
 const slider=(page,key,min,max,label,onChange=re,step=0.01,useDefault=true)=>
-  K.slider(page,P,key,{min,max,step,label,onChange,def:useDefault?def(key):null});
+  K.slider(page,P,key,{min,max,step,label,onChange,onDrag:SKELETON_KEYS.has(key)?treePreview.drag(key):null,def:useDefault?def(key):null});
 function resetButton(page,keys){
   K.button(page,'このページの形を標準に戻す',()=>{
     const d=speciesDefaults(P.species);
     for(const k of keys) if(k in d) P[k]=d[k];
-    refresh(); reF();
+    refresh(); re();
   });
 }
 
@@ -94,28 +97,31 @@ K.select(generateUI,P,'species',{label:'樹種',options:Object.keys(SPECIES),onC
   applyTreeChange(true);
 }});
 const ageCtl=slider(generateUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(true),1);
-slider(generateUI,'seed',1,9999,'シード',()=>applyTreeChange(),1,false);
-slider(generateUI,'density',0.5,1.6,'枝の密度',reF);
-K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:reF});
+slider(generateUI,'seed',1,9999,'シード',()=>editHistory.seedSlid(),1,false);
+generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
+slider(generateUI,'density',0.5,1.6,'枝の密度',re);
+K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:re});
 const blossomCtl=K.toggle(generateUI,P,'blossom',{label:'満開にする（サクラ）',onChange:()=>{syncOptions();re();}});
 const sizeUI=K.section(generateUI,'大きさ');
 slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
 slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
 resetButton(sizeUI,['heightScale','widthScale','density']);
 const dataUI=K.section(generateUI,'編集データ',{open:false});
-dataUI.append(K.el('p',{className:'hint',textContent:'幹・樹冠・根の編集は樹種ごと・シードごとに残ります。ページを閉じると消えるので、PCでは「保存」でJSONに残してください。'}));
-const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',()=>{
-  if(!confirm(P.species+'の全シードの根・幹・樹冠の編集を消しますか？')) return;
+dataUI.append(K.el('p',{className:'hint',textContent:'幹・樹冠・根の編集は樹種ごと・シードごとに残ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
+const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',async()=>{
+  if(!await K.ask(P.species+'の全シードの根・幹・樹冠の編集を消しますか？',{ok:'消す',danger:true})) return;
   treeProject.clear();
   applyTreeChange();
 });
+if(!isMobile()) K.button(dataUI,'最初からやり直す（自動保存を消す）',()=>editHistory.reset());
 
 /* ---------- 幹 ---------- */
 const trunkUI=UI.mode('trunk','幹','幹の太さと曲がりを決め、カーブで大きなラインを描きます。');
 slider(trunkUI,'trunkThick',0.3,3,'幹の太さ（倍）');
 const bendCtl=slider(trunkUI,'trunkBend',0,3,'幹の曲がり');
-slider(trunkUI,'knobby',0,6,'樹皮の凹凸');
-resetButton(trunkUI,['trunkThick','trunkBend','knobby']);
+slider(trunkUI,'knobby',0,6,'幹と枝の節・うねり');
+slider(trunkUI,'barkRelief',0,2,'樹皮の凹凸（倍）');
+resetButton(trunkUI,['trunkThick','trunkBend','knobby','barkRelief']);
 const curveUI=K.section(trunkUI,'幹のカーブ');
 K.button(curveUI,'カーブを編集',()=>{ UI.reveal('trunk',$('tcpanel')); TC.open(); },{main:true});
 const tcCtl=K.toggle(curveUI,P,'useTrunkCurve',{label:'カーブを使う',onChange:()=>{tcShow();re();}});
@@ -135,7 +141,7 @@ const sizeCtl=slider(foliage,'leafSize',0.05,0.6,'葉の大きさ（m）');
 const outlineUI=K.section(crownUI,'樹冠の輪郭');
 outlineUI.append(K.el('p',{className:'hint',textContent:'正面から見た外形を描くと、その内側だけで枝を育てます（広葉樹のみ）。'}));
 K.button(outlineUI,'輪郭を描く',()=>{ rootEditor.close(); UI.reveal('crown',$('sketch')); SK.open(); },{main:true});
-const crownCtl=K.toggle(outlineUI,P,'useCrown',{label:'輪郭に合わせる',onChange:reF});
+const crownCtl=K.toggle(outlineUI,P,'useCrown',{label:'輪郭に合わせる',onChange:re});
 outlineUI.append($('sketch'));
 
 /* ---------- 根 ---------- */
@@ -184,11 +190,11 @@ projectFile.onchange=async()=>{
   const file=projectFile.files[0];
   projectFile.value='';
   if(!file) return;
-  if(file.size>1024*1024) return alert('1 MB以下の樹形JSONを選んでください。');
+  if(file.size>1024*1024) return K.tell('1 MB以下の樹形JSONを選んでください。');
   try {
     treeProject.restore(await file.text());
   } catch {
-    return alert('樹形を読み込めませんでした。JSONの内容とバージョンを確認してください。');
+    return K.tell('樹形を読み込めませんでした。JSONの内容とバージョンを確認してください。');
   }
   applyTreeChange(true);
   $('msg').textContent=file.name+' を開きました';
@@ -238,6 +244,7 @@ $('detailbtn').onclick=()=>{
   $('detailbtn').setAttribute('aria-expanded',String(!d.hidden));
 };
 $('helpbtn').onclick=()=>$('help').showModal();
+$('cancelbuild').onclick=()=>cancelBuild();
 
 syncOptions();
 UI.setMode('generate');

@@ -1,6 +1,7 @@
 /* ---------- パラメータ欄の部品 ----------
    スライダー・切替・選択・ボタン・折り畳みの小さな部品。どれも { el, update, show } を返す。
    スライダーは、つまみを離したとき（または数値を確定したとき）に1回だけ onChange を呼ぶ。
+   onDrag があれば、つまみを動かしている間は onDrag(値) を、離したときは onDrag(null, 値が変わったか) を呼ぶ。
    標準値 def() と違う値になった項目は印を付け、項目ごとに標準へ戻せる。 */
 const UIKit = (() => {
   const all = new Set();
@@ -22,7 +23,7 @@ const UIKit = (() => {
   }
   // 小数の桁は刻み幅に合わせる
   const digits = step => Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  function slider(parent, obj, key, { min, max, step = 0.01, label, onChange, def }) {
+  function slider(parent, obj, key, { min, max, step = 0.01, label, onChange, onDrag, def }) {
     const id = 'ui' + (++uid);
     const range = el('input', { type: 'range', id, min, max, step });
     const num = el('input', { type: 'number', min, max, step });
@@ -41,8 +42,8 @@ const UIKit = (() => {
       obj[key] = v; update(); onChange?.(v);
     };
     function update() { range.value = obj[key]; num.value = fmt(obj[key]); paint(); }
-    range.oninput = () => { num.value = fmt(range.value); };
-    range.onchange = () => set(range.value);
+    range.oninput = () => { num.value = fmt(range.value); onDrag?.(+range.value); };
+    range.onchange = () => { const before = obj[key]; set(range.value); onDrag?.(null, obj[key] !== before); };
     num.onchange = () => set(num.value);
     reset.onclick = () => { if (def) set(def()); };
     update();
@@ -92,6 +93,28 @@ const UIKit = (() => {
     parent.append(d);
     return d;
   }
+  // ページ内の確認窓。Artifact の中やアプリでは confirm()／alert() が使えない（エラーや無視になる）ので自前で出す
+  function ask(text, { ok = 'OK', cancel = 'キャンセル', danger = false } = {}) {
+    return new Promise(resolve => {
+      const okB = el('button', { type: 'button', textContent: ok, className: danger ? 'danger' : 'main' });
+      const row = el('div', { className: 'btnrow' });
+      if (cancel) row.append(el('button', { type: 'button', textContent: cancel, onclick: () => done(false) }));
+      row.append(okB);
+      const box = el('div', { className: 'askbox', role: 'alertdialog' }, el('p', { textContent: text }), row);
+      const back = el('div', { className: 'askback' }, box);
+      okB.onclick = () => done(true);
+      back.onclick = e => { if (e.target === back) done(false); };
+      const key = e => {
+        if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        else if (e.key === 'Enter') { e.preventDefault(); done(true); }
+      };
+      function done(v) { document.removeEventListener('keydown', key, true); back.remove(); resolve(v); }
+      document.addEventListener('keydown', key, true);
+      document.body.append(back);
+      okB.focus();
+    });
+  }
+  const tell = text => ask(text, { cancel: '' });
   const refreshAll = () => all.forEach(c => c.update());
-  return { el, slider, toggle, select, button, breakRow, section, refreshAll };
+  return { el, slider, toggle, select, button, breakRow, section, refreshAll, ask, tell };
 })();

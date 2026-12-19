@@ -1,18 +1,51 @@
 
-function rebuild(){
-  try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
+// 生成は「骨格（このスレッド）→ 枝のメッシュ（Worker、131-mesh-worker.js）→ 葉・影（このスレッド）」の順。
+// メッシュを待つ間も画面は動く。待っている間に次の生成が始まったら、古い結果は捨てて null を返す。
+// それまでは前の木を表示したままにし、tree も完成してから入れ替える。
+let buildRun = 0;
+// 人型は最初の視点から見て右側の、いちばん外まで伸びた枝先の真下（樹冠の端）に立たせる。幹を隠さず、枝張りと比べやすい。
+// 骨格だけで決まるので、軽い表示の時点（起動直後を含む）で置いておく
+function placePerson(t){
+  let r = t.rad[0] * 3 + 1.2;
+  for (let i = 0; i < t.n; i++) r = Math.max(r, 0.85 * t.px[i] - 0.55 * t.pz[i]);
+  person.position.set(0.85 * r, 0, -0.55 * r);
   shadowDirty = true;
+}
+async function rebuild(){
+  const run = ++buildRun;
+  try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
   const t0 = performance.now();
   const Q = derive(P);
-  tree = generate(Q);
+  const next = generate(Q);
+  next.rig = windRigOf(next);   // 風の骨（幹と主枝）
+  const t1 = performance.now();
+  busy(true, '枝のメッシュを作成中…');
+  // 成長の再生中は前の年の木を残したまま次へ進む（毎年骨格に切り替わるとちらつく）
+  if (!playback) {
+    treePreview.show(next, undefined, Q);
+    placePerson(next);
+    // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
+    if (wantFrame) {
+      let top = 0, w = 0;
+      for (let i = 0; i < next.n; i++) { top = Math.max(top, next.py[i]); w = Math.max(w, Math.abs(next.px[i]), Math.abs(next.pz[i])); }
+      frameTree(top, w * 2 + P.leafSize * 2); wantFrame = false;
+    }
+    // 同じスレッドでメッシュを作るときは画面が止まるので、先に骨格を1回描いておく
+    if (!meshBuilder.inWorker) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+    if (run !== buildRun) return null;
+  }
+  const geo = await meshBuilder.build(next, Q);
+  if (run !== buildRun) { geo.dispose(); return null; }
+  const t2 = performance.now();
+  tree = next;
+  treePreview.clear();
+  shadowDirty = true;
   TC.contacts(tree.contacts);
   if(ground.material.userData.soilRadius) ground.material.userData.soilRadius.value=Math.max(0.35,tree.rad[0]*5.2);
-  const t1 = performance.now();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   clearLeafChunks();
   if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
-  tree.rig = windRigOf(tree);   // 風の骨（幹と主枝）
-  trunk = new THREE.SkinnedMesh(woodRenderUV(buildBranches(tree, Q)), barkMat);
+  trunk = new THREE.SkinnedMesh(geo, barkMat);
   rootEditor.sync();
   windAttach(trunk, tree.rig);
   trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);
@@ -50,7 +83,7 @@ function rebuild(){
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
-  person.position.set(w * 0.5 + 1.2, 0, w * 0.15);
+  placePerson(tree);
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
   const span=a=>a.reduce((s,x)=>Math.max(s,x),-Infinity)-a.reduce((s,x)=>Math.min(s,x),Infinity);
   const crownWidth=Math.max(span(tree.px),span(tree.pz));
@@ -59,27 +92,61 @@ function rebuild(){
   const tris=triangles(trunk.geometry);
   const canopyTris=leaves ? triangles(leaves.geometry)*leaves.count : 0;
   measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m　△ '+(tris+canopyTris).toLocaleString('ja-JP');
-  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '）']];
+  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '・枝 ' + Math.round(t2 - t1) + (meshBuilder.inWorker ? '' : '・同じスレッド') + '）'], ['別スレッド', meshWorkerInfo.status]];
   if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
   $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
   return top;
 }
 
 // 木の全体が画面に収まる斜め前からの視点（140-ui.js の「全体」ボタンでも使う）
-function frameTree(top){
-  controls.target.set(0, top * 0.5, 0);
-  const d = Math.max(top, tree.width) * 2.1 * Math.max(1, 0.72 / camera.aspect);
-  camera.position.set(d * 0.55, top * 0.35, d * 0.85);
+function frameTree(top, width = tree.width){
+  // 木（高さ top・幅 width）が画面に収まる最短の距離を、縦横の画角から求める。少しだけ余白を残す
+  const h = top / 2, w = width / 2;
+  const v = THREE.MathUtils.degToRad(camera.fov) / 2, hz = Math.atan(Math.tan(v) * camera.aspect);
+  const d = Math.max(h / Math.tan(v), w / Math.tan(hz)) * 1.08 + w * 0.6;   // 奥行き（樹冠の手前側）のぶんを足す
+  // 目の高さは以前と同じ樹高の35%（中心より少し下から、わずかに見上げる）。水平方向は斜め前
+  const dir = new THREE.Vector3(0.55, 0, 0.85).normalize();
+  controls.target.set(0, h, 0);
+  camera.position.copy(controls.target).addScaledVector(dir, d);
+  camera.position.y = top * 0.35;
   controls.update();
 }
-let pending = 0;
+// 状態バーの「生成中」の表示と中止ボタン
+function busy(on, text){
+  $('busy').classList.toggle('on', on);
+  if (text) $('busytext').textContent = text;
+}
+let pending = 0, wantFrame = false;
 function schedule(frame){
+  editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
+  if (typeof candidates !== 'undefined' && !playback) candidates.sync();   // 候補の一覧（165）
   clearTimeout(pending);
-  $('busy').classList.add('on');
-  pending = setTimeout(() => requestAnimationFrame(() => {
-    const top = rebuild();
-    $('busy').classList.remove('on');
-    if (frame) frameTree(top);
+  wantFrame ||= frame;
+  busy(true, '骨格を計算中…');
+  pending = setTimeout(() => requestAnimationFrame(async () => {
+    try {
+      const top = await rebuild();
+      if (top === null) return;   // 新しい生成に置き換わった
+      busy(false);
+      const note = editHistory.takeNote(); if (note) $('msg').textContent = note;
+      if (wantFrame) frameTree(top);
+      wantFrame = false;
+      treePreview.warm();
+    } catch (e) {
+      if (e === BUILD_CANCELLED) return;
+      console.error(e); busy(false); wantFrame = false; treePreview.clear();
+      $('msg').textContent = '生成できませんでした：' + e.message;
+    }
   }), 30);
+}
+// 中止：作りかけのメッシュを捨て、前の木を表示したままにする
+function cancelBuild(){
+  clearTimeout(pending);
+  buildRun++; wantFrame = false;
+  meshBuilder.cancel();
+  treePreview.clear();
+  stopGrowth(false);
+  busy(false);
+  $('msg').textContent = '生成を中止しました。表示は前の木のままです';
 }
 

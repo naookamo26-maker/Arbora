@@ -47,23 +47,30 @@
 | `070-tessera-graphs.js` | Tessera 形式のマテリアルグラフ（TX・barkGraph・leafGraph） |
 | `080-wind.js` | 風の頂点シェーダー（windPatch）。細い枝と葉のそよぎ、葉が乗る骨の行列の読み出し |
 | `085-wind-bones.js` | 風の骨（windRigOf・windSkeletonOf・windAttach・windUpdate）。幹と主枝を骨で揺らす |
+| `086-bark-pattern.js` | 樹皮の模様の高さ場（BARK2・BARK2_OF）。枝メッシュの樹皮変位とテクスチャの両方で使うので、別スレッドでも読めるよう 08x に置く |
+| `087-skeleton.js` | 骨格を節間ごとの円柱の行列にする（skeletonMatrices）。軽い表示用で、Worker と画面側の両方で使う |
 | `085-bark-joint.js` | 枝の付け根で親の樹皮の模様を混ぜるシェーダー（jointPatch。windPatch を包む） |
 | `090-scene.js` | レンダラー・カメラ・HDRI・空・地面・人 |
-| `100-materials.js` | 樹皮・葉のマテリアル、樹皮テクスチャ生成（BARK2・Worker）、applyTextures |
+| `100-materials.js` | 樹皮・葉のマテリアル、樹皮テクスチャ生成（Worker）、applyTextures |
 | `110-leaf-shapes.js` | 樹種ごとの葉の形、写真の葉、小枝（twigGeo）、葉のチャンク、葉の色 |
 | `120-ao.js` | 樹冠の自己遮蔽の焼き込み（bakeAO） |
-| `130-rebuild.js` | rebuild・schedule（生成の実行と統計表示） |
+| `130-rebuild.js` | rebuild・schedule（生成の実行と統計表示）、busy（状態バーの進行表示）、cancelBuild（中止） |
+| `131-mesh-worker.js` | 枝メッシュを別スレッドで作る（meshBuilder）。使えないときや失敗したときは同じスレッドで作る |
+| `132-tree-preview.js` | スライダーをドラッグしている間・生成の途中・成長の再生中の軽い表示（treePreview）。骨格を節間ごとの円柱で、葉・花を本番と同じ配置の色だけの板で見せる |
 | `135-ui-kit.js` | パラメータ欄の部品（スライダー・数値入力・切替・選択・ボタン・折り畳み）。標準値と違う項目に印を付け、項目ごとに標準へ戻せる |
 | `140-ui.js` | モード（生成・幹・樹冠・根・環境）とパラメータ欄、ツールバーのファイル操作、視点ボタン、状態バーの詳細、使い方 |
+| `145-history.js` | 戻す・やり直す（editHistory）と自動保存、最近のシード、主根を編集したシードから離れるときの確認 |
 | `150-sketch.js` | 樹冠の輪郭スケッチ |
 | `155-trunk-curve.js` | 幹のカーブ編集（3Dビューで制御点をドラッグ。TC） |
 | `160-playback.js` | 「別の種で生成」「成長を再生」 |
-| `180-loop.js` | 描画ループと起動 |
+| `165-candidates.js` | 「候補」：シード違いの候補を Worker で骨格と葉の位置だけ作り（087 `thumbData`、src/worker/mesh.js の thumb）、最初の視点から見た2Dの絵を同じ縮尺で並べる。押すとそのシードにする |
+| `180-loop.js` | 描画ループと起動。何も変わらないフレームは描かない（シーンの指紋とカメラの差で判定。操作直後と2秒ごとは描く）。風だけのときは30／15コマに間引き、重い木ではカメラ操作中だけ解像度を0.6倍に下げる。描画に効く変化を指紋で拾えない形で加えたら `invalidate()` を呼ぶ |
 
 - `src/offline/index.html`：オフライン版 Artifact のダウンロード用ページ。
 - `assets/hdri/`：空の HDR を RGBE 形式で PNG にしたもの（Poly Haven、CC0）。
 - `assets/leaf/`：LeafSet024 の葉テクスチャ（ambientCG、CC0。gray・normal・rough）。
 - `assets/textures/`：Tessera で作った樹皮・葉のテクスチャと作例（参考素材。アプリからは読んでいない。Tessera ツール側は別スレッドの担当）。
+- `src/worker/mesh.js`：枝メッシュ用の Worker の本体。ビルド時に three.js と 01x〜08x のファイルの後ろへつないで1つの Worker にする。
 - `tools/build.py`：ビルド（本体とオフライン版）。
 - `tools/mk2.sh`：headless Chrome で描画を確認するスクリプト。
 - `tools/leaf_prep.py`：葉テクスチャの前処理（輪郭は K=12 点）。
@@ -601,3 +608,22 @@ npm run build、check-wood.cjs 通常と --uv-matrix（4樹種×3シード）、
 
 045-limbs.js の refineCherryDiameter は既存の長枝補強と枝間隔の調整後に適用する。標準倍率では半径6.5cm以下、または枝先までの実長が直径の40倍以上の節を保護する。これは造形用の閾値。分岐の断面積比は1.08を目安に、保護径と親から子への細りを優先する。幹の付け根は固定。樹皮の変位後に強い折り返しを検出した桜の局所だけを relaxBarkFolds で補正する。
 標準50年・7784は骨格の胸高直径67.8→66.2cm、第一分岐の面積比1.29→1.10、直後の第二分岐は1.32→1.23。追加の減径前後は node tools/check-cherry-diameter.cjs で7784・12・17を比較し、主枝4mの細りは node tools/check-habit.cjs で確認する。
+
+## 生成の待ち時間（U2）
+
+時間の大半（サクラ7784の50年で約10秒のうち8秒強）は buildBranches、中でも 052-junction の枝分かれの面づくりにかかる。これを Worker に移し、生成中も画面を回せるようにした。骨格の generate は短い（成長の結果が残っていれば 0.1 秒以下）ので同じスレッドのまま。
+
+- 渡し方：木は structuredClone で送り、P は値のコピーを送る。Q は関数を含むので Worker 側で derive し直す。tree.growth の関数は列挙されないプロパティにしてあり（047 の growthFns）、Worker 側で付け直す。Worker が返すのはジオメトリ（配列は転送）と buildBranches が木に足す swA・swB・mainRoots・rootContacts・rootInfo。Vector3 はただのオブジェクトで届くので 131 で戻す。
+- 本体は MESH_WORKER に CDN の URL を持ち、起動時に「モジュール Worker で import」→「gzip＋base64 で埋め込んだ three.js（約0.2 MB）を展開して通常の Worker に入れる」の順に試す（スマホの Claude アプリ内では Worker の import も fetch も CDN に届かず「同じスレッド」になっていた）。オフライン版は three.js を埋め込んだ通常の Worker。どちらも単体の HTML のまま。Worker の起動（131 の startMeshWorker）は枝メッシュと軽い表示で共通で、うまくいった方法を覚えておく。統計の「別スレッド」の行に、動いている方法か使えない理由を出す。
+- 状態バーに「枝のメッシュを作成中…」と「中止」。中止すると作りかけを捨てて前の木のまま。次の生成で Worker を作り直す。Worker が使えないときは同じスレッドで作り、統計の生成時間に「同じスレッド」と出る。
+- 検査：node tools/check-mesh-worker.cjs（4樹種で、別の実行環境に木と P だけを渡して作った枝メッシュが一致するか）。headless Chrome で既定の木の頂点が変更前と一致、生成中に長い処理が増えないこと、中止・再生成・成長の再生・スマホ表示を確認。
+- スライダーを動かしている間の軽い表示（132-tree-preview.js）：骨格が変わるスライダー（140-ui.js の SKELETON_KEYS）をドラッグしている間、同じ Worker のソースから作った2つ目の Worker で generate だけを行い、節間ごとの円柱の行列を返して InstancedMesh で描く。本番の枝・葉は隠す。P は書き換えず、ドラッグ中の値を重ねた写しを送る。依頼は1つずつで、待つのは最新の値だけ。本番の木ができたら（rebuild の入れ替え時）・中止したら消す。値を戻して離したときはすぐ消す。本番の生成のあとに同じ値で骨格を作っておき（warm）、Worker の中の成長の結果を温めておく。Worker が起動の合図を6秒以内に返さない・止まったときは画面側で作る（1フレームに1回、最新の値だけ）。ただし成長のやり直しになる樹齢・シード・密度は画面が止まるので、その旨を状態バーに出して離したときの生成だけにする。枝メッシュの Worker も起動の合図を8秒待って、来なければ同じスレッドで作る。
+- ふつうの生成（起動直後・別のシード・樹種など）でも、骨格ができた時点で同じ表示を出し（treePreview.show）、視点もそこで合わせる。完成を待つ間にカメラを動かしても戻さない。同じスレッドでメッシュを作るときは、その前に1フレーム描かせる。成長の再生（160）は、途中の年は generate だけをこのスレッドで行い（成長の結果は続きから計算）、骨格の軽い表示で進める。最後の年だけ rebuild で完成した木を作る。停止すると元の樹齢の木を作る。樹高などは骨格の計算が 0.1 秒以下、樹齢・密度・シードは成長をやり直すので 1 秒前後。
+
+## 履歴と自動保存（U3）
+
+145-history.js。schedule（130）のたびに treeProject.snapshot()（樹形の値＋全樹種の編集の JSON 文字列）を取り、前と違えば履歴に積む（100手）。環境（風・光）とカメラは含めない。戻す・やり直すでは編集パネルを閉じてから読み込む（パネルの中の履歴とずれるため）。Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y（数値入力の中では効かない）。
+
+軽い表示の葉・花（132）：leafMatrices（060）で本番と同じ配置を求め、葉の形の外接矩形の8割の板を置く。色は葉の色、サクラ満開は薄いピンク。Worker では葉の形（110）を作れないので、葉1つの三角形数（leafMatrices の上限計算に使う）を画面側から渡す。
+
+自動保存は最初の変更から（開いただけでは保存しない）。保存先は localStorage（キー arbora.autosave.v1）。使えないときは Artifact の db の data/users/<id>/autosave（db と user の宣言が要る。届くのは非同期なので、まだ操作していなければ届いた時点で読み込んで作り直す）。どちらもなければ保存しない。「編集データ」の「最初からやり直す」で消せる。最近のシードは樹種ごとに8つで、自動保存に含む。
