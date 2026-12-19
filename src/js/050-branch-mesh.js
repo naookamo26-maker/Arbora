@@ -60,10 +60,11 @@ function buildBranches(T, p){
     // 先端を閉じる
     const last = pts[pts.length-1], dirEnd = last.clone().sub(pts[pts.length-2]).normalize();
     const wound=T.broken?.get(nodeOf.get(last));
+    const prune=T.pruneTips?.get(s);
     const dry=T.deadWood?.has(s);
     const fracture=wound || (dry && !T.kids[nodeOf.get(last)].length ? {year:T.deadWood.get(s)} : null);
     const cutRadius=rs[rs.length-1];
-    pts.push(last.clone().addScaledVector(dirEnd, fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
+    pts.push(last.clone().addScaledVector(dirEnd, prune ? cutRadius*.01 : fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
     // ルートフレア：樹種の強さ × 樹齢で育つ。根元を細かく刻み、地中へ少し埋めて地面との継ぎ目を隠す
     let FL = null;
     if (parent < 0) {
@@ -165,7 +166,7 @@ function buildBranches(T, p){
             nA.push(PA[0].map((v, c) => v + (PA[1][c] - v) * u)); nB.push(PB[0].map((v, c) => v + (PB[1][c] - v) * u));
           }
           pts.splice(0, 1, ...nP); rs.splice(0, 1, ...nR); PA.splice(0, 1, ...nA); PB.splice(0, 1, ...nB);
-          // 付け根の暗い筋。主幹以外の枝では弱くする（暗い輪が帯のように目立ったため）
+          // 枝の襟に加えた断面数を保持する。
           collarRings = 1 + ins.length;
           J = { PF, c: W.c, L0: 0, Lb: pts[0].distanceTo(pts[collarRings - 1]) + rb * 1.5 };
         }
@@ -195,7 +196,7 @@ function buildBranches(T, p){
 
     }
     // 太い幹と枝は、節の間を曲線（Catmull-Rom）で2〜3分割して、折れ線のカクつきをなくす
-    if (rs[0] >= 0.08 && pts.length > 2) {
+    if (!prune && rs[0] >= 0.08 && pts.length > 2) {
       const i0 = W ? collarRings - 1 : J ? 4 : 0;
       const nP = pts.slice(0, i0 + 1), nR = rs.slice(0, i0 + 1), nA = PA.slice(0, i0 + 1), nB = PB.slice(0, i0 + 1);
       const cr = (a, b, c, d, t) => { const t2 = t * t, t3 = t2 * t; return 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3); };
@@ -235,9 +236,21 @@ function buildBranches(T, p){
       }
       for (const [dst, src] of [[pts, nP], [rs, nR], [PA, nA], [PB, nB]]) { dst.length = 0; dst.push(...src); }
     }
+    // 枝の外周から木口へ折り返す断面を共有する。切り口の平面は固定し、縁から巻き込む。
+    const capStart=pts.length-2;
+    const cap=prune && pruningProfile(prune);
+    if(cap){
+      const endA=PA.pop(),endB=PB.pop();
+      pts.pop(); rs.pop();
+      for(const [advance,scale] of cap.slice(1)){
+        pts.push(last.clone().addScaledVector(dirEnd,advance*cutRadius));
+        rs.push(cutRadius*scale);
+        PA.push(endA); PB.push(endB);
+      }
+    }
     // 軽量化(1)：細い小枝は区間を粗くする（節を1つおきに間引く。根元と先端は残す）
     const r0 = rs[0];
-    if (!FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
+    if (!prune && !FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
       const keep = pts.map((_, i) => i === 0 || i >= pts.length - 2 || i % 2 === 0);
       for (const arr of [pts, rs, PA, PB]) { const f = arr.filter((_, i) => keep[i]); arr.length = 0; arr.push(...f); }
     }
@@ -245,7 +258,7 @@ function buildBranches(T, p){
     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
     const segThick = Math.min(p.radial * 2, Math.max(5, Math.round(2 * Math.PI * r0 / 0.08)));
     const baseSegments = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
-    const seg=sites?.length ? Math.max(baseSegments,FL?64:36) : baseSegments;
+    const seg=prune ? 24 : sites?.length ? Math.max(baseSegments,FL?64:36) : baseSegments;
     if (parent < 0) trunkSeg = seg;
     // 幹と太い枝の凸凹：実際の幹は同じ太さの円柱ではなく、ふくらみやくびれ、断面のゆがみ（楕円や稜）がある。
     // (1) 長さ方向のふくらみとくびれ（太さに比例した波長の2つのノイズ）
@@ -265,6 +278,11 @@ function buildBranches(T, p){
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
       tan.subVectors(b, a).normalize();
+      // 巻き込みで断面が枝元側へ戻っても、断面の座標系を反転させない。
+      if(prune){
+        tan.copy(dirEnd);
+        if(i>=capStart) wrRings.add(i);
+      }
       // 太い下幹は節の前後にわたって断面を回す。折れの内側で隣の輪が
       // 追い越すと、根と幹の境に横向きの折り返しができる。
       if(s===0 && FL?.hasRoots && p.rootSurface==='ground' && pts[i].y<6*maxR && tan.y>0){
@@ -409,6 +427,9 @@ function buildBranches(T, p){
           rr*=1+.16*side*THREE.MathUtils.smoothstep(rs[i]/maxR,.16,.45);
         }
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
+        if(prune && i>=capStart){
+          rr=rs[i]*(1+.035*Math.sin(3*th+prune.id)+.024*Math.cos(2*th));
+        }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz;
         if (W && i < collarRings) {
           if (i === 0) { // 幹の円柱と、枝の母線の交点に置く（付け根の輪が幹の表面に沿う）
@@ -441,8 +462,13 @@ function buildBranches(T, p){
         pos.push(px, py, pz);
         nor.push(qx, qy, qz);
         swa.push(...PA[i]); swb.push(...PB[i]);
-        uvs.push(nU*0.5+(j/seg-0.5)*perimeterScale*rs[i], vlen / tileL);
-        if(endFace){
+        // 細い残枝も木口に面積のあるUVを持たせ、法線マップの接線を定義する。
+        if(prune && i>=pts.length-2) uvs.push(c*rr/tileL,sn*rr/tileL);
+        else uvs.push(nU*0.5+(j/seg-0.5)*perimeterScale*rs[i], vlen / tileL);
+        if(prune && i>=capStart+cap.length-3 && prune.opening>.1){
+          const radius=rs[i]/cutRadius;
+          uv2.push(radius*c,radius*sn,i===capStart+cap.length-3 ? 0 : -1);
+        } else if(endFace){
           // 木口のローカル座標。負の第3成分で通常の樹皮から区別する。
           const rim=i===pts.length-2 ? 1 : 0;
           uv2.push(rim*c,rim*sn,-1);
@@ -468,7 +494,8 @@ function buildBranches(T, p){
         const dT = P3(i, jp).sub(P3(i, jm)), dV = P3(Math.min(nr-1, i+1), j).sub(P3(Math.max(0, i-1), j));
         const n = dT.cross(dV).normalize(); // j が増える向き×上向き＝外向き（巻き順と合わせて確認）
         const radial = P3(i, j).sub(pts[i]);
-        if (n.dot(radial) < 0) n.negate();
+        if(prune && i>=nr-2) n.copy(dirEnd);
+        else if(!prune && n.dot(radial)<0) n.negate();
         const o = (base + i*S1 + j) * 3; nor[o] = n.x; nor[o+1] = n.y; nor[o+2] = n.z;
       }
     }
@@ -486,7 +513,7 @@ function buildBranches(T, p){
         T.rad[s] >= Math.max(0.025, maxR*0.16) ||
         (T.rad[s] >= 0.04 && T.rad[s] > T.rad[parent]*0.25));
     if (main || (limbAt.has(parent) && T.rad[s]>=Math.max(0.025,maxR*0.11))) {
-      const growFork=main && (p.species==='サクラ'||p.species==='マツ') && T.rad[s]>=maxR*.26;
+      const growFork=!prune && main && (p.species==='サクラ'||p.species==='マツ') && T.rad[s]>=maxR*.26;
       const limb={pts,rs,seg,base,wrap:nU,growFork,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
       joins.push(limb);
       if(main) for(let node=s;node>=0;node=T.cont[node]) limbAt.set(node,limb);
@@ -494,7 +521,8 @@ function buildBranches(T, p){
     }
     for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {
       const a = base + i*S1 + j, b = a + 1, c = a + S1, d = b + S1;
-      idx.push(a, b, c, b, d, c); // 外向きが表になる巻き順
+      if(prune && i===pts.length-2) idx.push(a,b,base+(i+1)*S1);
+      else idx.push(a, b, c, b, d, c); // 外向きが表になる巻き順
     }
   }
   // 根（055-roots.js）

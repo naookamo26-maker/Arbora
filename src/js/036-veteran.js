@@ -40,6 +40,7 @@ function ageWood(T,p){
   const V=i=>new THREE.Vector3(T.px[i],T.py[i],T.pz[i]);
   const sites=[], deadWood=new Map(), sprouts=new Set();
   T.liveNodeCount=T.n; T.wounds=sites; T.deadWood=deadWood; T.sprouts=sprouts;
+  T.pruneTips=new Map();
   const cuts=T.scars.slice().sort((a,b)=>Number(b.pruned)-Number(a.pruned) ||
     T.rad[b.node]*b.life-T.rad[a.node]*a.life);
   for(const a of cuts){
@@ -81,6 +82,16 @@ function ageWood(T,p){
     const {node:i,out,axis,center,size,elapsed}=w;
     const side=axis.clone().cross(out), R=rng(p.seed*113+w.id*2927);
     const sign=R()<.5?-1:1;
+    if(w.pruned){
+      // 枝の角度を残し、急な枝でも木口の下端が親の中に埋まらないようにする。
+      const tilt=THREE.MathUtils.clamp(new THREE.Vector3(w.x,w.y,w.z).dot(axis),-.55,.65);
+      const direction=out.clone().multiplyScalar(Math.sqrt(1-tilt*tilt)).addScaledVector(axis,tilt);
+      const radius=Math.min(.44*T.rad[i],.78*size);
+      const clearance=radius*(1.92-.52*w.close+.55*Math.abs(tilt));
+      const cut=V(i).addScaledVector(direction,(T.rad[i]+clearance)/direction.dot(out));
+      w.tip=add(i,cut,radius,false,false);
+      T.pruneTips.set(w.tip,w);
+    }
     if(!w.pruned && dry<2 && w.life>=6 && elapsed<18+R()*9){
       // 脱落前の枯れ枝は短い側枝を残し、時間とともに短くなる。
       w.dry=true; dry++;
@@ -103,12 +114,15 @@ function ageWood(T,p){
     if(p.needle || buds>=2 || elapsed<1 || elapsed>32 || (!w.pruned && w.life<9)) continue;
     w.bud=true; buds++;
     const length=(.16+.68*THREE.MathUtils.smoothstep(elapsed,0,9))*(.7+.5*R());
+    // 剪定後の芽は残った枝の襟から立ち上がる。
+    const base=w.pruned ? V(i).lerp(V(w.tip),.82) : center;
+    const width=w.pruned ? radii[w.tip-T.liveNodeCount] : size;
     let q=i;
     for(let k=0;k<=4;k++){
       const t=k/4;
-      const pt=center.clone().addScaledVector(side,sign*(size*.93+length*.25*t))
-        .addScaledVector(out,length*(.55*t-.22*t*t)+size*.12);
-      pt.y+=length*(.28*t+.61*t*t)+size*.32;
+      const pt=base.clone().addScaledVector(side,sign*(width*.93+length*.25*t))
+        .addScaledVector(out,length*(.55*t-.22*t*t)+width*.12);
+      pt.y+=length*(.28*t+.61*t*t)+width*.32;
       q=add(q,pt,.003+length*.014*(1-t),false,k>0);
       if(k>=2) sprouts.add(q);
     }
