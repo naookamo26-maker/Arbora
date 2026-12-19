@@ -1,4 +1,4 @@
-$('regen').onclick = () => { P.seed = 1 + Math.floor(Math.random() * 9998); applyTreeChange(); };
+$('regen').onclick = () => editHistory.changeSeed(1 + Math.floor(Math.random() * 9998));
 $('regen').disabled = false;
 // 再生中の木を切り替えたら、予約済みのフレームから新しい樹齢を上書きしない。
 let playback = null;

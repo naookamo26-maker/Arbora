@@ -96,7 +96,8 @@ K.select(generateUI,P,'species',{label:'樹種',options:Object.keys(SPECIES),onC
   applyTreeChange(true);
 }});
 const ageCtl=slider(generateUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(true),1);
-slider(generateUI,'seed',1,9999,'シード',()=>applyTreeChange(),1,false);
+slider(generateUI,'seed',1,9999,'シード',()=>editHistory.seedSlid(),1,false);
+generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
 slider(generateUI,'density',0.5,1.6,'枝の密度',reF);
 K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:reF});
 const blossomCtl=K.toggle(generateUI,P,'blossom',{label:'満開にする（サクラ）',onChange:()=>{syncOptions();re();}});
@@ -105,12 +106,13 @@ slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
 slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
 resetButton(sizeUI,['heightScale','widthScale','density']);
 const dataUI=K.section(generateUI,'編集データ',{open:false});
-dataUI.append(K.el('p',{className:'hint',textContent:'幹・樹冠・根の編集は樹種ごと・シードごとに残ります。ページを閉じると消えるので、PCでは「保存」でJSONに残してください。'}));
+dataUI.append(K.el('p',{className:'hint',textContent:'幹・樹冠・根の編集は樹種ごと・シードごとに残ります。作業は自動で保存され、開き直すと続きから始まります。別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
 const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',()=>{
   if(!confirm(P.species+'の全シードの根・幹・樹冠の編集を消しますか？')) return;
   treeProject.clear();
   applyTreeChange();
 });
+K.button(dataUI,'最初からやり直す（自動保存を消す）',()=>editHistory.reset());
 
 /* ---------- 幹 ---------- */
 const trunkUI=UI.mode('trunk','幹','幹の太さと曲がりを決め、カーブで大きなラインを描きます。');

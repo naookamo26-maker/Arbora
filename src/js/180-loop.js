@@ -16,4 +16,5 @@ renderer.setAnimationLoop(t => {
 });
 setHDRI(P.hdri);
 UI.start();
+editHistory.start();   // 前回の作業があれば読み込む
 schedule(true);

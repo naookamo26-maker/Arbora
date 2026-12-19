@@ -103,6 +103,7 @@ function busy(on, text){
 }
 let pending = 0, wantFrame = false;
 function schedule(frame){
+  editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
   clearTimeout(pending);
   wantFrame ||= frame;
   busy(true, '骨格を計算中…');
@@ -111,6 +112,7 @@ function schedule(frame){
       const top = await rebuild();
       if (top === null) return;   // 新しい生成に置き換わった
       busy(false);
+      const note = editHistory.takeNote(); if (note) $('msg').textContent = note;
       if (wantFrame) frameTree(top);
       wantFrame = false;
       treePreview.warm();
