@@ -1,4 +1,4 @@
-/* ---------- スライダーを動かしている間の軽い表示 ----------
+/* ---------- スライダーを動かしている間の簡易表示 ----------
    木の形を変えるスライダーをドラッグしている間は、骨格（generate）だけを Worker で作り、
    節間ごとの細い円柱で表示する。枝のメッシュ・葉・根は作らないので、骨格が使い回せる値なら
    0.1秒ほどで追従する（樹齢・密度・シードは成長をやり直すので1秒ほど）。
@@ -10,11 +10,11 @@
 const treePreview = (() => {
   let inflight = null, worker = null, broken = !MESH_WORKER, localTimer = 0, seq = 0, sentId = 0, valid = 0, waiting = null, mesh = null;
   const HEAVY = new Set(['age', 'seed', 'density']);   // 成長のやり直しになる値
-  const NOTE = '軽い表示中。離すと木を作り直します';
-  const NONE = 'この値は軽い表示が使えません。離すと木を作り直します';
-  const BUILDING = '軽い表示中。枝と葉を作っています…';
-  const GROWING = '成長を再生中（軽い表示）';
-  const WAIT = '軽い表示を準備中…（離すと木を作り直します）';
+  const NOTE = '簡易表示中。離すと木を作り直します';
+  const NONE = 'この値は簡易表示が使えません。離すと木を作り直します';
+  const BUILDING = '簡易表示中。枝と葉を作っています…';
+  const GROWING = '成長を再生中（簡易表示）';
+  const WAIT = '簡易表示を準備中…（離すと木を作り直します）';
   const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 });
   let starting = false;
@@ -26,7 +26,7 @@ const treePreview = (() => {
       if (!w) { fail(); return; }
       worker = w;
       w.onmessage = received;
-      w.onerror = e => { e.preventDefault?.(); console.error('軽い表示の Worker が止まりました', e.message); fail(); };
+      w.onerror = e => { e.preventDefault?.(); console.error('簡易表示の Worker が止まりました', e.message); fail(); };
       if (waiting) send();
     });
   }
@@ -147,7 +147,7 @@ const treePreview = (() => {
     waiting = null; valid = seq;
     if (!changed) clear();
   }
-  // 本番の木ができた・中止した：軽い表示を消して、本番の木を見せる
+  // 本番の木ができた・中止した：簡易表示を消して、本番の木を見せる
   function clear(){
     waiting = null; valid = seq;
     if (mesh) mesh.visible = false;

@@ -78,7 +78,7 @@ function applyTreeChange(keepNewAge=false){
 }
 // 標準値は樹種ごとの初期値（010-params.js の speciesDefaults）
 const def=key=>()=>speciesDefaults(P.species)[key];
-// 骨格か葉の配置が変わる値は、ドラッグ中に軽い表示で追従する（132-tree-preview.js）。節・樹皮・根は対象外
+// 骨格か葉の配置が変わる値は、ドラッグ中に簡易表示で追従する（132-tree-preview.js）。節・樹皮・根は対象外
 const SKELETON_KEYS=new Set(['age','seed','density','heightScale','widthScale','trunkThick','trunkBend','crownDepth','branchDrop','leafAmount','leafSize']);
 const slider=(page,key,min,max,label,onChange=re,step=0.01,useDefault=true)=>
   K.slider(page,P,key,{min,max,step,label,onChange,onDrag:SKELETON_KEYS.has(key)?treePreview.drag(key):null,def:useDefault?def(key):null});
@@ -153,17 +153,19 @@ outlineUI.append($('sketch'));
 const rootsUI=UI.mode('roots','根','根張りと地表への露出を決め、主根を1本ずつ調整します。');
 K.toggle(rootsUI,P,'roots',{label:'根を表示',onChange:()=>{rootEditor.close();syncOptions();re();}});
 const rootCtls=[slider(rootsUI,'rootThick',0.2,3,'根張り'),slider(rootsUI,'rootExpose',0,3,'根の露出')];
-slider(rootsUI,'groundRelief',0,1,'地面の起伏');
 const rootEditUI=K.section(rootsUI,'主根の編集');
 const rootBtn=K.button(rootEditUI,'主根を編集',()=>{ TC.close(); SK.close(); UI.reveal('roots',rootEditUI); rootEditor.open(); },{main:true});
 
 /* ---------- 環境 ---------- */
-const sceneUI=UI.mode('scene','環境','風・光・表示を調整します。保存する木の設定には含まれません。');
+const sceneUI=UI.mode('scene','環境','地面・風・光・表示を調整します。地面の起伏は根の形に効くので木の設定として保存し、風・光・表示は保存しません。');
 K.toggle(sceneUI,P,'person',{label:'人型（1.7m）',onChange:v=>{person.visible=v;shadowDirty=true;}});
 K.toggle(sceneUI,P,'textures',{label:'樹皮と葉の質感',onChange:re});
 K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:applyBackground});
 K.select(sceneUI,P,'hdri',{label:'環境光',options:Object.keys(HDRIS),onChange:setHDRI});
 K.slider(sceneUI,P,'envLight',{min:0,max:2,label:'光の強さ',onChange:v=>envProbe.intensity=v});
+// 地面の起伏：根は地面に沿って伸びる（055-roots.js の ROOT_SURFACES.ground）ので、変えると根を作り直す
+const groundUI=K.section(sceneUI,'地面');
+slider(groundUI,'groundRelief',0,1,'地面の起伏');
 const windUI=K.section(sceneUI,'風');
 K.toggle(windUI,P,'windOn',{label:'風揺れ',onChange:v=>{U.uWind.value=v?P.wind:0;shadowDirty=true;}});
 K.slider(windUI,P,'wind',{min:0,max:2,label:'強さ',onChange:v=>{U.uWind.value=P.windOn?v:0;shadowDirty=true;}});

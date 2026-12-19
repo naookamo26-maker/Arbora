@@ -22,13 +22,16 @@ $('play').onclick=()=>{
     // 途中で作れない年があっても、ボタンが「停止」のまま固まらないように元へ戻す
     try {
       if(y<=run.end){
-        // 途中の年は骨格と葉の配置だけを作って軽い表示で見せる（枝のメッシュ・本番の葉は作らない）。成長の結果は続きから計算する
+        // 途中の年は骨格と葉の配置だけを作って簡易表示で見せる（枝のメッシュ・本番の葉は作らない）。成長の結果は続きから計算する
         const Q=derive(P), t=generate(Q);
         if(playback!==run) return;
         treePreview.show(t, treePreview.GROWING+'　'+P.age+' 年', Q);
-      } else if(await rebuild()===null || playback!==run) return;   // 最後の年だけ完成した木。別の操作で置き換わったら終わる
+      } else if(await rebuild()===null || playback!==run){   // 最後の年だけ完成した木。別の操作で置き換わったら終わる
+        if(playback===run) stopGrowth(false);
+        return;
+      }
     } catch (e) {
-      if(e===BUILD_CANCELLED) return;
+      if(e===BUILD_CANCELLED){ if(playback===run) stopGrowth(false); return; }   // 中止しても「停止」のまま残さない
       console.error(e); $('msg').textContent='成長の再生を続けられませんでした：'+e.message; stopGrowth(); schedule(false); return;
     }
     if(y>run.end){ busy(false); stopGrowth(); }   // rebuild を直接呼んでいるので、状態バーの表示はここで消す

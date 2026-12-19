@@ -4,7 +4,7 @@
 // それまでは前の木を表示したままにし、tree も完成してから入れ替える。
 let buildRun = 0;
 // 人型は最初の視点から見て右側の、いちばん外まで伸びた枝先の真下（樹冠の端）に立たせる。幹を隠さず、枝張りと比べやすい。
-// 骨格だけで決まるので、軽い表示の時点（起動直後を含む）で置いておく
+// 骨格だけで決まるので、簡易表示の時点（起動直後を含む）で置いておく
 function placePerson(t){
   let r = t.rad[0] * 3 + 1.2;
   for (let i = 0; i < t.n; i++) r = Math.max(r, 0.85 * t.px[i] - 0.55 * t.pz[i]);
@@ -123,6 +123,9 @@ function busy(on, text){
 }
 let pending = 0, wantFrame = false;
 function schedule(frame){
+  // 成長の再生中に値を変えたら、再生をやめて元の樹齢で作り直す（再生の最後の年の生成は rebuild を直接呼ぶので、ここは通らない）。
+  // やめないと、作りかけの最後の年が中止されたまま再生中の印が残り、簡易表示も候補の更新も止まっていた
+  if (playback) stopGrowth();
   editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
   if (typeof candidates !== 'undefined' && !playback) candidates.sync();   // 候補の一覧（165）
   clearTimeout(pending);
