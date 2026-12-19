@@ -10,7 +10,14 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   const {P,treeProject:project,speciesDefaults,make}=fresh();
   Object.assign(P,{species},speciesDefaults(species));
   const initial=make();
+  const old=JSON.parse(project.save());
+  delete old.base.barkRelief;
+  P.barkRelief=0;
+  project.restore(JSON.stringify(old));
+  assert.equal(P.barkRelief,1);
+  P.barkRelief=1.6;
   project.restore(project.save());
+  assert.equal(P.barkRelief,1.6);
   compare(initial,make());
   const legacy={
     trunkCurveRest:[[0,0,0],[0,3,0],[0,9,0]],trunkCurve:[[0,0,0],[1,3,0],[2,9,1]],

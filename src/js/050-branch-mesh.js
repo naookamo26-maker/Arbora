@@ -462,7 +462,7 @@ function buildBranches(T, p){
     }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
-      trunkGrid = {pts, rs, seg, base, wrap:nU, tile:tileL, barkStrength:pineAge*Math.min(1.25,relief/3), buried:!!FL?.hasRoots};
+      trunkGrid = {pts, rs, seg, base, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
         formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)));
@@ -474,7 +474,8 @@ function buildBranches(T, p){
         T.rad[s] >= Math.max(0.025, maxR*0.16) ||
         (T.rad[s] >= 0.04 && T.rad[s] > T.rad[parent]*0.25));
     if (main || (limbAt.has(parent) && T.rad[s]>=Math.max(0.025,maxR*0.11))) {
-      const limb={pts,rs,seg,base,wrap:nU,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
+      const growFork=main && (p.species==='サクラ'||p.species==='マツ') && T.rad[s]>=maxR*.26;
+      const limb={pts,rs,seg,base,wrap:nU,growFork,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
       joins.push(limb);
       if(main) for(let node=s;node>=0;node=T.cont[node]) limbAt.set(node,limb);
       continue;

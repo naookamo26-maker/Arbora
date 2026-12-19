@@ -29,3 +29,18 @@ assert.deepEqual([...maps.N],[128,128,255,255]);
 assert.deepEqual([...maps.O],[88,190,128,255]);
 assert.deepEqual([...bark.adaptMaps({baseColor,orm,roughness:baseColor,height:orm},1).O],[88,48,88,255]);
 assert.throws(()=>bark.adaptMaps({baseColor},2),RangeError);
+
+// 樹皮の高さは樹種ごとに異なり、UVの一周で同じ値に戻る。
+const junction=fs.readFileSync(__dirname+'/../src/js/052-junction.js','utf8');
+const sampler=new Function('THREE','BARK2',junction+'\nreturn barkHeightSampler')(require('three'),bark);
+const rms=['sakura','keyaki','sugi','matsu'].map(name=>{
+  const sample=sampler(name);
+  let squares=0;
+  for(let i=0;i<128;i++) for(let j=0;j<128;j++){
+    const x=(i+.5)/128,y=(j+.5)/128,h=sample(x,y);
+    assert.equal(sample(x+1,y-1),h);
+    squares+=h*h;
+  }
+  return Math.sqrt(squares/(128*128));
+});
+assert.ok(rms[0]>0 && rms.every((r,i)=>!i || r>rms[i-1]));

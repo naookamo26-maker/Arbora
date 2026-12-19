@@ -59,3 +59,29 @@ assert.ok(lean(0,2)[0]>single(0,2)[0]+.5);
 assert.ok(Math.abs(lean(20,2)[0]-single(20,2)[0])<1e-6);
 assert.ok(Math.abs(lean(0,6)[0]-single(0,6)[0])<1e-6);
 console.log('主根の共有頂点・谷・反り・傾斜側の厚み OK');
+
+// 同じ幹径では主根、一次側根、細根の順で肥大し、先端で元の太さへ戻る。
+const growth=new Function('THREE',fs.readFileSync(__dirname+'/../src/js/055-roots.js','utf8')+'\nreturn rootGrowthFactor')(THREE);
+const gain=(R,d=0,t=1,r=.06)=>growth(R,d,t,r,.006);
+assert.equal(gain(.06),1);
+assert.ok(gain(.15)<gain(.25) && gain(.25)<gain(.34));
+assert.ok(gain(.34)>1.6 && gain(.34)>gain(.34,1) && gain(.34,1)>gain(.34,2));
+assert.equal(gain(.34,0,2),1);
+assert.equal(gain(.34,0,1,.006),1);
+console.log('幹径に連動した主根・側根の肥大と先端の減衰 OK');
+
+// 同じ太さで始まる根も、長く伸びた方は中間に太さを残す。
+const retain=new Function('THREE',fs.readFileSync(__dirname+'/../src/js/055-roots.js','utf8')+'\nreturn retainRootSection')(THREE);
+function measuredRoot(length,R,depth){
+  const rs=[.22,.16,.1,.06,.04,.025,.015,.009,.006];
+  const pts=rs.map((_,i)=>new THREE.Vector3(length*i/8,0,0));
+  retain({pts,rs,depth,y0:depth===0},R,.006);
+  assert.equal(rs.at(-1),.006);
+  assert.ok(rs.every((r,i)=>!i||r<=rs[i-1]));
+  return rs[4];
+}
+assert.ok(measuredRoot(4,.34,0)>measuredRoot(1,.34,0));
+assert.ok(measuredRoot(4,.34,1)>measuredRoot(4,.2,1));
+assert.equal(measuredRoot(4,.07,0),.04);
+assert.equal(measuredRoot(4,.34,2),.04);
+console.log('長い主根・一次側根の中間径と細根の維持 OK');
