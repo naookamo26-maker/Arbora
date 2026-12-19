@@ -150,3 +150,22 @@ body.bare #view{inset:0;width:100%;height:100%}
 .askbox p{margin:0 0 14px;line-height:1.6}
 .askbox .btnrow{justify-content:flex-end}
 button.danger{background:#b3402e;color:#fff;border-color:transparent;font-weight:700}
+/* 候補から選ぶ（165-candidates.js） */
+.cand-back{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px;background:rgb(0 0 0/.35)}
+.cand-back[hidden]{display:none}
+.cand-box{width:min(1040px,100%);max-height:100%;display:flex;flex-direction:column;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgb(0 0 0/.25)}
+.cand-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.cand-head h2{margin:0;font-size:15px;white-space:nowrap}
+.cand-status{flex:1;min-width:0;font-size:12px;color:var(--muted)}
+.cand-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px;overflow:auto}
+.cand{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px;min-height:0;height:auto;text-align:left;border-radius:10px}
+.cand.now{border-color:var(--accent);border-width:2px;padding:5px}
+.cand-pic{width:100%;aspect-ratio:3/2;border-radius:6px;background:var(--panel2)}
+.cand-seed{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.cand-size{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+  .cand-back{padding:8px}
+  .cand-grid{grid-template-columns:repeat(2,1fr);gap:8px;padding:8px}
+  .cand-status{display:none}
+  .cand-pic{aspect-ratio:4/3}
+}
