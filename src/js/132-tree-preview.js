@@ -7,7 +7,7 @@
 const treePreview = (() => {
   let worker = null, broken = !MESH_WORKER, seq = 0, sentId = 0, valid = 0, waiting = null, mesh = null;
   const NOTE = '軽い表示中（枝の骨格だけ）。離すと木を作り直します';
-  const geo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 });
   function spawn(){
     try {
