@@ -1,4 +1,4 @@
-$('regen').onclick = () => { P.seed = 1 + Math.floor(Math.random() * 9998); applyTreeChange(); };
+$('regen').onclick = () => editHistory.changeSeed(1 + Math.floor(Math.random() * 9998));
 $('regen').disabled = false;
 // 再生中の木を切り替えたら、予約済みのフレームから新しい樹齢を上書きしない。
 let playback = null;
@@ -22,10 +22,10 @@ $('play').onclick=()=>{
     // 途中で作れない年があっても、ボタンが「停止」のまま固まらないように元へ戻す
     try {
       if(y<=run.end){
-        // 途中の年は骨格だけを作って軽い表示で見せる（枝のメッシュ・葉は作らない）。成長の結果は続きから計算する
-        const t=generate(derive(P));
+        // 途中の年は骨格と葉の配置だけを作って軽い表示で見せる（枝のメッシュ・本番の葉は作らない）。成長の結果は続きから計算する
+        const Q=derive(P), t=generate(Q);
         if(playback!==run) return;
-        treePreview.show(t, treePreview.GROWING+'　'+P.age+' 年');
+        treePreview.show(t, treePreview.GROWING+'　'+P.age+' 年', Q);
       } else if(await rebuild()===null || playback!==run) return;   // 最後の年だけ完成した木。別の操作で置き換わったら終わる
     } catch (e) {
       if(e===BUILD_CANCELLED) return;

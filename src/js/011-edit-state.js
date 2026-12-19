@@ -103,5 +103,15 @@ const treeProject = (() => {
     layers.set(base.species,edit);
     Object.assign(P,speciesDefaults(base.species),Object.fromEntries(keys.map(k=>[k,base[k]])));
   }
-  return {save,restore,clear(){ layers.set(P.species,empty()); }};
+  // 戻す・やり直すと自動保存（145-history.js）用：全樹種の編集と、樹形の値をまとめた文字列
+  function snapshot(){
+    return JSON.stringify({base:Object.fromEntries(keys.map(k=>[k,P[k]])),layers:Object.fromEntries(layers)});
+  }
+  function load(text){
+    const d=JSON.parse(text);
+    check(d && d.base && layers.has(d.base.species) && d.layers);
+    for(const [k,v] of Object.entries(d.layers)) if(layers.has(k)) layers.set(k,{...empty(),...v});
+    Object.assign(P,Object.fromEntries(keys.filter(k=>k in d.base).map(k=>[k,d.base[k]])));
+  }
+  return {save,restore,snapshot,load,clear(){ layers.set(P.species,empty()); }};
 })();

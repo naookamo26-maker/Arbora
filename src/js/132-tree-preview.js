@@ -4,15 +4,16 @@
    0.1秒ほどで追従する（樹齢・密度・シードは成長をやり直すので1秒ほど）。
    つまみを離すと今までどおりの生成が始まり、完成した木と入れ替えるまでこの表示を残す。
    起動直後・「別のシード」・樹種の切り替えなど、ふつうの生成でも骨格ができた時点で同じ表示を出す（show）。
+   葉・花は本番と同じ配置に色だけの板を置く（葉の表示を切っているときは出さない）。
    Worker の起動は 131 の startMeshWorker（枝メッシュと同じ方法）。どれも使えないときは、このスレッドで作る。
    ただし成長をやり直す値（樹齢・シード・密度）は画面が止まるので、離したときの生成だけにする。 */
 const treePreview = (() => {
   let inflight = null, worker = null, broken = !MESH_WORKER, localTimer = 0, seq = 0, sentId = 0, valid = 0, waiting = null, mesh = null;
   const HEAVY = new Set(['age', 'seed', 'density']);   // 成長のやり直しになる値
-  const NOTE = '軽い表示中（枝の骨格だけ）。離すと木を作り直します';
+  const NOTE = '軽い表示中。離すと木を作り直します';
   const NONE = 'この値は軽い表示が使えません。離すと木を作り直します';
-  const BUILDING = '骨格を表示中。枝と葉を作っています…';
-  const GROWING = '成長を再生中（骨格だけ）';
+  const BUILDING = '軽い表示中。枝と葉を作っています…';
+  const GROWING = '成長を再生中（軽い表示）';
   const WAIT = '軽い表示を準備中…（離すと木を作り直します）';
   const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 });
@@ -44,7 +45,7 @@ const treePreview = (() => {
       if (!p || p.quiet) return;
       const id = ++seq, keep = {};
       for (const k of Object.keys(p.over)) { keep[k] = P[k]; P[k] = p.over[k]; }
-      try { const r = skeletonMatrices(generate(derive(P))); if (id > valid) draw(r); }
+      try { const Q = derive(P), t = generate(Q); if (id > valid) draw(withLeaves(skeletonMatrices(t), t, Q)); }
       catch (e) { console.error(e); }
       finally { Object.assign(P, keep); }
       if (waiting) local();
@@ -63,6 +64,45 @@ const treePreview = (() => {
     else if (d.id > valid) draw(d);
     if (waiting) send();
   }
+  /* ---------- 葉・花の簡易表示 ----------
+     本番と同じ配置に、色だけの板（葉の形の外接矩形）を1枚ずつ置く。テクスチャ・形・風は省く */
+  let cards = null, cardKey = '';
+  const cardMat = new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: 0.9, side: THREE.DoubleSide });
+  const blooming = () => P.species === 'サクラ' && P.blossom;
+  // 葉1つの三角形数と板の大きさ（葉の形から測る。樹種と満開で変わる）
+  function leafInfo(){
+    if (!P.leaves) return null;
+    const g = speciesLeafGeo(SPECIES[P.species], P);
+    g.computeBoundingBox();
+    const b = g.boundingBox;
+    return { tri: g.attributes.position.count / 3, box: [b.min.x, b.max.x, b.min.y, b.max.y, (b.min.z + b.max.z) / 2] };
+  }
+  function cardGeo(info){
+    const [x0, x1, y0, y1, z] = info.box, w = (x1 - x0) * 0.8, h = (y1 - y0) * 0.8;   // 外接矩形そのままだと葉より重く見えるので少し小さく
+    return new THREE.PlaneGeometry(w, h).translate((x0 + x1) / 2, (y0 + y1) / 2, z);
+  }
+  function withLeaves(r, t, Q){
+    const info = leafInfo();
+    r.leaves = info ? leafCardMatrices(leafMatrices(t, Q, info.tri)) : new Float32Array(0);
+    return r;
+  }
+  function drawCards(arr){
+    const n = arr.length / 16, info = n ? leafInfo() : null;
+    if (!info) { if (cards) cards.visible = false; return; }
+    const key = P.species + ':' + blooming() + ':' + info.box.join(',');
+    if (!cards || cards.instanceMatrix.count < n || key !== cardKey) {
+      if (cards) { scene.remove(cards); cards.geometry.dispose(); cards.dispose(); }
+      cards = new THREE.InstancedMesh(cardGeo(info), cardMat, Math.ceil(n * 1.3));
+      cards.frustumCulled = false;
+      scene.add(cards);
+      cardKey = key;
+    }
+    cards.instanceMatrix.array.set(arr);
+    cards.instanceMatrix.needsUpdate = true;
+    cards.count = n;
+    cardMat.color.set(blooming() ? 0xf3c9d6 : P.leafColor);
+    cards.visible = true;
+  }
   function draw(d, note = NOTE){
     if (!mesh || mesh.instanceMatrix.count < d.count) {
       if (mesh) { scene.remove(mesh); mesh.dispose(); }
@@ -75,20 +115,23 @@ const treePreview = (() => {
     mesh.count = d.count;
     mat.color.set(P.barkColor).multiplyScalar(1.2);
     mesh.visible = true;
+    drawCards(d.leaves || new Float32Array(0));
     showTree(false);
     $('msg').textContent = note;
   }
   // 生成の途中（骨格ができて、枝のメッシュを待つ間）に骨格を見せる。起動直後や「別のシード」でも、すぐ形が分かる
-  function show(t, note = BUILDING){
+  function show(t, note = BUILDING, Q = derive(P)){
     waiting = null; valid = ++seq;
-    try { draw(skeletonMatrices(t), note); } catch (e) { console.error(e); }
+    try { draw(withLeaves(skeletonMatrices(t), t, Q), note); } catch (e) { console.error(e); }
   }
   function send(){
     if (!worker) { start(); return; }
     const p = waiting; waiting = null;
     sentId = ++seq; inflight = { id: sentId, p };
     if (p.quiet) valid = sentId;   // 温めるだけの依頼は表示しない
-    try { worker.postMessage({ id: sentId, preview: true, p: p.p }); }
+    let leaf = null;
+    try { const i = leafInfo(); leaf = i && { tri: i.tri }; } catch (e) { console.error(e); }
+    try { worker.postMessage({ id: sentId, preview: true, p: p.p, leaf: p.quiet ? null : leaf }); }
     catch (e) { console.error(e); waiting = p; fail(); }
   }
   // ドラッグ中の値で骨格を作る。前の依頼が終わるまでは最新の値だけを待たせる
@@ -108,6 +151,7 @@ const treePreview = (() => {
   function clear(){
     waiting = null; valid = seq;
     if (mesh) mesh.visible = false;
+    if (cards) cards.visible = false;
     if ([NOTE, WAIT, NONE, BUILDING].includes($('msg').textContent) || $('msg').textContent.startsWith(GROWING)) $('msg').textContent = '';
     showTree(true);
   }

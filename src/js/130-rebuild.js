@@ -14,7 +14,7 @@ async function rebuild(){
   busy(true, '枝のメッシュを作成中…');
   // 成長の再生中は前の年の木を残したまま次へ進む（毎年骨格に切り替わるとちらつく）
   if (!playback) {
-    treePreview.show(next);
+    treePreview.show(next, undefined, Q);
     // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
     if (wantFrame) {
       let top = 0, w = 0;
@@ -74,7 +74,10 @@ async function rebuild(){
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
-  person.position.set(w * 0.5 + 1.2, 0, w * 0.15);
+  // 人型は最初の視点から見て右側の、いちばん外まで伸びた枝先の真下（樹冠の端）に立たせる。幹を隠さず、枝張りと比べやすい
+  { let r = tree.rad[0] * 3 + 1.2;
+    for (let i = 0; i < tree.n; i++) r = Math.max(r, 0.85 * tree.px[i] - 0.55 * tree.pz[i]);
+    person.position.set(0.85 * r, 0, -0.55 * r); }
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
   const span=a=>a.reduce((s,x)=>Math.max(s,x),-Infinity)-a.reduce((s,x)=>Math.min(s,x),Infinity);
   const crownWidth=Math.max(span(tree.px),span(tree.pz));
@@ -91,9 +94,15 @@ async function rebuild(){
 
 // 木の全体が画面に収まる斜め前からの視点（140-ui.js の「全体」ボタンでも使う）
 function frameTree(top, width = tree.width){
-  controls.target.set(0, top * 0.5, 0);
-  const d = Math.max(top, width) * 2.1 * Math.max(1, 0.72 / camera.aspect);
-  camera.position.set(d * 0.55, top * 0.35, d * 0.85);
+  // 木（高さ top・幅 width）が画面に収まる最短の距離を、縦横の画角から求める。少しだけ余白を残す
+  const h = top / 2, w = width / 2;
+  const v = THREE.MathUtils.degToRad(camera.fov) / 2, hz = Math.atan(Math.tan(v) * camera.aspect);
+  const d = Math.max(h / Math.tan(v), w / Math.tan(hz)) * 1.08 + w * 0.6;   // 奥行き（樹冠の手前側）のぶんを足す
+  // 目の高さは以前と同じ樹高の35%（中心より少し下から、わずかに見上げる）。水平方向は斜め前
+  const dir = new THREE.Vector3(0.55, 0, 0.85).normalize();
+  controls.target.set(0, h, 0);
+  camera.position.copy(controls.target).addScaledVector(dir, d);
+  camera.position.y = top * 0.35;
   controls.update();
 }
 // 状態バーの「生成中」の表示と中止ボタン
@@ -103,6 +112,7 @@ function busy(on, text){
 }
 let pending = 0, wantFrame = false;
 function schedule(frame){
+  editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
   clearTimeout(pending);
   wantFrame ||= frame;
   busy(true, '骨格を計算中…');
@@ -111,6 +121,7 @@ function schedule(frame){
       const top = await rebuild();
       if (top === null) return;   // 新しい生成に置き換わった
       busy(false);
+      const note = editHistory.takeNote(); if (note) $('msg').textContent = note;
       if (wantFrame) frameTree(top);
       wantFrame = false;
       treePreview.warm();

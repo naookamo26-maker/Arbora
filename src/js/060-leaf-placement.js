@@ -10,7 +10,7 @@ function leafGeometry(){
 }
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
-function leafMatrices(tree, p){
+function leafMatrices(tree, p, leafTri){   // leafTri：葉1つの三角形数（Worker では葉の形を作れないので画面側から渡す）
   if(p.leafAmount===0) return [];
   // 配置判定と乱数は編集前と共通。
   const T=tree.leafRest ? {...tree,...tree.leafRest} : tree;
@@ -85,7 +85,7 @@ function leafMatrices(tree, p){
   sum *= perK;
   // 葉の三角形の総数にも上限を設ける（約140万）。スマホ（Pixel など）のGPUは1フレームに描ける三角形の量に限りがあり、
   // 超えると葉ではなく幹や枝の頂点まで飛んで壊れる。小枝や写真の葉は1つあたりの三角形が多いので、そのぶん置く数を減らす
-  const triPer = Math.max(1, speciesLeafGeo(SP,p).attributes.position.count / 3);
+  const triPer = Math.max(1, leafTri ?? speciesLeafGeo(SP,p).attributes.position.count / 3);
   const capK = Math.min(1, Math.min(TW ? 58000 * perK : 58000, (pine ? 1.37e6 : 1.4e6) / triPer) / Math.max(1, sum));   // 1つの描画で65535枚を超えると、一部の端末（モバイルGPU）で頂点が壊れて表示されるため6万枚未満に抑える
   let k = 0;
   for (let i = 1; i < T.n; i++) {

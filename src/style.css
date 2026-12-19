@@ -139,3 +139,14 @@ body.bare #view{inset:0;width:100%;height:100%}
   #inspector.closed #pages{display:none}
   #pages{padding:0 12px 16px}
 }
+/* 最近のシード（145-history.js） */
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 8px}
+.chips[hidden]{display:none}
+.chips span{font-size:12px;color:var(--muted);margin-right:2px}
+.chips button{min-height:26px;padding:0 10px;font-size:12px;font-variant-numeric:tabular-nums}
+/* ページ内の確認窓 */
+.askback{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:rgb(0 0 0/.35)}
+.askbox{max-width:min(420px,100%);background:var(--panel,Canvas);color:var(--ink,CanvasText);border:1px solid var(--line,#8884);border-radius:10px;padding:16px;box-shadow:0 10px 30px rgb(0 0 0/.25)}
+.askbox p{margin:0 0 14px;line-height:1.6}
+.askbox .btnrow{justify-content:flex-end}
+button.danger{background:#b3402e;color:#fff;border-color:transparent;font-weight:700}
