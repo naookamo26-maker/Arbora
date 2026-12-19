@@ -159,10 +159,17 @@ const rootBtn=K.button(rootEditUI,'主根を編集',()=>{ TC.close(); SK.close()
 /* ---------- 環境 ---------- */
 const sceneUI=UI.mode('scene','環境','地面・風・光・表示を調整します。地面の起伏は根の形に効くので木の設定として保存し、風・光・表示は保存しません。');
 K.toggle(sceneUI,P,'person',{label:'人型（1.7m）',onChange:v=>{person.visible=v;shadowDirty=true;}});
-K.toggle(sceneUI,P,'textures',{label:'樹皮と葉の質感',onChange:re});
 K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:applyBackground});
 K.select(sceneUI,P,'hdri',{label:'環境光',options:Object.keys(HDRIS),onChange:setHDRI});
 K.slider(sceneUI,P,'envLight',{min:0,max:2,label:'光の強さ',onChange:v=>envProbe.intensity=v});
+// 表示：通常（質感あり）・テクスチャなし（色だけ）・ワイヤーフレーム。質感の有無は葉の形も変わるので木を作り直す
+const displayUI=K.section(sceneUI,'表示');
+K.select(displayUI,P,'shading',{label:'表示',options:{'通常':'textured','テクスチャなし':'solid','ワイヤーフレーム':'wire'},onChange:v=>{
+  const tex=v==='textured';
+  if(tex!==P.textures){ P.textures=tex; re(); }
+  applyShading();
+}});
+K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
 // 地面の起伏：根は地面に沿って伸びる（055-roots.js の ROOT_SURFACES.ground）ので、変えると根を作り直す
 const groundUI=K.section(sceneUI,'地面');
 slider(groundUI,'groundRelief',0,1,'地面の起伏');

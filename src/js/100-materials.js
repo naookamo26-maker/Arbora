@@ -79,4 +79,18 @@ function applyTextures(){
   barkMat.color.copy(barkTint());
   shadowDirty = true;
 }
+// 表示の切り替え（環境 → 表示）。ワイヤーフレームでは木・人・岩・簡易表示を線で描き、影は出さない。
+// 地面と空はそのまま残す。影を切るとライトの影の数が変わるので、three.js がマテリアルを作り直す（初回だけ少し止まる）
+function applyShading(){
+  sun.castShadow = P.shadows && P.shading !== 'wire';
+  shadowDirty = true;
+}
+// 木は作り直すたびに新しいメッシュになるので、描く直前に線の表示をそろえる
+function syncWireframe(){
+  const wire = P.shading === 'wire';
+  scene.traverse(o => {
+    const m = o.isMesh && o !== ground && o.material;
+    if (m && m.isMeshStandardMaterial && m.wireframe !== wire) m.wireframe = wire;
+  });
+}
 const depthMat = (leaf) => windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: leaf ? THREE.DoubleSide : THREE.FrontSide }), leaf);

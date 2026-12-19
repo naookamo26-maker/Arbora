@@ -72,6 +72,7 @@ renderer.setAnimationLoop(t => {
   if (!draw && windy) { cap = frameCost > 40 ? 66 : 33; draw = now - lastDraw >= cap - 4; }
   if (!draw) { drewLast = false; return; }
   windUpdate(U.uTime.value);   // 幹と主枝の骨を回す
+  syncWireframe();
   // 影は3フレームに1回だけ描き直す（風が止まっていれば描き直さない）
   if ((++frame % 3 === 0 && windy) || shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
   const t0 = performance.now();
