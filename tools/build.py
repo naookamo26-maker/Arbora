@@ -13,7 +13,7 @@
 使い方:
   npm ci                 # three@0.170.0（オフライン版にだけ必要）
   python3 tools/build.py           # 両方
-  python3 tools/build.py --main    # 本体だけ（node_modules 不要）
+  python3 tools/build.py --main    # 本体だけ（node_modules がないと Worker 用の three.js を埋め込めない）
 
 本体の組み立て:
   src/index.html の <!-- build:style --> 行を src/style.css で、
@@ -27,7 +27,7 @@
 オフライン版の決まりごと（Teams などの埋め込み表示で動かすため。変えないこと）:
   importmap も data URL のモジュールも使わない。全部を1つの通常の <script> にまとめる。
 """
-import base64, json, re, shutil, sys, pathlib
+import base64, gzip, json, re, shutil, sys, pathlib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SRC = REPO / 'src'
@@ -40,12 +40,26 @@ THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
 WORKER_MARK = 'const MESH_WORKER = null; // build:mesh-worker\n'
 
 
-def mesh_worker(three, module):
+def mesh_worker(three=None, embedded='', packed=None):
     # 枝のメッシュを作る Worker のソース（131-mesh-worker.js）。画面に依存しない 01x〜08x の生成処理と
-    # src/worker/mesh.js をつなげる。three は本体では CDN の import、オフライン版では埋め込み。
+    # src/worker/mesh.js をつなげる。本体は three に CDN の URL を入れ、読み込み方は実行時に選ぶ
+    # （モジュール Worker で import、だめなら three.js を取ってきて通常の Worker に埋め込む）。
+    # オフライン版は three.js を埋め込んだ通常の Worker。
     core = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')) if re.match(r'0[1-8]', p.name))
-    src = three + core + (SRC / 'worker/mesh.js').read_text()
-    return 'const MESH_WORKER = ' + json.dumps({'module': module, 'src': src}, ensure_ascii=False) + ';\n'
+    w = {'src': embedded + core + (SRC / 'worker/mesh.js').read_text()}
+    if three: w = {'three': three, **w}
+    if packed: w['packed'] = packed
+    return 'const MESH_WORKER = ' + json.dumps(w, ensure_ascii=False) + ';\n'
+
+
+def packed_three():
+    # スマホの Claude アプリ内では、Worker からも fetch でも CDN に届かない。three.js を gzip＋base64 で
+    # 持っておき、そのときだけ展開して通常の Worker に埋め込む（約0.2 MB。node_modules がなければ持たない）
+    f = NM / 'three/build/three.module.min.js'
+    if not f.exists():
+        print('注意: node_modules がないので、Worker 用の three.js を埋め込みません（アプリ内では同じスレッドになります）')
+        return None
+    return base64.b64encode(gzip.compress(f.read_bytes(), 9, mtime=0)).decode()
 
 
 def build_main():
@@ -53,7 +67,7 @@ def build_main():
     css = (SRC / 'style.css').read_text()
     js = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')))
     assert js.count(WORKER_MARK) == 1, WORKER_MARK
-    js = js.replace(WORKER_MARK, mesh_worker(f"import * as THREE from '{THREE_CDN}';\n", True))
+    js = js.replace(WORKER_MARK, mesh_worker(three=THREE_CDN, packed=packed_three()))
     for marker, body in (('<!-- build:style -->\n', css), ('<!-- build:script -->\n', js)):
         assert page.count(marker) == 1, marker
         page = page.replace(marker, body)
@@ -101,8 +115,8 @@ def build_offline(src):
     for k, v in imp.items():
         assert code.count(k) == 1, k; code = code.replace(k, v)
     # Worker も通常のスクリプトにして three.js を埋め込む（オフラインで CDN に届かないため）
-    m = re.search(r'^const MESH_WORKER = \{"module": true.*$', code, re.M); assert m, 'MESH_WORKER'
-    code = code[:m.start()] + mesh_worker(f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n', False).rstrip('\n') + code[m.end():]
+    m = re.search(r'^const MESH_WORKER = \{"three": .*$', code, re.M); assert m, 'MESH_WORKER'
+    code = code[:m.start()] + mesh_worker(embedded=f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n').rstrip('\n') + code[m.end():]
     assert not re.search(r'^\s*import\s', code, re.M), '未対応の import があります（build.py の imp に追加）'
 
     hdri = {p.name[:-len('.rgbe.png')]: 'data:image/png;base64,' + base64.b64encode(p.read_bytes()).decode()
