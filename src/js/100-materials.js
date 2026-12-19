@@ -106,7 +106,7 @@ const wirePlain = wireFade(new THREE.MeshBasicMaterial(wireOpt));
 // 線が面に埋もれないよう、ワイヤーフレームの間は面を少し奥へずらす（polygonOffset）
 function wireTargets(){
   const list = [];
-  scene.traverse(o => { if (o.visible && o.isMesh && o !== ground && o.material && o.material.isMeshStandardMaterial) list.push(o); });
+  scene.traverse(o => { if (o.visible && o.isMesh && o !== ground && !o.userData.noWire && o.material && o.material.isMeshStandardMaterial) list.push(o); });
   return list;
 }
 function setFaceOffset(on){

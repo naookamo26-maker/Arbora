@@ -85,6 +85,7 @@ async function rebuild(){
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
   placePerson(tree);
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
+  petals.reset(leaves, rootSurface(Q));   // 桜の花びら（175-petals.js）
   const span=a=>a.reduce((s,x)=>Math.max(s,x),-Infinity)-a.reduce((s,x)=>Math.min(s,x),Infinity);
   const crownWidth=Math.max(span(tree.px),span(tree.pz));
   // 樹木のみ。葉と花はインスタンス数を掛け、影・地面・人型は含めない。
