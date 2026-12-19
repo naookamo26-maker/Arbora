@@ -12,6 +12,7 @@ const treePreview = (() => {
   const NOTE = '軽い表示中（枝の骨格だけ）。離すと木を作り直します';
   const NONE = 'この値は軽い表示が使えません。離すと木を作り直します';
   const BUILDING = '骨格を表示中。枝と葉を作っています…';
+  const GROWING = '成長を再生中（骨格だけ）';
   const WAIT = '軽い表示を準備中…（離すと木を作り直します）';
   const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 });
@@ -78,9 +79,9 @@ const treePreview = (() => {
     $('msg').textContent = note;
   }
   // 生成の途中（骨格ができて、枝のメッシュを待つ間）に骨格を見せる。起動直後や「別のシード」でも、すぐ形が分かる
-  function show(t){
+  function show(t, note = BUILDING){
     waiting = null; valid = ++seq;
-    try { draw(skeletonMatrices(t), BUILDING); } catch (e) { console.error(e); }
+    try { draw(skeletonMatrices(t), note); } catch (e) { console.error(e); }
   }
   function send(){
     if (!worker) { start(); return; }
@@ -107,7 +108,7 @@ const treePreview = (() => {
   function clear(){
     waiting = null; valid = seq;
     if (mesh) mesh.visible = false;
-    if ([NOTE, WAIT, NONE, BUILDING].includes($('msg').textContent)) $('msg').textContent = '';
+    if ([NOTE, WAIT, NONE, BUILDING].includes($('msg').textContent) || $('msg').textContent.startsWith(GROWING)) $('msg').textContent = '';
     showTree(true);
   }
   // 本番の木ができたあと、同じ値で骨格だけを作っておく（結果は使わない）。成長の結果が Worker に残るので、
@@ -118,5 +119,5 @@ const treePreview = (() => {
   }
   // スライダーの onDrag にそのまま渡せる形
   const drag = key => (v, changed) => v === null ? end(changed) : request({ [key]: v });
-  return { request, end, clear, warm, show, drag, get shown(){ return !!(mesh && mesh.visible); } };
+  return { request, end, clear, warm, show, drag, GROWING, get shown(){ return !!(mesh && mesh.visible); } };
 })();
