@@ -14,7 +14,8 @@ function skeletonMatrices(t){
     let ux = -az, uy = 0, uz = ax;                                    // 軸 × (0,1,0) の向き
     if (ux * ux + uz * uz < 1e-6) { ux = 1; uy = 0; uz = 0; }       // 軸がほぼ真上・真下のとき
     const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
-    const wx = ay * uz - az * uy, wy = az * ux - ax * uz, wz = ax * uy - ay * ux;
+    // x 列 × y 列 = z 列（右手系）にする。逆だと鏡に映した形になり、面の裏表（法線）が反転する
+    const wx = uy * az - uz * ay, wy = uz * ax - ux * az, wz = ux * ay - uy * ax;
     m.set([ux * r, uy * r, uz * r, 0, ax * L, ay * L, az * L, 0, wx * r, wy * r, wz * r, 0, px[q] - ax * e, py[q] - ay * e, pz[q] - az * e, 1], k * 16);
     k++;
   }
