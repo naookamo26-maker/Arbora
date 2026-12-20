@@ -140,7 +140,8 @@ slider(crownUI,'crownDepth',0.6,1.4,'樹冠の厚み');
 slider(crownUI,'branchDrop',-1,1,'枝先（上げる ↔ 垂らす）');
 resetButton(crownUI,['crownDepth','branchDrop','leafAmount','leafSize']);
 const foliage=K.section(crownUI,'葉と花');
-K.toggle(foliage,P,'leaves',{label:'葉・花を表示',onChange:()=>{syncOptions();re();}});
+// 作ってある葉は隠す・出すだけで、木は作り直さない（130-rebuild.js の setLeavesShown）
+K.toggle(foliage,P,'leaves',{label:'葉・花を表示',onChange:()=>{syncOptions();setLeavesShown();}});
 const amountCtl=slider(foliage,'leafAmount',0,2.5,'葉の量');
 const sizeCtl=slider(foliage,'leafSize',0.05,0.6,'葉の大きさ（m）');
 const outlineUI=K.section(crownUI,'樹冠の輪郭');

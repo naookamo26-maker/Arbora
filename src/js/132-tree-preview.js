@@ -55,7 +55,7 @@ const treePreview = (() => {
   // 本番の木（枝・根・葉）の表示を切り替える
   function showTree(on){
     if (trunk) trunk.visible = on;
-    for (const m of leafChunks) m.visible = on;
+    for (const m of leafChunks) m.visible = on && P.leaves;   // 葉の表示を切っているときは隠したまま
     shadowDirty = true;
   }
   function received(e){

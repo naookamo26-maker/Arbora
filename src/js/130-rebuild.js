@@ -91,17 +91,40 @@ async function rebuild(){
   // 樹木のみ。葉と花はインスタンス数を掛け、影・地面・人型は含めない。
   const triangles=g=>(g.index?.count ?? g.attributes.position.count)/3;
   const tris=triangles(trunk.geometry);
-  const canopyTris=leaves ? triangles(leaves.geometry)*leaves.count : 0;
-  measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m　△ '+(tris+canopyTris).toLocaleString('ja-JP');
-  const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', lc], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '・枝 ' + Math.round(t2 - t1) + (meshBuilder.inWorker ? '' : '・同じスレッド') + '）'], ['別スレッド', meshWorkerInfo.status]];
-  if(tree.wounds){
-    const marks=geo.userData.woundViews||[];
-    rows.push(['枯れ枝',tree.wounds.filter(w=>w.dry).length+' 本'],['剪定跡',marks.filter(w=>w.pruned).length+' か所'],
-      ['空洞',marks.filter(w=>w.depth>.3*w.size).length+' か所'],['傷の周囲の萌芽',tree.wounds.filter(w=>w.bud).length+' 本']);
-  }
-  if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
-  $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
+  const allCanopyTris=leaves ? triangles(leaves.geometry)*leaves.count : 0;
+  const genTime=Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '・枝 ' + Math.round(t2 - t1) + (meshBuilder.inWorker ? '' : '・同じスレッド') + '）';
+  const marks=geo.userData.woundViews||[];
+  // 葉・花を隠したときも作り直さずに数字だけ書き直せるように、表示は関数にしておく（setLeavesShown）
+  showTreeStats = () => {
+    const shown = P.leaves, canopyTris = shown ? allCanopyTris : 0;
+    measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m　△ '+(tris+canopyTris).toLocaleString('ja-JP');
+    const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', shown ? lc : 0], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', genTime], ['別スレッド', meshWorkerInfo.status]];
+    if(tree.wounds){
+      rows.push(['枯れ枝',tree.wounds.filter(w=>w.dry).length+' 本'],['剪定跡',marks.filter(w=>w.pruned).length+' か所'],
+        ['空洞',marks.filter(w=>w.depth>.3*w.size).length+' か所'],['傷の周囲の萌芽',tree.wounds.filter(w=>w.bud).length+' 本']);
+    }
+    if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
+    $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
+  };
+  leavesBuilt = P.leaves;
+  showTreeStats();
   return top;
+}
+
+/* ---------- 葉・花の表示の切り替え ----------
+   葉の配置は木の形と葉の設定だけで決まり、表示のオン・オフでは変わらない。なので、作ってある葉は隠す・出すだけにして
+   木は作り直さない（以前は切り替えのたびに骨格から作り直していた）。
+   葉を作らずに生成した木（葉を切ったまま作り直した木）で表示をオンにしたときだけ、葉を作るために作り直す。
+   幹の自己遮蔽は葉を作ったときの値（葉の陰を含む）のまま残す。 */
+let leavesBuilt = false, showTreeStats = () => {};
+function setLeavesShown(){
+  if (P.leaves && !leavesBuilt) { schedule(false); return; }
+  editHistory.record();   // 表示の切り替えも履歴と自動保存に残す（schedule と同じ）
+  if (!playback) candidates.sync();   // 候補の絵も葉の有無に合わせる
+  for (const m of leafChunks) m.visible = P.leaves && (!trunk || trunk.visible);
+  petals.sync();
+  shadowDirty = true;
+  showTreeStats();
 }
 
 // 木の全体が画面に収まる斜め前からの視点（140-ui.js の「全体」ボタンでも使う）
