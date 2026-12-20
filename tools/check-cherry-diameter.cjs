@@ -5,10 +5,13 @@ const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(f=>fs.read
 const {generate,derive,P,speciesDefaults}=new Function('THREE','check',src+`
   const refine=refineCherryDiameter;
   refineCherryDiameter=(t,m)=>{ const prev=t.rad.slice(); refine(t,m); check(t,prev,m); };
+  // generate は形の履歴のために前の年の分も呼ぶ。数の確認は最後（その樹齢）の呼び出しだけで行う
   return {generate,derive,P,speciesDefaults};
 `)(require('three'),check);
 let seed;
-function check(t,prev,m){
+let last=null;
+function check(t,prev,m){ last=[{...t,rad:t.rad.slice(),px:t.px.slice(),py:t.py.slice(),pz:t.pz.slice(),kids:t.kids.map(k=>k.slice())},prev,m]; }   // 呼ばれた時点の値を控える
+function verify(t,prev,m){
   const {px,py,pz,par,kids,rad}=t, reach=new Float64Array(rad.length);
   let protectedCount=0,reduced=0;
   assert.equal(rad[0],prev[0]);
@@ -33,4 +36,5 @@ function check(t,prev,m){
 for(seed of [7784,12,17]){
   const species='サクラ';
   generate(derive({...P,...speciesDefaults(species),species,seed}));
+  verify(...last);
 }

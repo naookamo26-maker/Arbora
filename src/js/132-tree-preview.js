@@ -46,7 +46,7 @@ const treePreview = (() => {
       if (!p || p.quiet) return;
       const id = ++seq, keep = {};
       for (const k of Object.keys(p.over)) { keep[k] = P[k]; P[k] = p.over[k]; }
-      try { const Q = derive(P), t = generate(Q); if (id > valid) draw(withLeaves(skeletonMatrices(t), t, Q)); }
+      try { const Q = derive(P), t = generate(Q, true); if (id > valid) draw(withLeaves(skeletonMatrices(t), t, Q)); }
       catch (e) { console.error(e); }
       finally { Object.assign(P, keep); }
       if (waiting) local();
