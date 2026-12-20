@@ -27,8 +27,17 @@ const petals = (() => {
   mesh.frustumCulled = false; mesh.visible = false; mesh.userData.noWire = true;
   mesh.receiveShadow = true;
   scene.add(mesh);
-  { const c = new THREE.Color(), R = rng(311);
-    for (let i = 0; i < N; i++) { const k = R(); c.setRGB(1, 0.8 + 0.1 * k, 0.86 + 0.07 * k); mesh.setColorAt(i, c); } }
+  // 花びらの色ムラ。テクスチャなし表示では色を外し、樹皮・葉と同じ無彩色にする（100-materials.js の PLAIN_COLOR）
+  let plain = null;
+  function recolor(){
+    if (plain === !P.textures) return;
+    plain = !P.textures;
+    const c = new THREE.Color(), R = rng(311);
+    for (let i = 0; i < N; i++) { const k = R(); if (plain) c.setRGB(1, 1, 1); else c.setRGB(1, 0.8 + 0.1 * k, 0.86 + 0.07 * k); mesh.setColorAt(i, c); }
+    mesh.instanceColor.needsUpdate = true;
+    mat.color.set(plain ? PLAIN_COLOR : 0xffffff); mat.emissive.set(plain ? 0x000000 : 0x4a3238);
+  }
+  recolor();
 
   // 花びらごとの状態。st：0 落ちている、1 地面
   const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N), gy = new Float32Array(N);
@@ -105,5 +114,5 @@ const petals = (() => {
     }
     mesh.instanceMatrix.needsUpdate = true;
   }
-  return { reset, sync, update, active };
+  return { reset, sync, update, active, recolor };
 })();
