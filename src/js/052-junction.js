@@ -465,6 +465,61 @@ function supportRootForks(grids,pos,blend,soil){
   }
 }
 
+// G1で根の発生年を保持するまでは、根の成熟度を半径で近似する。
+function pinePlateProfile(age,r){
+  const smooth=THREE.MathUtils.smoothstep;
+  const thick=smooth(r,.075,.32);
+  const old=Number.isFinite(age) ? smooth(age,3,38) : thick;
+  const mature=old*(.35+.65*thick);
+  return {mature,length:.36+.44*mature,depth:Math.min(.105,.22*r)*(.18+.82*mature)};
+}
+
+// 主根の軸に沿って、土に沈むほど低くなる丸い背を作る。
+// 親子を別々に膨らませず、接合面全体で同じ位置には同じ変形を使う。
+function liftPineRoots(trunk,soil,pos,idx,start,blend,grids){
+  const R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep;
+  // 急傾斜では幹と根の隙間が狭いため、従来の抑制域を維持する。
+  if(trunk.pineMaturity<=.05) return;
+  const tracks=[];
+  for(const g of grids) if(g.ring){
+    const axis=[];
+    for(let i=1;i<=g.last;i++){
+      const {x,y,z}=g.pts[i], r=g.rs[i];
+      const visible=smooth(soil.f(x,y,z)/Math.max(.001,r),-1.05,-.24);
+      const rise=visible*smooth(r/R,.085,.32)*Math.min(.55*R,.97*r);
+      axis.push({x,z,r,rise});
+    }
+    if(axis.length) axis.unshift({...axis[0],x:0,z:0});
+    for(let i=1;i<axis.length;i++){
+      const a=axis[i-1], b=axis[i];
+      if(!a.rise && !b.rise) continue;
+      const dx=b.x-a.x,dz=b.z-a.z;
+      tracks.push({a,b,dx,dz,len2:dx*dx+dz*dz || 1});
+    }
+  }
+  const seen=new Uint8Array(pos.length/3);
+  for(let i=start;i<idx.length;i++){
+    const v=idx[i];
+    if(seen[v]) continue;
+    seen[v]=1;
+    const x=pos[3*v],z=pos[3*v+2], d=Math.hypot(x,z)/R;
+    const h=soil.f(x,pos[3*v+1],z)/R;
+    if(d<=1.48 || h<=0 || h>=2.6) continue;
+    let crest=0;
+    for(const {a,b,dx,dz,len2} of tracks){
+      const u=x-a.x,w=z-a.z,t=Math.max(0,Math.min(1,(u*dx+w*dz)/len2));
+      const width=.35*R+1.32*(a.r+t*(b.r-a.r));
+      const q=((u-t*dx)**2+(w-t*dz)**2)/(width*width);
+      if(q<1) crest=Math.max(crest,(a.rise+t*(b.rise-a.rise))*(1-q)**2);
+    }
+    if(!crest) continue;
+    // 地表から上の断面を伸ばし、接地線と土中は維持。幹の共有輪には触れない。
+    const section=1.05*h/(h+.36)*(1-smooth(h,.55,2.6));
+    pos[3*v+1]+=crest*section*trunk.pineMaturity*smooth(trunk.pineMaturity,.05,.15)*smooth(d,1.48,2.72);
+    blend.add(v);
+  }
+}
+
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
 function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const strength=grids[0].barkStrength;
@@ -493,7 +548,42 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
 
   // 平滑化の範囲とは独立に、太さと地面からの高さで樹皮の変位を決める。
   const mask=new Map(), smooth=THREE.MathUtils.smoothstep;
+  // 板の高さはUVの切れ目を決め直す前の断面上で一度だけ求める。
+  // 細分化しても共有頂点の変位は一つ。股の押し出し輪ではゼロに戻す。
+  const trunk=grids[0], R=trunk.rs[0];
+  const plates=strength && trunk.pineMaturity ? new Map() : null;
+  // 枝齢と半径から大小の板の寄与を補間する。板の輪郭自体は細分化後に評価。
+  const scales=plates ? new Map() : null;
+  // 最初の主枝の股では、向かい合う面を同時に押し出さない。
+  let forkHeight=Infinity;
+  if(plates) for(const g of grids){
+    if(!g.root && g.origin && !g.parentLimb && g.radius>=.25*R) forkHeight=Math.min(forkHeight,g.origin.y);
+  }
   if(strength) for(const g of grids){
+    let along=0, row=0;
+    const columns=Math.max(3,Math.round(2*Math.PI*g.rs[g.first]/.35));
+    function plateRow(i){
+      const r=g.rs[i], profile=pinePlateProfile(g.barkAges?.[i],r);
+      // 段数を積算する。途中でピッチが変わっても模様の位相を飛ばさない。
+      if(i>0){
+        const step=g.pts[i].distanceTo(g.pts[i-1]);
+        along+=step;
+        row+=step/profile.length;
+      }
+      const zone=g===trunk ? 1-smooth(g.pts[i].y,Math.min(3*R,forkHeight-2*R),Math.min(9*R,forkHeight))
+        : g.root ? .68*smooth(along,.12,.62) : .30*smooth(along,4*g.radius,7*g.radius);
+      const depth=profile.depth*zone*smooth(r,.075,.21);
+      if(!depth) return;
+      for(let j=0;j<g.seg;j++){
+        const v=g.at(i,j), w=mask.get(v);
+        if(!w) continue;
+        plates.set(v,w*depth*BARK2.pinePlateHeight(j/g.seg,row,columns));
+        if(!g.root){
+          const amount=w*depth*smooth(pos[3*v+1],.42,.88);
+          if(amount) scales.set(v,[amount*(1-profile.mature),amount*profile.mature]);
+        }
+      }
+    }
     // 共有輪は幹側の重みを保ち、露出した太い根にも樹種ごとの樹皮を続ける。
     if(g.root){
       for(let i=g.ring?1:g.first;i<=g.last;i++){
@@ -503,6 +593,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
           const v=g.at(i,j), h=g.ground.f(pos[3*v],pos[3*v+1],pos[3*v+2]);
           if(h>0) mask.set(v,w*smooth(h,0,.075));
         }
+        if(plates) plateRow(i);
       }
       continue;
     }
@@ -515,6 +606,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
         if(pos[3*v+1]>0)
           mask.set(v,weight*smooth(pos[3*v+1],0,0.32));
       }
+      if(plates) plateRow(i);
     }
   }
   let count=pos.length/3;
@@ -528,6 +620,11 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     if(profile.has(a)||profile.has(b)) profile.set(v,((profile.get(a)||0)+(profile.get(b)||0))*.5);
     forkUV[v]=((forkUV[a]||0)+(forkUV[b]||0))*0.5;
     if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
+    if(scales && (scales.has(a)||scales.has(b))){
+      const x=scales.get(a),y=scales.get(b);
+      scales.set(v,[((x?.[0]||0)+(y?.[0]||0))*.5,((x?.[1]||0)+(y?.[1]||0))*.5]);
+    }
+    if(plates && (plates.has(a)||plates.has(b))) plates.set(v,((plates.get(a)||0)+(plates.get(b)||0))*.5);
     woodMidpoint(a,b,pos,nor,channels);
   }
   const end=idx.length;
@@ -763,6 +860,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   profile.clear();
   if(soil && !soil.rock) supportRootForks(grids,pos,blend,soil);
+  if(soil && !soil.rock && collar && trunk.pineMaturity) liftPineRoots(trunk,soil,pos,idx,start,blend,grids);
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -784,7 +882,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     normalMask[v]=(outer.has(v)?.25:1)*(1-(relief.get(v)?.[1]??0));
   for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
-  relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile);
+  relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile,
+    soil && !soil.rock && collar && trunk.pineMaturity>.05 ? soil : null);
   // 裾の法線と周辺の平均法線との差だけを強調。樹皮の再計算後にも反映する。
   const accent=new Map();
   if(relief.size){
@@ -849,9 +948,11 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   // UVの継ぎ目は片側の高さだけで共有頂点を変位させる。
   const sample=barkHeightSampler(grids[0].barkName), uv=channels[2][0], local=new Map();
+  const scaleUV=new Map();
   for(const [i,chart] of charts) for(let j=0;j<3;j++){
     const v=idx[i+j];
     if(mask.has(v)) local.set(v,sample(chart[2*j],chart[2*j+1]));
+    if(scales?.has(v)) scaleUV.set(v,[chart[2*j],chart[2*j+1]]);
   }
   // 股や細分化で辺の短い箇所では変位だけを局所的に抑える。
   const limitAt=new Float32Array(pos.length/3).fill(Infinity);
@@ -861,10 +962,64 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     limitAt[a]=Math.min(limitAt[a],span);
     limitAt[b]=Math.min(limitAt[b],span);
   }
+  // 高さ自体を短辺で切ると板の中に穴が開く。隣接点との高低差を制限する。
+  if(plates){
+    for(const [v,h] of plates){
+      let height=h;
+      const weights=scales.get(v);
+      if(weights){
+        const coords=scaleUV.get(v), u=coords?.[0]??uv[2*v], y=-(coords?.[1]??uv[2*v+1]);
+        // 大板が支配的な太い部分だけを広い面に移行する。
+        const broad=smooth(weights[1],.018,.052);
+        const large=(broad<1 ? (1-broad)*BARK2.pineScale(u,y,true,false) : 0)
+          +(broad>0 ? broad*BARK2.pineScale(u,y,true) : 0);
+        const step=weights[0]*BARK2.pineScale(u,y,false)+weights[1]*large;
+        height+=.56*step;
+      }
+      plates.set(v,height*strength*trunk.pineMaturity);
+    }
+    for(let pass=0;pass<3;pass++) for(const i of active) for(let j=0;j<3;j++){
+      const a=idx[i+j], b=idx[i+(j+1)%3];
+      const ha=plates.get(a)||0, hb=plates.get(b)||0;
+      if(ha===hb) continue;
+      const limit=(scales.has(a)&&scales.has(b) ? .54 : .36)*A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
+      // それぞれをゼロ方向にだけ寄せ、マスク外には広げない。
+      if(ha>hb+limit){
+        if(ha>0) plates.set(a,Math.max(0,hb+limit));
+        if(hb<0) plates.set(b,Math.min(0,ha-limit));
+      }else if(hb>ha+limit){
+        if(hb>0) plates.set(b,Math.max(0,ha+limit));
+        if(ha<0) plates.set(a,Math.min(0,hb-limit));
+      }
+    }
+    // 高さ制限で残る一頂点だけの尖りを、短い辺ほど強く隣に合わせる。
+    // 元の幹の座標やUVはならさず、変位の確定後に実面から法線を再計算する。
+    const stencil=new Map();
+    for(const [v,weights] of scales){
+      const amount=smooth(weights[1],.018,.052);
+      if(amount) stencil.set(v,{amount,sum:0,weight:0});
+    }
+    if(stencil.size){
+      for(const i of active) for(let j=0;j<3;j++){
+        const a=idx[i+j], s=stencil.get(a);
+        if(!s) continue;
+        const b=idx[i+(j+1)%3];
+        const length=A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
+        const w=1/Math.max(.018,length);
+        s.sum+=w*(plates.get(b)||0);
+        s.weight+=w;
+      }
+      for(const [v,s] of stencil) if(s.weight)
+        plates.set(v,THREE.MathUtils.lerp(plates.get(v),s.sum/s.weight,.62*s.amount));
+    }
+  }
   for(const [v,w] of mask){
     A.fromArray(pos,3*v); B.fromArray(nor,3*v);
     const h=local.get(v)??sample(uv[2*v],uv[2*v+1]);
-    A.addScaledVector(B,THREE.MathUtils.clamp(strength*w*h,-.32*limitAt[v],.32*limitAt[v])).toArray(pos,3*v);
+    const fade=plates && Number.isFinite(forkHeight) ? smooth(pos[3*v+1],forkHeight-R,forkHeight) : 0;
+    const fine=strength*w*h*(1-.68*(trunk.pineMaturity||0)*(1-fade));
+    const height=THREE.MathUtils.clamp(fine,-.32*limitAt[v],.32*limitAt[v])+(plates?.get(v)||0);
+    A.addScaledVector(B,height).toArray(pos,3*v);
     nor.fill(0,3*v,3*v+3);
   }
   // 樹皮を変位した後に細長い面が折り返す場合だけ、共有辺の両端をならす。

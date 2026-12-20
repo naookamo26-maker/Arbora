@@ -22,13 +22,41 @@ function rootBasis(T, p){
       supports.push({y:T.py[q],angle,weight:Math.min(1,T.rad[k]/maxR*2)});
     }
   }
-  return { pineAge, load, supports };
+  // 地際の水平な輪から斜めの断面に戻す内側には、隆起を加える余地が少ない。
+  // formRootCollar と同じ高さを基準に、急傾斜では追加の肥大を抑える。
+  let pineRoom=0;
+  if(pineAge){
+    let i=0;
+    while(T.cont[i]>=0 && T.py[i]<4.5*maxR) i=T.cont[i];
+    const slope=Math.hypot(T.px[i],T.pz[i])/Math.max(maxR,T.py[i]);
+    pineRoom=1-THREE.MathUtils.smoothstep(slope,.42,.72);
+  }
+  return { pineAge, pineRoom, load, supports };
 }
 // 根元の張り出しの強さ（樹種 × スライダー × 樹齢）。0.01 以下なら張り出しなし（growRoots に FL を渡さない）
 function flareStrength(p){
   const SP = SPECIES[p.species] || {};
   const ageF = Math.pow(Math.min(1, Math.max(0, (p.age - 4) / 70)), 0.8);
   return (SP.flare ?? 0.6) * p.flare * ageF;
+}
+// 補間や巻き込みで増えた断面には、前後の節の枝齢を軸の弧長で補間する。
+// 幹の地下部分と末端の蓋は直近の節の値を使う。永続IDはG1で扱う。
+function pineRingAges(pts,arc,nodeOf,young,initial){
+  const ages=new Float32Array(pts.length);
+  ages[0]=initial;
+  let prev=0;
+  for(let i=1;i<pts.length;i++){
+    const age=young?.[nodeOf.get(pts[i])];
+    if(!Number.isFinite(age)) continue;
+    const span=arc[i]-arc[prev];
+    for(let j=prev+1;j<i;j++){
+      ages[j]=THREE.MathUtils.lerp(ages[prev],age,span>0?(arc[j]-arc[prev])/span:0);
+    }
+    ages[i]=age;
+    prev=i;
+  }
+  ages.fill(ages[prev],prev+1);
+  return ages;
 }
 function buildBranches(T, p){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
@@ -43,7 +71,8 @@ function buildBranches(T, p){
   const mainBranch=(q,c)=>RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) ||
     (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
   const secondaryMin=Math.max(.025,maxR*.11);
-  const {pineAge,load,supports}=rootBasis(T,p);
+  const {pineAge,pineRoom,load,supports}=rootBasis(T,p);
+  const pineSupport=pineAge*pineRoom*Math.min(1,p.growthRelief??1);
   // 3より上は緩やかに増やし、極端な断面の反転を避ける。
   const knob=p.knobby??1;
   const relief=knob<=3 ? knob : 3+0.45*(knob-3);
@@ -106,7 +135,7 @@ function buildBranches(T, p){
         pts.length = 0; pts.push(...out); rs.length = 0; rs.push(...ro);
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
-        FL = { F, h, R0, lob, yB, yF, pineAge, supports, load }; FL0 = FL;
+        FL = { F, h, R0, lob, yB, yF, pineAge, pineRoom, supports, load }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
         if (p.roots) { FL.roots = growRoots(T, p, FL); FL.ribs = FL.roots.filter(rt => rt.y0).map(rt => {
           const v = rt.pts[rt.flare && rt.handle ? rt.handle : Math.min(3,rt.pts.length-1)];
@@ -423,6 +452,9 @@ function buildBranches(T, p){
       const ageWood=s===0 && pineAge ? pineAge*(Math.min(1.5,knob)+0.13*Math.max(0,knob-3))*
         THREE.MathUtils.smoothstep(pts[i].y,0.16,0.85)*THREE.MathUtils.smoothstep(rs[i]/maxR,0.22,0.78) : 0;
       const twist=p.seed*1.73+0.59*aJ+0.28*Math.sin(aJ*1.68);
+      // 主幹の弧長で先細りを連続させ、元の枝別の支持径・末端径を保つ。
+      const stemScale=s===0 && pineAge ? pineStemScale(Math.max(0,aJ+(FL?.yB??0)),
+        arc[pts.length-2]+(FL?.yB??0),rs[i]/maxR,pineAge,pineRoom) : 1;
       const moment=s===0 && load && rs[i]>.16*maxR ? load.at(Math.max(0,aJ+(FL?.yB??0))) : null;
       const profile=s===0 && T.growth && rs[i]>0.12*maxR
         ? T.growth.section(aJ-(FL ? -FL.yB : 0)) : null;
@@ -483,7 +515,7 @@ function buildBranches(T, p){
               const u=THREE.MathUtils.smoothstep(pts[i].y,0,limb.y);
               const dir=limb.angle+(1-u)*limb.toRoot;
               const rib=Math.max(0,Math.cos(angle-dir))**9;
-              support=Math.max(support,limb.weight*0.83*rib*(1-0.72*u));
+              support=Math.max(support,limb.weight*rib*(.83*(1-.72*u)+.49*pineSupport*(1-u*u)));
             }
             if(d>5) continue;
             const alignment=Math.max(0,Math.cos(angle-limb.angle+0.13*d));
@@ -499,13 +531,14 @@ function buildBranches(T, p){
           const start=J ? J.Lb : r0;
           const flare=THREE.MathUtils.smoothstep(aJ,start,start+1.4*r0)
             *Math.exp(-aJ/(10*r0))*THREE.MathUtils.smoothstep(rs[i],0.045,0.15);
-          rr*=1+0.18*pineAge*flare*Math.max(0,-ny)**3*Math.min(1,knob)*(1+0.1*Math.max(0,knob-3));
+          rr*=1+(.18+.08*pineSupport)*pineAge*flare*Math.max(0,-ny)**3*Math.min(1,knob)*(1+0.1*Math.max(0,knob-3));
         }
         if(profile) rr*=profile(nx,nz);
         if(moment){
           const side=Math.max(0,nx*moment.x+nz*moment.z);
           rr*=1+.16*side*THREE.MathUtils.smoothstep(rs[i]/maxR,.16,.45);
         }
+        rr*=stemScale;
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         if(prune && i>=capStart){
           rr=rs[i]*(1+.035*Math.sin(3*th+prune.id)+.024*Math.cos(2*th));
@@ -585,11 +618,14 @@ function buildBranches(T, p){
         const o = (base + i*S1 + j) * 3; nor[o] = n.x; nor[o+1] = n.y; nor[o+2] = n.z;
       }
     }
+    const barkAges=pineAge && pineRoom && p.barkRelief!==0 && (s===0 || joined)
+      ? pineRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age) : null;
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
-      trunkGrid = {pts, rs, seg, base, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
+      trunkGrid = {pts, rs, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
+        if(cherryAge) trunkGrid.cherryShoulder=maturity*cherryAge;
         formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)),load);
         FL.exits=new Map(trunkGrid.collar?.sectors.map(s=>[s.root,s]));
       }
@@ -599,7 +635,7 @@ function buildBranches(T, p){
     const reverseUV=last.y < pts[0].y - .05*last.distanceTo(pts[0]);
     if (joined) {
       const growFork=!prune && main && (p.species==='サクラ'||p.species==='マツ') && T.rad[s]>=maxR*.26;
-      const limb={pts,rs,seg,base,wrap:nU,reverseUV,growFork,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
+      const limb={pts,rs,seg,base,barkAges,wrap:nU,reverseUV,growFork,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
       joins.push(limb);
       if(main) for(let node=s;node>=0;node=T.cont[node]) limbAt.set(node,limb);
       continue;

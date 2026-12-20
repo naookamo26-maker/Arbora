@@ -103,6 +103,15 @@ function rootSectors(roots,seg,angle0,R){
   return sectors;
 }
 
+// 付け根の余裕と樹齢に応じて裾を太らせ、上部は緩く絞る。
+function pineStemScale(distance,length,relativeRadius,maturity,room){
+  const smooth=THREE.MathUtils.smoothstep;
+  const t=distance/Math.max(.001,length);
+  const base=.30*room*(1-smooth(t,0,.32))**2;
+  const crown=.10*smooth(t,.16,.55)*smooth(relativeRadius,.045,.24);
+  return 1+maturity*(base-crown);
+}
+
 // 幹の断面に主根の稜を作り、その下端の四辺を主根の第一断面とする。
 // 幹の接線が急に変わっても、地際の輪は水平を保って上から順に積む。
 function formRootCollar(grid,roots,pos,R,strength,load){
@@ -128,6 +137,12 @@ function formRootCollar(grid,roots,pos,R,strength,load){
     s.ring=rim.slice(2).concat(rim.slice(0,2));
   }
   grid.collar={sectors,top,bottom};
+  // サクラは主根の出口径と荷重に応じて下幹の丸い肩を作る。
+  const cherry=(grid.cherryShoulder||0)*smooth(R,.08,.26)*strength;
+  if(cherry) for(const s of sectors){
+    const size=smooth(s.root.rs[s.k]/R,.18,.68);
+    s.shoulder={power:.55+.3*size+.25*s.root.load,width:.235+.085*size};
+  }
   for(let j=0;j<seg;j++){
     const angle=a0-2*Math.PI*j/seg, x=Math.cos(angle), z=Math.sin(angle);
     const side=lean ? Math.max(0,(x*head.x+z*head.z)/length) : 0;
@@ -138,8 +153,8 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       if(h>=6) break;
       const v=3*at(i,j);
       const d=Math.max(0,h);
-      let ridge=0, rib=0;
-      for(const {root,col} of sectors){
+      let ridge=0, rib=0, rising=0, shoulder=0;
+      for(const {root,col,shoulder:round} of sectors){
         const {width,height,weight,cover=0}=root.flare;
         const diff=Math.abs(j-col), arc=Math.min(diff,seg-diff)*2*Math.PI/seg;
         // 裾で稜を広げ、隣の稜との間に深い谷を作らない。
@@ -152,10 +167,24 @@ function formRootCollar(grid,roots,pos,R,strength,load){
         const falloff=1-smooth(d,.55,1.85+.27*height);
         const breadth=Math.max(2*Math.PI/seg,.94*spread);
         rib=Math.max(rib,weight**.65*falloff*Math.exp(-.5*(arc/breadth)**2));
+        // 根の間は滑らかな谷にし、隣り合う太い根の高さを重ねすぎない。
+        if(round){
+          const span=round.width+.055*smooth(d,.3,3);
+          const end=3.25+.24*height;
+          const flow=round.power*(1-smooth(d,.85,end))*Math.exp(-.5*(arc/span)**2);
+          shoulder+=flow**3;
+        }
+        // マツは支持根ごとに幅・到達高を変え、荷重側の稜を幹の曲がりまで残す。
+        // 出口の輪と谷底は動かさない。
+        if(grid.pineSupport){
+          const tail=smooth(d,.35,1.65)*(1-smooth(d,1.65,Math.min(5.8,3+.58*height)));
+          rising=Math.max(rising,weight*tail*Math.exp(-.5*(arc/(.82*breadth))**2));
+        }
       }
       const fade=1-smooth(d,1.45,5.8);
       const scale=smooth(i,0,bottom+1);
-      const radius=scale*(1+.16*(load?.support(x,z)??0)+strength*(.28/(1+.85*d)));
+      const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5));
+      const radius=scale*(1+extra+.16*(load?.support(x,z)??0)+strength*(.28/(1+.85*d)));
       const lift=smooth(i,bottom,top)*strength*(.09+.64*ridge)/(1+.23*d);
       // 傾斜の内側を支え、地面へ近づくほど速く裾を広げる。
       const arc=Math.max(0,1-d/5);
@@ -166,7 +195,10 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       const pz=(t<1 ? t*head.z : pts[i].z)+R*(radius*z+(lean?support*head.z/length:0));
       // 主根の出口から浅い稜へ移行し、幹の裾の広がりは別に保つ。
       const w=smooth(d,0,1.8);
-      const crest=scale*strength*((1-w)*.52*ridge+w*.19*rib);
+      const extension=rising ? grid.pineSupport*rising*(.21+.12*(load?.support(x,z)??0)) : 0;
+      // 共有輪は固定し、そこから上だけに稜をつなぐ。傾いた幹の内側は控える。
+      const swell=shoulder ? cherry*smooth(d,0,1.05)*(1-.35*lean*side)*(.055*fade+.34*Math.cbrt(shoulder)) : 0;
+      const crest=scale*strength*((1-w)*.52*ridge+w*.19*rib+extension)+swell;
       pos[v]+=fade*(px-pos[v])+R*(brace+crest)*x;
       pos[v+1]+=fade*(R*(h+lift)-pos[v+1]);
       pos[v+2]+=fade*(pz-pos[v+2])+R*(brace+crest)*z;

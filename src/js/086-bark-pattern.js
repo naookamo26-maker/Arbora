@@ -46,6 +46,30 @@ function BARK2_FACTORY(){
   const lerp3 = (o, a, b, t) => { o[0] = mix(a[0], b[0], t); o[1] = mix(a[1], b[1], t); o[2] = mix(a[2], b[2], t); return o; };
 
   // 樹種ごとの1画素：(u, v) → 高さ h(0〜1)、色 c[3]、ラフネス r
+  // 同じUVで色と立体の縁を決める。大板と小板はどちらもタイル境界を閉じる。
+  // 画像座標では下が +v。下端ほど厚く、割れ目の手前で片側の縁が浮く。
+  function pineScale(u,v,large,broad=large){
+    // 太い下幹の辺は約36mm。大板は幅約29cm、縁には約2辺の遷移を残す。
+    // 細い層は従来の周期を保つ。色にも同じ大板の境界を使う。
+    if(broad){
+      const x=u+.034*fbm(u,v,3,2,2,301), y=v+.058*fbm(u,v,3,3,2,317);
+      const w=wor(x,y,3,2,321,.88);
+      const edge=w.f2-w.f1, across=x*3-w.cx, down=y*2-w.cy;
+      const tilt=ss(-.36,.42,down+.42*(w.id-.5)*across);
+      const face=ss(0,.44,edge);
+      const lip=tilt*(1-ss(.25,.64,edge));
+      return face*(.51+.24*w.id+.19*tilt+.29*lip)-.43;
+    }
+    const nx=large ? 4 : 8, ny=large ? 2 : 4;
+    const x=u+.044*fbm(u,v,4,2,2,301), y=v+.078*fbm(u,v,3,4,2,317);
+    const w=wor(x,y,nx,ny,large ? 321 : 331,.94);
+    const edge=w.f2-w.f1, across=x*nx-w.cx, down=y*ny-w.cy;
+    const tilt=cl(.48+down+.62*(w.id-.5)*across);
+    const face=ss(.015,.30,edge);
+    const lip=ss(.42,.82,tilt)*(1-ss(.18,.5,edge));
+    return face*(.44+.28*w.id+.32*tilt+.27*lip)-.43;
+  }
+
   const SP = {
     // ケヤキ：灰色〜灰褐色のなめらかな地肌に、小さく盛り上がった橙褐色の皮目（横に少し長い点）が一面に散る。
     //         ところどころ薄い横じわと、緑がかった灰色の地衣類のくすみ（参考写真に合わせた）
@@ -137,6 +161,10 @@ function BARK2_FACTORY(){
       o.h+=plate*(0.20*(id-0.5)+0.14*tilt+0.09*(id2-0.5))+0.14*lip-0.23*loss;
       lerp3(o.c,o.c,hex('#b6a18b'),lip*0.37);
       lerp3(o.c,o.c,hex('#74432b'),loss*0.65);
+      // 板の重なりは色にだけ薄く焼き込み、微細な高さ・法線に二重加算しない。
+      const scales=.68*pineScale(u,v,true)+.32*pineScale(u,v,false);
+      lerp3(o.c,o.c,hex('#30251f'),.46*(1-ss(-.32,.06,scales)));
+      lerp3(o.c,o.c,hex('#b39e87'),.16*plate*ss(.23,.58,scales));
       o.r=0.97-0.20*plate+0.08*fine+0.06*fibres+0.09*lip-0.08*loss;
     } },
     // スギ：赤褐色。縦に長い繊維状の帯が細く裂けて剥がれ、表面は風化して灰色がかる
@@ -156,6 +184,19 @@ function BARK2_FACTORY(){
       o.r=0.82+0.12*split+0.04*grey;
     } },
   };
+
+  // 断面を一周する独立した板の層。周方向だけを一周で閉じ、軸方向は23段で一周期。
+  // 下縁を高くして上へ寝かせる。細かい割れや色、法線のタイルには混ぜない。
+  function pinePlateHeight(turn,row,columns){
+    const v=row/23;
+    const x=turn+.29*fbm(turn,v,columns,12,2,201)/columns;
+    const y=v+.38*fbm(turn,v,columns,15,2,207)/23;
+    const w=wor(x,y,columns,23,211,.94);
+    const across=x*columns-w.cx, along=y*23-w.cy;
+    const lift=cl(.5-along+.5*across*(w.id-.5));
+    const edge=ss(.01,.26,w.f2-w.f1);
+    return edge*(.21+.66*lift+.20*w.id)-.37;
+  }
 
   // 高さから法線（OpenGL 形式）と AO を求める
   function boxBlur(src, R, r){
@@ -209,7 +250,7 @@ function BARK2_FACTORY(){
     return {C:baseColor,N,O,R};
   }
   const toCanvas = (d, R) => { const c = document.createElement('canvas'); c.width = c.height = R; c.getContext('2d').putImageData(new ImageData(d, R, R), 0, 0); return c; };
-  return { build, adaptMaps, toCanvas, has: n => !!SP[n], tile: n => SP[n] ? SP[n].tile : 0.5 };
+  return { build, adaptMaps, toCanvas, pineScale, pinePlateHeight, has: n => !!SP[n], tile: n => SP[n] ? SP[n].tile : 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };
