@@ -5,19 +5,10 @@ const vnoise1 = (seed, x) => {
   const h = k => { const v = Math.sin((k + seed * 131.7) * 12.9898 + seed * 4.1414) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
   return h(i) * (1 - u) + h(i + 1) * u;
 };
-function buildBranches(T, p){
-  const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
-  const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
-  // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
-  let trunkGrid;
-  const joins = [], limbAt = new Map();
-  const FRM = new Array(T.n);
-  const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
-  let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
+// 根を伸ばす向きの手がかり：マツの樹齢の効き、樹冠の荷重、幹から出る主枝の向き。
+// 枝メッシュ（buildBranches）と簡易表示の根（087-skeleton.js の previewRoots）で共有する
+function rootBasis(T, p){
   const maxR = T.rad[0];
-  const mainBranch=(q,c)=>RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) ||
-    (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
-  const secondaryMin=Math.max(.025,maxR*.11);
   const pineAge=p.species==='マツ' ? THREE.MathUtils.smoothstep(p.age,12,64) : 0;
   const load=crownLoad(T,p);
   const supports=[];
@@ -31,6 +22,28 @@ function buildBranches(T, p){
       supports.push({y:T.py[q],angle,weight:Math.min(1,T.rad[k]/maxR*2)});
     }
   }
+  return { pineAge, load, supports };
+}
+// 根元の張り出しの強さ（樹種 × スライダー × 樹齢）。0.01 以下なら張り出しなし（growRoots に FL を渡さない）
+function flareStrength(p){
+  const SP = SPECIES[p.species] || {};
+  const ageF = Math.pow(Math.min(1, Math.max(0, (p.age - 4) / 70)), 0.8);
+  return (SP.flare ?? 0.6) * p.flare * ageF;
+}
+function buildBranches(T, p){
+  const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
+  const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
+  // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
+  let trunkGrid;
+  const joins = [], limbAt = new Map();
+  const FRM = new Array(T.n);
+  const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
+  let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
+  const maxR = T.rad[0];
+  const mainBranch=(q,c)=>RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) ||
+    (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
+  const secondaryMin=Math.max(.025,maxR*.11);
+  const {pineAge,load,supports}=rootBasis(T,p);
   // 3より上は緩やかに増やし、極端な断面の反転を避ける。
   const knob=p.knobby??1;
   const relief=knob<=3 ? knob : 3+0.45*(knob-3);
@@ -72,8 +85,7 @@ function buildBranches(T, p){
     let FL = null;
     if (parent < 0) {
       const SP = SPECIES[p.species] || {}, R0 = rs[0];
-      const ageF = Math.pow(Math.min(1, Math.max(0, (p.age - 4) / 70)), 0.8);
-      const F = (SP.flare ?? 0.6) * p.flare * ageF;
+      const F = flareStrength(p);
       if (F > 0.01) {
         const rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1);
         const h = R0 * (2.2 + 2.0 * F) * (0.5 + 0.5 * rise);   // 張り出しが届く高さ（根張りが幹を上る高さで変わる）

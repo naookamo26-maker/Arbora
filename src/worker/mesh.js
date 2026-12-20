@@ -10,7 +10,7 @@ postMessage({ ready: true });
 function previewOf(id, p, leaf){
   Object.assign(P, p);
   const Q = derive(P), t = generate(Q, true);
-  const skeleton = skeletonMatrices(t);
+  const skeleton = skeletonMatrices(t, Q);   // 根も同じ円柱で足す
   // 葉・花：本番と同じ配置（leaf は画面側から渡す葉1つの三角形数。null なら葉は出さない）
   const leaves = leaf ? leafCardMatrices(leafMatrices(t, Q, leaf.tri)) : new Float32Array(0);
   postMessage({ id, preview: true, ...skeleton, leaves }, [skeleton.matrices.buffer, leaves.buffer]);
