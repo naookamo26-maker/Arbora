@@ -256,7 +256,10 @@ function buildBranches(T, p){
     }
     // 軽量化(2)：断面の角数を太さで変える。細い枝は3〜4角形、太い枝ほど滑らかに
     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
-    const segThick = Math.min(p.radial * 2, Math.max(5, Math.round(2 * Math.PI * r0 / 0.08)));
+    // 凸凹（こぶ・幹の筋）の強い太枝は辺を約4.5cmまで細かくし、上限も4倍まで上げる。粗い多角形の1〜2頂点にこぶが乗ると、
+    // 枝に沿った縦の稜線（折り目）に見える
+    const fineSeg = THREE.MathUtils.smoothstep((SPECIES[p.species]?.knob ?? 1) * relief, 1, 2.5) * THREE.MathUtils.smoothstep(r0, 0.08, 0.16);
+    const segThick = Math.min(Math.round(p.radial * (2 + 2 * fineSeg)), Math.max(5, Math.round(2 * Math.PI * r0 / (0.08 - 0.035 * fineSeg))));
     const baseSegments = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
     const seg=prune ? 24 : sites?.length ? Math.max(baseSegments,FL?64:36) : baseSegments;
     if (parent < 0) trunkSeg = seg;
@@ -401,7 +404,11 @@ function buildBranches(T, p){
           }
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
-        if (kn) { rr*=1+(kn.girth??0); const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
+        if (kn) { // 上下の制限はなめらかにかける（角があると、枝に沿った縦の折り目になる）
+          rr*=1+(kn.girth??0); const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3));
+          const smax = (a, b, k) => 0.5 * (a + b + Math.hypot(a - b, k)), smin = (a, b, k) => 0.5 * (a + b - Math.hypot(a - b, k));
+          const cap = Math.max(rr, KN.base * 0.97);
+          rr = smin(rr * (1 + smin(0.2, smax(-0.03, v + kn.off, 0.04), 0.06)), cap, 0.04 * cap); }
         if(kn?.age){
           const side=Math.max(0,Math.cos(th-kn.angle));
           rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+0.135*kn.scar*side**6);
