@@ -208,7 +208,7 @@ function shortenPineSnags(T,p){
   out.broken=new Map(); out.order=[]; out.young=[];
   for(let i=0;i<px.length;i++) if(keep[i]){
     map[i]=out.add(px[i],py[i],pz[i],i?map[par[i]]:-1,T.dx[i],T.dy[i],T.dz[i]);
-    out.order.push(order[i]); out.young.push(young[i]);
+    out.order.push(order[i]); out.young.push(young[i]); if(T.src) (out.src??=[]).push(T.src[i]);
     if(broken.has(i)) out.broken.set(map[i],broken.get(i));
   }
   out.scars=(T.scars||[]).filter(a=>keep[a.node]).map(a=>({...a,node:map[a.node]}));
