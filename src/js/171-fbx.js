@@ -269,7 +269,7 @@ async function fbxTextures(mat,tint){
       const textures={Bark:await fbxTextures(barkMat,barkTint()),
         Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor))};
       progress('幹・枝・根');
-      const data=await treeFBX(trunk,leaves,{
+      const data=await treeFBX(trunk,P.leaves?leaves:null,{
         barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures
       },progress);
       const a=document.createElement('a'),url=URL.createObjectURL(data);
