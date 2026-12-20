@@ -163,8 +163,6 @@ function photoLeafGeo(v, wk, fold = 0.08){
    葉を1枚ずつ散らすのではなく、今年伸びた短い軸に葉が互い違い（対生の樹種は左右対）に並んだ「小枝」を1単位として枝に付ける。
    葉は小枝の面の中で左右へ開き、面は配置のときに空（上）へ向ける。日なたの葉が重ならずに平たく並ぶ（葉のモザイク）。
    座標は葉の長さ＝1。軸は +y、葉の面の法線は +z */
-const twigOn = S => !!(P.twigs && S.kind === 'sim' && !S.needle && !['pine', 'cedar', 'fir'].includes(S.leafShape));
-const twigLeaves = S => S.opp ? 5 : 7;
 function twigGeo(srcs, opp, seed){
   const R = rng(seed), list = srcs.map(g => g.index ? g.toNonIndexed() : g);
   const pos = [], nor = [], uv = [], m = new THREE.Matrix4(), v = new THREE.Vector3(), nm = new THREE.Matrix3();

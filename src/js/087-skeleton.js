@@ -4,8 +4,10 @@
 function skeletonMatrices(t){
   const { n, px, py, pz, par, rad } = t;
   const m = new Float32Array(n * 16);
-  let k = 0;
+  let k = 0, top = 0, radius2 = 0;
   for (let i = 1; i < n; i++) {
+    top = Math.max(top, py[i]);
+    radius2 = Math.max(radius2, px[i]*px[i] + pz[i]*pz[i]);
     const q = par[i], dx = px[i] - px[q], dy = py[i] - py[q], dz = pz[i] - pz[q];
     if (dx * dx + dy * dy + dz * dz < 1e-10) continue;
     // 円柱（半径1・高さ1、y が軸）を、節間の向き・長さ・太さに合わせる。
@@ -19,7 +21,7 @@ function skeletonMatrices(t){
     m.set([ux * r, uy * r, uz * r, 0, ax * L, ay * L, az * L, 0, wx * r, wy * r, wz * r, 0, px[q] - ax * e, py[q] - ay * e, pz[q] - az * e, 1], k * 16);
     k++;
   }
-  return { matrices: m, count: k };
+  return { matrices: m, count: k, top, radius: Math.sqrt(radius2) };
 }
 // 葉の配置（leafMatrices の Matrix4 の配列）を、行列16個ずつの配列に詰める
 function leafCardMatrices(ms){

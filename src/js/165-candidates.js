@@ -66,7 +66,7 @@ const candidates = (() => {
   function done(j, d){
     if (j.run !== run) return;
     busyN--;
-    if (d.error) { console.error(d.error); j.tile.note.textContent = '作れませんでした'; return; }
+    if (d.error) { console.error(d.error); j.tile.note.textContent = '作れませんでした'; status(); return; }
     j.tile.data = d;
     j.tile.size.textContent = phone ? '高 ' + d.top.toFixed(1) + '・幅 ' + d.crown.toFixed(1) + ' m' : '高さ ' + d.top.toFixed(1) + ' m・幅 ' + d.crown.toFixed(1) + ' m';
     // 縮尺は全候補で共通。大きい候補が届いたら全部描き直す
@@ -131,7 +131,7 @@ const candidates = (() => {
     return t;
   }
   function status(){
-    box.querySelector('.cand-status').textContent = busyN > 0 ? '候補を作っています…（残り ' + busyN + '）' : '絵を押すとその木にします。戻す（↶）で元に戻せます';
+    box.querySelector('.cand-status').textContent = busyN > 0 ? '候補を作っています…（残り ' + busyN + '）' : tiles.every(t=>!t.data) ? '候補を作れませんでした。「別の候補」で再試行できます。' : '絵を押すとその木にします。戻す（↶）で元に戻せます';
   }
   // シード以外の設定（樹種・樹齢・形の値・編集）。変わったら候補を描き直す
   const keyOf = () => JSON.stringify({ ...P, seed: 0 });

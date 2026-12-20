@@ -111,7 +111,11 @@ const treePreview = (() => {
     if (P.textures) { mat.color.set(P.barkColor).multiplyScalar(1.2); cardMat.color.set(blooming() ? 0xf3c9d6 : P.leafColor); }
     else { mat.color.set(PLAIN_COLOR); cardMat.color.set(PLAIN_COLOR); }
   }
+  // 簡易表示では前の木や初期値の影カメラを使わず、毎回いまの骨格に合わせる。
+  let previewShadow = false;
   function draw(d, note = NOTE){
+    fitShadow(d.top, 2 * (d.radius + P.leafSize));
+    previewShadow = true;
     if (!mesh || mesh.instanceMatrix.count < d.count) {
       if (mesh) { scene.remove(mesh); mesh.dispose(); }
       mesh = new THREE.InstancedMesh(geo, mat, Math.ceil(d.count * 1.3));
@@ -162,6 +166,12 @@ const treePreview = (() => {
     if (mesh) mesh.visible = false;
     if (cards) cards.visible = false;
     if ([NOTE, WAIT, NONE, BUILDING].includes($('msg').textContent) || $('msg').textContent.startsWith(GROWING)) $('msg').textContent = '';
+    if (previewShadow && tree) {
+      let top = 0;
+      for (const y of tree.py) top = Math.max(top, y);
+      if (Number.isFinite(tree.width)) fitShadow(top, tree.width);
+    }
+    previewShadow = false;
     showTree(true);
   }
   // 本番の木ができたあと、同じ値で骨格だけを作っておく（結果は使わない）。成長の結果が Worker に残るので、

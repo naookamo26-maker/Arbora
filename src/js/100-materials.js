@@ -109,6 +109,41 @@ const WIRE = new Map([
   [barkMat, wireFade(windPatch(new THREE.MeshBasicMaterial(wireOpt), false))],
   [leafMat, wireFade(windPatch(new THREE.MeshBasicMaterial({ ...wireOpt, side: THREE.DoubleSide }), true))],
 ]);
+// 表示専用。保存データとFBX用のbarkMatには触れない。
+const uvChecker = {cells:0, material:null};
+function checkerTexture(){
+  // DataTexture の先頭行は V=0。矢印の先端が +V を指す。
+  const size=256, data=new Uint8Array(size*size*4);
+  const grid=[65,127,115,255], ink=[23,59,55,255], mint=[177,236,215,255];
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++){
+    const u=Math.abs((x+.5)/size-.5), v=(y+.5)/size;
+    const arrow=(v>.18 && v<.56 && u<.06) || (v>.52 && u<(.83-v)*.75);
+    const border=u>.48 || v<.02 || v>.98;
+    data.set(arrow?ink:border?grid:mint,4*(y*size+x));
+  }
+  const map=new THREE.DataTexture(data,size,size);
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.generateMipmaps=true;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.magFilter=THREE.LinearFilter;
+  map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  map.needsUpdate=true;
+  return map;
+}
+function displayedWoodMaterial(){
+  if(!uvChecker.cells) return barkMat;
+  if(!uvChecker.material){
+    uvChecker.material=windPatch(new THREE.MeshStandardMaterial({map:checkerTexture(),roughness:1}),false);
+    WIRE.set(uvChecker.material,WIRE.get(barkMat));
+  }
+  uvChecker.material.map.repeat.setScalar(uvChecker.cells);
+  return uvChecker.material;
+}
+function updateChecker(){
+  if(trunk) trunk.material=displayedWoodMaterial();
+  invalidate();
+}
 const wirePlain = wireFade(new THREE.MeshBasicMaterial(wireOpt));
 // 面を描いたあと、木・人型・岩・簡易表示だけを線のマテリアルに差し替えてもう一度描く（地面と空は描かない）。
 // 線が面に埋もれないよう、ワイヤーフレームの間は面を少し奥へずらす（polygonOffset）

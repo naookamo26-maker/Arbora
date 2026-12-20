@@ -138,7 +138,7 @@ for (const options of samples) {
     checkForkArea(tree);
     checkFirstFork(g,tree);
   }
-  if(matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p,tree);
+  if(forks || matrix || (options.seed==null && (options.age===25 || options.age>=50))) checkWoodUV(g,p,tree);
   console.log(species, '根', roots, '主枝', branches);
 }
 
@@ -254,6 +254,7 @@ function checkWoodUV(g,p,tree){
     assert.ok(x*w-y*z>0,'接合部のUVが退化または反転');
   }
   checkDensity(position,uv,ix,start,p);
+  if(p.species==='サクラ' && p.seed===7784 && p.age===50 && p.breakage) checkBaseUV(position,uv,ix,start,p);
   if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
     checkCherryStretch(position,uv,ix,start,tree);
 }
@@ -283,20 +284,28 @@ function checkCherryStretch(pos,uv,ix,start,tree){
 function checkDensity(pos,uv,ix,start,p){
   const V=require('three').Vector3,A=new V(),B=new V(),C=new V();
   const tile=BARK2.tile(BARK2_OF[p.species]);
-  let area=0,good=0;
+  let area=0,good=0,stretched=0;
   for(let i=start;i<ix.length;i+=3){
     const a=ix[i],b=ix[i+1],c=ix[i+2];
     A.fromBufferAttribute(pos,a);
     if(A.y<=0.4) continue;
     B.fromBufferAttribute(pos,b).sub(A); C.fromBufferAttribute(pos,c).sub(A);
-    const size=B.cross(C).length();
+    const size=new V().crossVectors(B,C).length();
     const x=uv.getX(b)-uv.getX(a),y=uv.getY(b)-uv.getY(a);
     const z=uv.getX(c)-uv.getX(a),w=uv.getY(c)-uv.getY(a);
-    const density=tile*Math.sqrt(Math.abs(x*w-y*z)/size);
+    const det=Math.abs(x*w-y*z);
+    const density=tile*Math.sqrt(det/size);
+    const trace=(x*x+y*y)*C.lengthSq()+(z*z+w*w)*B.lengthSq()-2*(x*z+y*w)*B.dot(C);
+    if(trace>(3+1/3)*size*det) stretched+=size;
     if(density>=0.8 && density<=1.25) good+=size;
     area+=size;
   }
   console.log(p.species,p.seed,'基準密度内の面積率',good/area);
+  if(forks){
+    console.log(p.species,'UV伸長面積率',stretched/area);
+    assert.ok(good/area>.90,p.species+' 基準テクセル密度内の面積率が90%以下');
+    assert.ok(stretched/area<.03,p.species+' UV伸長比3超の面積率が3%以上');
+  }
   if(matrix) assert.ok(good/area>0.80,p.species+' '+p.seed);
   if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
     assert.ok(good/area>0.90);
@@ -311,4 +320,36 @@ for(const species of ['サクラ','マツ']){
     S.f(v.x,v.y,v.z)+.8*r.rs[i]>0 && v.distanceTo(r.pts[0])>2*r.rs[0]));
   assert.ok(visible.length>=2,species+'の地表の側根');
   for(const r of visible) assert.ok(S.f(...r.pts.at(-1).toArray())+r.rs.at(-1)<0);
+}
+
+// 地際の密度、下幹の上向きV、三角形の粗密を実面積で確認。
+function checkBaseUV(pos,uv,ix,start,p){
+  const tile=BARK2.tile(BARK2_OF[p.species]);
+  const V=require('three').Vector3,A=new V(),B=new V(),C=new V(),N=new V();
+  let total=0,good=0,trunk=0,down=0;
+  const stem=[],roots=[];
+  for(let i=start;i<ix.length;i+=3){
+    const a=ix[i],b=ix[i+1],c=ix[i+2];
+    A.fromBufferAttribute(pos,a);
+    if(A.y<0 || A.y>1.6 || Math.hypot(A.x,A.z)>1.35) continue;
+    B.fromBufferAttribute(pos,b).sub(A);C.fromBufferAttribute(pos,c).sub(A);
+    const area=N.crossVectors(B,C).length();
+    const x=uv.getX(b)-uv.getX(a),z=uv.getX(c)-uv.getX(a);
+    if(A.y>.4){
+      stem.push(area);trunk+=area;
+      if(x*C.y-z*B.y<0)down+=area;
+    }else{
+      const det=x*(uv.getY(c)-uv.getY(a))-z*(uv.getY(b)-uv.getY(a));
+      const density=tile*Math.sqrt(det/area);
+      total+=area;
+      if(density>=.8 && density<=1.25)good+=area;
+      if(Math.hypot(A.x,A.z)>.55)roots.push(area);
+    }
+  }
+  const median=a=>a.sort((x,y)=>x-y)[Math.floor(a.length/2)];
+  const ratio=median(stem)/median(roots);
+  console.log('サクラ地際の面積中央値比・基準密度内面積率・下幹の下向きV面積率',ratio,good/total,down/trunk);
+  assert.ok(ratio>.65 && ratio<1.5,'下幹と根のメッシュ粗密');
+  assert.ok(good/total>.9,'地際のテクセル密度');
+  assert.ok(down/trunk<.01,'下幹のUV上方向');
 }

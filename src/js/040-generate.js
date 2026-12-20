@@ -160,6 +160,11 @@ function generate(p, quick = false){
     }
   }
   delete tree.src; delete tree.supportLimit;
+  if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
+  if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
+    clearPineForks(tree);
+    steerPineLimbs(tree);
+  }
   sculptTree(tree,p);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
     (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));
@@ -474,3 +479,37 @@ function elbowPoints(pts, rAt){
 }
 const trunkCurveLen = pts => pathLen(elbowPoints(pts, null));
 function trunkBendPath(pts, N, rAt){ return resamplePath(elbowPoints(pts, rAt), N); }
+
+// 同じ枝の直近の弧に対し、弦が短くなりながら戻る節だけ伸長方向を修正。
+// 側枝は付け根の移動に追従させ、節の長さと手動編集を保つ。
+function limitBranchLoops({n,px,py,pz,par,cont,dx,dy,dz}){
+  const V=i=>new THREE.Vector3(px[i],py[i],pz[i]);
+  const old=Array.from({length:n},(_,i)=>V(i));
+  const trunk=new Uint8Array(n);
+  for(let i=0;i>=0;i=cont[i]) trunk[i]=1;
+  const chord=new THREE.Vector3();
+  for(let i=1;i<n;i++){
+    if(trunk[i]) continue;
+    const q=par[i], base=V(q), step=old[i].clone().sub(old[q]), len=step.length();
+    let arc=len, worst=.58, axis=null, j=q;
+    for(let k=1, child=i;k<12 && j>0 && cont[j]===child;k++){
+      child=j;
+      j=par[j];
+      arc+=old[child].distanceTo(old[j]);
+      if(k<2 || arc<.3) continue;
+      chord.set(base.x-px[j],base.y-py[j],base.z-pz[j]);
+      const dot=step.dot(chord);
+      if(dot>=0) continue;
+      const ratio=Math.sqrt(Math.max(0,chord.lengthSq()+2*dot+len*len))/arc;
+      if(ratio<worst){ worst=ratio; axis=chord.clone().normalize(); }
+    }
+    if(axis){
+      const along=step.dot(axis), side=step.addScaledVector(axis,-along);
+      const lift=.35+.65*THREE.MathUtils.smoothstep(.58-worst,0,.28);
+      side.addScaledVector(axis,Math.max(.1*len,side.length()*lift)).normalize();
+      dx[i]=side.x; dy[i]=side.y; dz[i]=side.z;
+      side.multiplyScalar(len);
+    }
+    px[i]=base.x+step.x; py[i]=base.y+step.y; pz[i]=base.z+step.z;
+  }
+}

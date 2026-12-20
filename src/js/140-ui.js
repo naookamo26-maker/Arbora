@@ -167,6 +167,9 @@ K.slider(sceneUI,P,'envLight',{min:0,max:2,label:'光の強さ',onChange:v=>envP
 // どちらもマテリアルと描き方だけを変える（木は作り直さない）
 const displayUI=K.section(sceneUI,'表示');
 K.toggle(displayUI,P,'textures',{label:'テクスチャ',onChange:()=>{ applyTextures(); treePreview.recolor(); petals.recolor(); }});
+K.select(displayUI,uvChecker,'cells',{label:'UVチェッカー',options:{
+  'オフ':0,'矢印 3×3':3,'矢印 6×6':6,'矢印 12×12':12
+},onChange:updateChecker});
 K.toggle(displayUI,P,'wire',{label:'ワイヤーフレーム',onChange:applyShading});
 K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
 // 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）

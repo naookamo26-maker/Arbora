@@ -15,6 +15,9 @@ function buildBranches(T, p){
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
   let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
+  const mainBranch=(q,c)=>RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) ||
+    (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
+  const secondaryMin=Math.max(.025,maxR*.11);
   const pineAge=p.species==='マツ' ? THREE.MathUtils.smoothstep(p.age,12,64) : 0;
   const load=crownLoad(T,p);
   const supports=[];
@@ -218,9 +221,14 @@ function buildBranches(T, p){
         let rings=1;
         for(const w of sites||[]){
           const distance=b.distanceTo(V(w.node));
-          if(distance<L+2.2*w.size) rings=Math.max(rings,Math.min(24,Math.ceil(L/(.19*w.size))));
+          // 傷の周囲は接合時にも細分割される。小さな傷で幹全周の輪が過密にならないようにする。
+          const pitch=Math.max(.032,.4*w.size);
+          if(distance<L+1.6*w.size) rings=Math.max(rings,Math.min(12,Math.ceil(L/pitch)));
         }
-        const n = Math.max(rings,forkKids.has(nodeOf.get(pts[i])) ? 4 : Math.min(3, Math.max(1, Math.round(L / (r * 3)))), Math.min(8, Math.ceil(bendA / 0.04)));
+        const desired = Math.max(rings,forkKids.has(nodeOf.get(pts[i])) ? 4 : Math.min(3, Math.max(1, Math.round(L / (r * 3)))), Math.min(8, Math.ceil(bendA / 0.04)));
+        // 松と桜の太い木部は角度だけで割らず、接合後の縦横の辺長を近づける。
+        const spacingLimit=pineAge ? .064 : cherryAge ? .055*THREE.MathUtils.smoothstep(r,.045,.12) : 0;
+        const n = spacingLimit ? Math.min(desired, Math.max(1, Math.round(L/spacingLimit))) : desired;
         for (let k = 1; k < n; k++) {
           const t = k / n;
           const point=new THREE.Vector3(cr(a.x, b.x, c.x, d.x, t), cr(a.y, b.y, c.y, d.y, t), cr(a.z, b.z, c.z, d.z, t));
@@ -248,9 +256,39 @@ function buildBranches(T, p){
         PA.push(endA); PB.push(endB);
       }
     }
+    const main = onTrunk[parent] && mainBranch(parent,s);
+    const joined = main || (limbAt.has(parent) && T.rad[s]>=secondaryMin);
+    // 薄い股が節間いっぱいに広がらないよう、接合する枝の出口と親の両側に断面を足す。
+    // 元の節を保持し、揺れと半径も同じ比率で補間する。
+    if (!prune && (parent < 0 || joined)) {
+      const spacing = pts.map((v,i)=>{
+        const node=nodeOf.get(v);
+        if(node===undefined || rs[i]>.12) return 0;
+        const fork=(parent<0 || main) && T.kids[node].some(c=>c!==T.cont[node] &&
+          (parent<0 ? mainBranch(node,c) : T.rad[c]>=secondaryMin));
+        return fork ? rs[i] : 0;
+      });
+      if(joined && T.rad[s]<.08){
+        for(let i=0;i<pts.length && pts[i].distanceToSquared(pts[0])<(3*T.rad[s])**2;i++) spacing[i]=T.rad[s];
+      }
+      for(let i=spacing.length-2;i>=0;i--){
+        const r=spacing[i] && spacing[i+1] ? Math.min(spacing[i],spacing[i+1]) : spacing[i] || spacing[i+1];
+        if(!r || !rs[i+1]) continue;
+        const n=Math.min(16,Math.ceil(pts[i].distanceTo(pts[i+1])/(1.25*r)));
+        let added=0;
+        for(let k=n-1;k>0;k--){
+          if((!spacing[i] || k>4) && (!spacing[i+1] || n-k>4)) continue;
+          const t=k/n;
+          pts.splice(i+1,0,pts[i].clone().lerp(pts[i+1+added],t));
+          rs.splice(i+1,0,THREE.MathUtils.lerp(rs[i],rs[i+1+added],t));
+          for(const a of [PA,PB]) a.splice(i+1,0,a[i].map((x,j)=>THREE.MathUtils.lerp(x,a[i+1+added][j],t)));
+          added++;
+        }
+      }
+    }
     // 軽量化(1)：細い小枝は区間を粗くする（節を1つおきに間引く。根元と先端は残す）
     const r0 = rs[0];
-    if (!prune && !FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
+    if (!prune && !joined && !FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
       const keep = pts.map((_, i) => i === 0 || i >= pts.length - 2 || i % 2 === 0);
       for (const arr of [pts, rs, PA, PB]) { const f = arr.filter((_, i) => keep[i]); arr.length = 0; arr.push(...f); }
     }
@@ -261,7 +299,7 @@ function buildBranches(T, p){
     const fineSeg = THREE.MathUtils.smoothstep((SPECIES[p.species]?.knob ?? 1) * relief, 1, 2.5) * THREE.MathUtils.smoothstep(r0, 0.08, 0.16);
     const segThick = Math.min(Math.round(p.radial * (2 + 2 * fineSeg)), Math.max(5, Math.round(2 * Math.PI * r0 / (0.08 - 0.035 * fineSeg))));
     const baseSegments = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
-    const seg=prune ? 24 : sites?.length ? Math.max(baseSegments,FL?64:36) : baseSegments;
+    const seg=prune ? 24 : sites?.length ? Math.max(baseSegments,FL?(cherryAge?40:48):28) : baseSegments;
     if (parent < 0) trunkSeg = seg;
     // 幹と太い枝の凸凹：実際の幹は同じ太さの円柱ではなく、ふくらみやくびれ、断面のゆがみ（楕円や稜）がある。
     // (1) 長さ方向のふくらみとくびれ（太さに比例した波長の2つのノイズ）
@@ -545,16 +583,16 @@ function buildBranches(T, p){
       }
       continue;
     }
-    const main = onTrunk[parent] && (RG?.isBoneChain(s) ||
-        T.rad[s] >= Math.max(0.025, maxR*0.16) ||
-        (T.rad[s] >= 0.04 && T.rad[s] > T.rad[parent]*0.25));
-    if (main || (limbAt.has(parent) && T.rad[s]>=Math.max(0.025,maxR*0.11))) {
+    // 垂れ枝のUVは鎖全体で回転する。節ごとの上下反転で樹皮を分断しない。
+    const reverseUV=last.y < pts[0].y - .05*last.distanceTo(pts[0]);
+    if (joined) {
       const growFork=!prune && main && (p.species==='サクラ'||p.species==='マツ') && T.rad[s]>=maxR*.26;
-      const limb={pts,rs,seg,base,wrap:nU,growFork,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
+      const limb={pts,rs,seg,base,wrap:nU,reverseUV,growFork,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
       joins.push(limb);
       if(main) for(let node=s;node>=0;node=T.cont[node]) limbAt.set(node,limb);
       continue;
     }
+    if(reverseUV) for(let k=base*2;k<uvs.length;k++) uvs[k]=-uvs[k];
     for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {
       const a = base + i*S1 + j, b = a + 1, c = a + S1, d = b + S1;
       if(prune && i===pts.length-2) idx.push(a,b,base+(i+1)*S1);

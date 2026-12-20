@@ -1,3 +1,6 @@
+// 候補・簡易表示のWorkerと本体で小枝の判定を共有する。
+const twigOn = S => !!(P.twigs && S.kind === 'sim' && !S.needle && !['pine', 'cedar', 'fir'].includes(S.leafShape));
+const twigLeaves = S => S.opp ? 5 : 7;
 /* ---------- 葉 ---------- */
 function leafGeometry(){
   // 軽量化のため葉は2枚の三角形だけのひし形にする（中央の葉脈で少し折って立体感を残す）

@@ -74,7 +74,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       p.y=q.y=(p.y+q.y)*0.5;
     }
   }
-  for(let pass=0;pass<65;pass++){
+  for(let pass=0;pass<90;pass++){
     // 股の狭い切り口を無理に一周分まで伸ばさない。
     if(pass===10){
       for(let i=seams.length-1;i>=0;i--){
@@ -87,7 +87,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       if(!weight[p.v]) continue;
       let x=p.du,y=p.dv;
       for(const q of p.links){x+=q.x;y+=q.y;}
-      const t=weight[p.v]*0.999;
+      const t=weight[p.v]*0.9999;
       p.x+=1.55*(p.u+t*(x/p.links.length-p.u)-p.x);
       p.y+=1.55*(p.w+t*(y/p.links.length-p.w)-p.y);
     }
@@ -98,8 +98,31 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
     let changed=false;
     for(const {f,targetArea} of faces){
       const a=f[0],b=f[1],c=f[2];
-      const area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-      const goal=pass<8 ? THREE.MathUtils.clamp(area,.67*targetArea,1.52*targetArea) : Math.max(area,.12*targetArea);
+      let area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+      // 面積が同じでも片軸だけ伸びる場合がある。UV変換の特異値比を
+      // 2:1に近づけるように、三角形を共有する頂点へ補正を配分する。
+      if(pass<8 && area>0){
+        const x=b.x-a.x, y=b.y-a.y, z=c.x-a.x, w=c.y-a.y;
+        const bb=b.P.distanceToSquared(a.P), cc=c.P.distanceToSquared(a.P);
+        const bc=.5*(bb+cc-b.P.distanceToSquared(c.P));
+        const k=2.5*targetArea*tile*tile;
+        const error=(x*x+y*y)*cc+(z*z+w*w)*bb-2*(x*z+y*w)*bc-k*area;
+        if(error>0){
+          const ux=2*(x*cc-z*bc)-k*w, uy=2*(y*cc-w*bc)+k*z;
+          const vx=2*(z*bb-x*bc)+k*y, vy=2*(w*bb-y*bc)-k*x;
+          const wa=weight[a.v]||0,wb=weight[b.v]||0,wc=weight[c.v]||0;
+          const norm=wa*((ux+vx)**2+(uy+vy)**2)+wb*(ux*ux+uy*uy)+wc*(vx*vx+vy*vy);
+          if(norm>1e-26){
+            const scale=.65*error/norm;
+            a.x+=scale*wa*(ux+vx);a.y+=scale*wa*(uy+vy);
+            b.x-=scale*wb*ux;b.y-=scale*wb*uy;
+            c.x-=scale*wc*vx;c.y-=scale*wc*vy;
+            changed=true;
+            area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+          }
+        }
+      }
+      const goal=pass<8 ? THREE.MathUtils.clamp(area,.78*targetArea,1.3*targetArea) : Math.max(area,.12*targetArea);
       if(goal===area) continue;
       const ax=b.y-c.y,ay=c.x-b.x,bx=c.y-a.y,by=a.x-c.x,cx=a.y-b.y,cy=b.x-a.x;
       const wa=weight[a.v]||0, wb=weight[b.v]||0, wc=weight[c.v]||0;
