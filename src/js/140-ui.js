@@ -162,13 +162,11 @@ K.toggle(sceneUI,P,'person',{label:'人型（1.7m）',onChange:v=>{person.visibl
 K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:applyBackground});
 K.select(sceneUI,P,'hdri',{label:'環境光',options:Object.keys(HDRIS),onChange:setHDRI});
 K.slider(sceneUI,P,'envLight',{min:0,max:2,label:'光の強さ',onChange:v=>envProbe.intensity=v});
-// 表示：通常（質感あり）・テクスチャなし（質感も色も外した無彩色）・ワイヤーフレーム（通常の面に辺の線を重ねる）。質感の有無はマテリアルだけを切り替える（木は作り直さない）
+// 表示：テクスチャの有無（なしは質感も色も外した無彩色）と、ワイヤーフレーム（面の上に辺の線を重ねる）を別々に切り替える。
+// どちらもマテリアルと描き方だけを変える（木は作り直さない）
 const displayUI=K.section(sceneUI,'表示');
-K.select(displayUI,P,'shading',{label:'表示',options:{'通常':'textured','テクスチャなし':'solid','ワイヤーフレーム':'wire'},onChange:v=>{
-  const tex=v!=='solid';
-  if(tex!==P.textures){ P.textures=tex; applyTextures(); treePreview.recolor(); petals.recolor(); }
-  applyShading();
-}});
+K.toggle(displayUI,P,'textures',{label:'テクスチャ',onChange:()=>{ applyTextures(); treePreview.recolor(); petals.recolor(); }});
+K.toggle(displayUI,P,'wire',{label:'ワイヤーフレーム',onChange:applyShading});
 K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
 // 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）
 const petalCtl=K.toggle(displayUI,P,'petals',{label:'花びらを舞わせる',onChange:()=>petals.sync()});
