@@ -1,7 +1,8 @@
 /* ---------- スライダーを動かしている間の簡易表示 ----------
    木の形を変えるスライダーをドラッグしている間は、骨格（generate）だけを Worker で作り、
-   節間ごとの細い円柱で表示する。枝のメッシュ・葉・根は作らないので、骨格が使い回せる値なら
+   節間ごとの細い円柱で表示する。枝のメッシュ・葉は作らないので、骨格が使い回せる値なら
    0.1秒ほどで追従する（樹齢・密度・シードは成長をやり直すので1秒ほど）。
+   根（根を表示しているとき）は本番と同じ育て方で、同じ円柱で描く。作り直すのは根が変わるときだけ（087 の previewRoots）。
    つまみを離すと今までどおりの生成が始まり、完成した木と入れ替えるまでこの表示を残す。
    簡易表示の枝と葉の板も影を落とす（環境 → 表示 → 影）。
    起動直後・「別のシード」・樹種の切り替えなど、ふつうの生成でも骨格ができた時点で同じ表示を出す（show）。
@@ -46,7 +47,7 @@ const treePreview = (() => {
       if (!p || p.quiet) return;
       const id = ++seq, keep = {};
       for (const k of Object.keys(p.over)) { keep[k] = P[k]; P[k] = p.over[k]; }
-      try { const Q = derive(P), t = generate(Q, true); if (id > valid) draw(withLeaves(skeletonMatrices(t), t, Q)); }
+      try { const Q = derive(P), t = generate(Q, true); if (id > valid) draw(withLeaves(skeletonMatrices(t, Q), t, Q)); }
       catch (e) { console.error(e); }
       finally { Object.assign(P, keep); }
       if (waiting) local();
@@ -135,7 +136,7 @@ const treePreview = (() => {
   // 生成の途中（骨格ができて、枝のメッシュを待つ間）に骨格を見せる。起動直後や「別のシード」でも、すぐ形が分かる
   function show(t, note = BUILDING, Q = derive(P)){
     waiting = null; valid = ++seq;
-    try { draw(withLeaves(skeletonMatrices(t), t, Q), note); } catch (e) { console.error(e); }
+    try { draw(withLeaves(skeletonMatrices(t, Q), t, Q), note); } catch (e) { console.error(e); }
   }
   function send(){
     if (!worker) { start(); return; }

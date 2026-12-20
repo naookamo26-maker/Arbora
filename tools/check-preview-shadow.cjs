@@ -9,7 +9,7 @@ for(const species of ['サクラ','ケヤキ','マツ','スギ']){
   const p={...run.P,...run.speciesDefaults(species),species,age:35,seed:7784};
   run.onmessage({data:{id:1,preview:true,p,leaf:{tri:12}}});
   assert.ok(!result.error,result.error);
-  const t=run.generate(run.derive(run.P),true),local=run.skeletonMatrices(t);
+  const t=run.generate(run.derive(run.P),true),local=run.skeletonMatrices(t,run.derive(run.P));
   assert.equal(local.radius,result.radius);
   assert.equal(local.top,result.top);
   fit(result.top,2*(result.radius+p.leafSize));
