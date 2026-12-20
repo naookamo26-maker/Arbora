@@ -59,12 +59,38 @@ function previewRootKey(Q){
   }
   return parts.join('|');
 }
+// 主根は幹の中心の高い所（根張りが幹を上る高さ）から育つ。本番は幹の裾（047 の formRootCollar）が
+// その部分を包み、出口から先だけを描く（055 の appendRoots）。簡易表示の幹はただの円柱なので、
+// そのまま描くと幹の中から太い根が突き出して根元の形が分からなくなる。
+// そこで、幹の表面より内側は描かず、幹の近くは本番の appendRoots と同じ考え方で背を地表へ下げる。
+// 幹の表面から少し内側に1点足して、根が幹から出ているように見せる。
+function rootDisplayPaths(roots, R0, S){
+  const out = [];
+  for (const rt of roots) {
+    if (!rt.y0) { out.push({ pts: rt.pts, rs: rt.rs }); continue; }
+    const end = rt.pts.length - 1;
+    let k = 1;
+    while (k < end && Math.hypot(rt.pts[k].x, rt.pts[k].z) < R0) k++;
+    const pts = [], rs = [];
+    for (let i = k; i <= end; i++) {
+      const v = rt.pts[i], d = Math.hypot(v.x, v.z) / R0;
+      const ceiling = 0.8 * R0 / (1 + 0.55 * Math.max(0, d - 1.65));
+      const drop = Math.max(0, S.f(v.x, v.y, v.z) + 0.84 * rt.rs[i] - ceiling);
+      pts.push(v.clone().setY(v.y - drop)); rs.push(rt.rs[i]);
+    }
+    if (!pts.length) continue;
+    const a = pts[0], d = Math.hypot(a.x, a.z) || 1, inner = 0.6 * R0 / d;
+    pts.unshift(a.clone().set(a.x * inner, a.y, a.z * inner)); rs.unshift(rs[0]);
+    out.push({ pts, rs });
+  }
+  return out;
+}
 // 根の配列と、幹からの距離と太さに掛ける倍率（作り直したときは 1）
 function previewRoots(t, Q){
   const key = previewRootKey(Q), R0 = t.rad[0], c = previewRootCache, s = c.R0 ? R0 / c.R0 : 0;
   if (c.key === key && s >= 0.8 && s <= 1.25) return { roots: c.roots, scale: s };
   const FL = flareStrength(Q) > 0.01 ? rootBasis(t, Q) : null;
-  const roots = growRoots(t, Q, FL);
+  const roots = rootDisplayPaths(growRoots(t, Q, FL), R0, rootSurface(Q));
   previewRootCache = { key, R0, roots };
   return { roots, scale: 1 };
 }
