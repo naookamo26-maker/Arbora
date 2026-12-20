@@ -7,6 +7,13 @@ for(let j=0;j>=0;j=t.cont[j]){tr.add(j);if(j)lines.push([new THREE.Line3(v(t.par
 
 // マツ7の鋭角な主枝。付け根の先で幹の半径と枝の半径の合計を確保する。
 const assert=require('node:assert/strict');
+const scale=new Function('THREE',code+'\nreturn pineStemScale')(THREE);
+const profile=[0,2,5,9,13].map(s=>scale(s,15,.5,1,1));
+assert.ok(profile[0]>1.2 && profile.at(-1)<1);
+assert.ok(profile.every((r,i)=>!i || r<=profile[i-1]));
+assert.equal(scale(15,15,.02,1,1),1,'末端径を保持');
+assert.equal(scale(0,15,1,0,1),1,'幼木の径を保持');
+assert.equal(scale(0,15,1,1,0),1,'急傾斜での追加肥大を抑制');
 for(const i of [24,27]){
   assert.ok(!tr.has(i));
   for(const [l,j] of lines){
@@ -25,7 +32,7 @@ counts[0]++;if(area<5)counts[1]++;if(area<20)counts[2]++;if(area<60)counts[3]++;
 console.log(ix.length/3,start,counts)
 assert.ok(counts[0]>0 && counts[3]/counts[0]<.06);
 // マツ7の主枝同士が交差していた範囲。辺を共有しない面の貫通を検査。
-function crossings(pos,ix){
+function crossings(pos,ix,area){
   const ray=new THREE.Ray(),hit=new THREE.Vector3(),faces=[];
   function pierces(a,b){
     for(let k=0;k<3;k++){
@@ -36,7 +43,7 @@ function crossings(pos,ix){
     }
     return false;
   }
-  const area=new THREE.Box3(new THREE.Vector3(.82,4.05,-4.75),new THREE.Vector3(2,5.05,-3.65));
+
   for(let i=0;i<ix.length;i+=3){
     const ids=[ix[i],ix[i+1],ix[i+2]];
     const pts=ids.map(j=>new THREE.Vector3().fromBufferAttribute(pos,j));
@@ -56,6 +63,41 @@ function crossings(pos,ix){
   }
   return [faces.length,count];
 }
-const [faces,hits]=crossings(pos,ix);
+const [faces,hits]=crossings(pos,ix,new THREE.Box3(new THREE.Vector3(.82,4.05,-4.75),new THREE.Vector3(2,5.05,-3.65)));
 assert.ok(faces>1000);
 assert.equal(hits,0);
+// 地際から最初の主枝まで。板状変位で枝股の向かい合う面を突き抜けない。
+const [baseFaces,baseHits]=crossings(pos,ix.subarray(start),new THREE.Box3(
+  new THREE.Vector3(-2,0,-2),new THREE.Vector3(2,3,2)));
+assert.ok(baseFaces>10000);
+assert.equal(baseHits,0,'マツ7の下幹・枝股で貫通');
+console.log('マツ7 地際と枝股',baseFaces,'面、貫通',baseHits);
+
+// 支持根の共有面は地形からの高さだけを変える。接地線、上端、重複頂点を検査。
+const lift=new Function('THREE',code+'\nreturn liftPineRoots')(THREE);
+function shoulder(maturity,x,z,depth=0){
+  const root={ring:true,last:2,rs:[1,.5,.4],pts:[null,{x:1,y:.125-depth,z:0},{x:2.6,y:.325-depth,z:0}]};
+  const trunk={rs:[1],pineMaturity:maturity};
+  const soil={f:(x,y,z)=>y-.125*x},pos=[],ix=[],blend=new Set();
+  for(let i=0;i<=64;i++){
+    pos.push(x,.125*x+(i-4)/20,z);
+    ix.push(i,i,i);
+  }
+  lift(trunk,soil,pos,ix,0,blend,[root]);
+  const heights=[];
+  for(let i=0;i<=64;i++){
+    assert.equal(pos[3*i],x);
+    assert.equal(pos[3*i+2],z);
+    const h=pos[3*i+1]-.125*x;
+    if(i) assert.ok(h>heights[i-1],'変位で上下が逆転');
+    if(i<=4 || i>=60) assert.ok(Math.abs(h-(i-4)/20)<1e-9);
+    heights.push(h);
+  }
+  return heights[12];
+}
+const high=shoulder(1,2,0);
+assert.ok(high>shoulder(.5,2,0) && high>shoulder(1,0,2));
+assert.ok(high>shoulder(1,2,0,.55));
+assert.ok(high>shoulder(1,4,0) && high<1);
+assert.ok(Math.abs(shoulder(0,2,0)-.4)<1e-9);
+console.log('支持根の方向・接地線・年齢・高さの順序 OK');

@@ -46,17 +46,36 @@ for(const [i,r] of supported.entries()){
 }
 assert.ok(changed>0 && changed<original.length);
 console.log('支持根の選択と主根の経路維持 OK');
-function collar(roots,load){
+function collar(roots,load,pineSupport=0,cherryShoulder=0){
   const pts=Array.from({length:14},(_,i)=>new THREE.Vector3(0,i<6?(i-6)*.032:(i-6)*.32,0));
   const pos=[],seg=40;
   for(const v of pts) for(let j=0;j<=seg;j++){
     const a=-2*Math.PI*j/seg;
     pos.push(.32*Math.cos(a),v.y,.32*Math.sin(a));
   }
-  formRootCollar({base:0,pts,seg},roots,pos,.32,1,load);
-  return j=>pos[3*(7*(seg+1)+j)];
+  formRootCollar({base:0,pts,seg,pineSupport,cherryShoulder},roots,pos,.32,1,load);
+  return (j,i=7)=>pos[3*(i*(seg+1)+j)];
 }
 const neutral=collar(original,null), biased=collar(supported,long);
 assert.ok(biased(0)>neutral(0));
 assert.equal(biased(20),neutral(20));
 console.log('地際の断面と支持根の連動 OK');
+const pine=collar(supported,long,1);
+const rise=Array.from({length:40},(_,j)=>{
+  assert.equal(pine(j,6),biased(j,6),'主根の出口を維持');
+  assert.equal(pine(j,12),biased(j,12),'下幹の上で減衰');
+  return Math.abs(pine(j,8))-Math.abs(biased(j,8));
+});
+assert.ok(Math.min(...rise)>=-1e-9 && Math.max(...rise)>.03+Math.min(...rise));
+console.log('マツの支持根から下幹への非対称な隆起 OK');
+
+const cherry=collar(supported,long,0,1), young=collar(supported,long,0,.25);
+const shoulders=Array.from({length:40},(_,j)=>{
+  assert.equal(cherry(j,6),biased(j,6),'サクラの共有輪を維持');
+  assert.equal(cherry(j,12),biased(j,12),'サクラの下幹より上を維持');
+  const gain=Math.abs(cherry(j,8))-Math.abs(biased(j,8));
+  assert.ok(Math.abs(Math.abs(young(j,8))-Math.abs(biased(j,8))-.25*gain)<1e-8);
+  return gain;
+});
+assert.ok(Math.min(...shoulders)>=-1e-9 && Math.max(...shoulders)>.04);
+console.log('サクラの主根の肩・樹齢差・共有輪の維持 OK');

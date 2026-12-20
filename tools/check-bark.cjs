@@ -50,3 +50,41 @@ const rms=['sakura','keyaki','sugi','matsu'].map(name=>{
   return Math.sqrt(squares/(128*128));
 });
 assert.ok(rms[0]>0 && rms.every((r,i)=>!i || r>rms[i-1]));
+
+// 断面の継ぎ目で高さを閉じ、軸方向の隣の段は別の板にする。
+for(const columns of [3,8,11]){
+  let lo=Infinity,hi=-Infinity,delta=0;
+  for(let i=0;i<256;i++){
+    const u=i/256, v=i/51, h=bark.pinePlateHeight(u,v,columns);
+    assert.ok(Number.isFinite(h));
+    assert.ok(Math.abs(h-bark.pinePlateHeight(u+1,v,columns))<1e-6);
+    lo=Math.min(lo,h); hi=Math.max(hi,h);
+    delta+=Math.abs(h-bark.pinePlateHeight(u,v+1,columns));
+  }
+  assert.ok(hi-lo>.45 && delta>10);
+}
+console.log('マツの板状起伏の周方向と軸方向 OK');
+const THREE=require('three');
+const profile=new Function('THREE',junction+'\nreturn pinePlateProfile')(THREE);
+const mesh=fs.readFileSync(__dirname+'/../src/js/050-branch-mesh.js','utf8');
+const ages=new Function('THREE',mesh+'\nreturn pineRingAges')(THREE);
+const actual=ages([0,1,2,3,4],[0,1,3,4,5],new Map([[3,1]]),[40,8],40);
+assert.deepEqual([...actual],[40,32,16,8,8]);
+// 色と共有する大小の板は、負のUVや上下の継ぎ目でも同じ位置になる。
+for(const [large,broad] of [[true,true],[true,false],[false,false]]){
+  let lo=Infinity,hi=-Infinity;
+  for(let i=0;i<256;i++){
+    const u=i/59-2,v=i/71-1,h=bark.pineScale(u,v,large,broad);
+    assert.ok(Math.abs(h-bark.pineScale(u+1,v,large,broad))<1e-6);
+    assert.ok(Math.abs(h-bark.pineScale(u,v-1,large,broad))<1e-6);
+    lo=Math.min(lo,h);hi=Math.max(hi,h);
+  }
+  assert.ok(hi-lo>.65);
+}
+console.log('マツの大小の板のUV周期と段差 OK');
+for(const key of ['mature','length','depth']){
+  assert.ok(profile(45,.26)[key]>profile(8,.26)[key]);
+  assert.ok(profile(45,.26)[key]>profile(45,.12)[key]);
+  assert.ok(profile(undefined,.26)[key]>profile(undefined,.12)[key]);
+}
+console.log('マツの枝齢補間・太さによる板の長さと深さ OK');

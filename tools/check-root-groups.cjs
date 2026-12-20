@@ -63,3 +63,26 @@ assert.equal(changed,24);
 assert.ok(shorter>=12);
 console.log('主根の再入が早まった成木',shorter,'/ 24');
 console.log('4樹種×3シード×3幹径。主根の方位・太さ、分岐点、幼木の維持 OK',changed);
+
+// マツの外根を沈めても、幹側の肩と平面経路、親子の分岐位置は動かさない。
+for(const seed of [7,12,27,42]){
+  const R=.4,p=derive({...P,...speciesDefaults('マツ'),species:'マツ',seed,age:60,groundRelief:0});
+  const grow=pineRoom=>growRoots({rad:[R]},p,{pineAge:1,pineRoom,supports:[]});
+  const before=grow(0), after=grow(1), byId=new Map(after.map(r=>[r.id,r]));
+  assert.equal(after.length,before.length);
+  let sunk=false;
+  after.forEach((r,i)=>{
+    assert.deepEqual(r.rs,before[i].rs);
+    if(r.surfaceFork) assert.ok(r.pts[0].distanceTo(byId.get(r.parent).pts[r.forkRow])<1e-6);
+    r.pts.forEach((v,j)=>{
+      const u=before[i].pts[j];
+      assert.equal(v.x,u.x);
+      assert.equal(v.z,u.z);
+      if(Math.hypot(v.x,v.z)<=3.45*R) assert.equal(v.y,u.y);
+      assert.ok(v.y<=u.y && u.y-v.y<=.31*R+1e-8);
+      if(r.y0 && u.y-v.y>.01) sunk=true;
+    });
+  });
+  assert.ok(sunk);
+}
+console.log('マツの外根の再入・肩と分岐位置の維持 OK');

@@ -1,5 +1,5 @@
 // 平滑化後の実寸に合わせて樹皮UVを緩和。切れ目の両側を別の点として解く。
-function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
+function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil){
   const vertices=[], lookup=[], faces=[];
   function corner(v,u,w){
     for(let p=lookup[v];p;p=p.next)
@@ -34,7 +34,8 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       p.U.addScaledVector(U,area);
       p.links.push(f[(j+1)%3],f[(j+2)%3]);
     }
-    faces.push({i,f,targetArea:area/(tile*tile)});
+    const nearRoot=rootSoil && Math.abs(rootSoil.f(a.P.x,a.P.y,a.P.z))<1.5;
+    faces.push({i,f,targetArea:area/(tile*tile),nearRoot});
   }
   for(const p of vertices){p.N.normalize();p.U.normalize();}
   // 近傍の向きを接平面に移し、細い三角形の向きのばらつきを抑える。
@@ -92,11 +93,12 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       p.y+=1.55*(p.w+t*(y/p.links.length-p.w)-p.y);
     }
   }
-  // 最初の8回で密度の外れを抑え、最後は反転と潰れだけを直す。固定点は動かさない。
-  for(let pass=0;pass<12;pass++){
+  // マツの地際を先に解き、全体の最初の8回で密度の外れを抑え、最後は反転と潰れだけを直す。固定点は動かさない。
+  const local=rootSoil ? faces.filter(f=>f.nearRoot) : [];
+  for(let pass=local.length ? -32 : 0;pass<12;pass++){
     alignSeams();
     let changed=false;
-    for(const {f,targetArea} of faces){
+    for(const {f,targetArea,nearRoot} of (pass<0 ? local : faces)){
       const a=f[0],b=f[1],c=f[2];
       let area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
       // 面積が同じでも片軸だけ伸びる場合がある。UV変換の特異値比を
@@ -122,7 +124,8 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
           }
         }
       }
-      const goal=pass<8 ? THREE.MathUtils.clamp(area,.78*targetArea,1.3*targetArea) : Math.max(area,.12*targetArea);
+      // 高くした地際では密度の許容幅を狭め、背の伸びが接地線に集中するのを抑える。
+      const goal=pass<8 ? THREE.MathUtils.clamp(area,(nearRoot ? .86 : .78)*targetArea,(nearRoot ? 1.18 : 1.3)*targetArea) : Math.max(area,.12*targetArea);
       if(goal===area) continue;
       const ax=b.y-c.y,ay=c.x-b.x,bx=c.y-a.y,by=a.x-c.x,cx=a.y-b.y,cy=b.x-a.x;
       const wa=weight[a.v]||0, wb=weight[b.v]||0, wc=weight[c.v]||0;
@@ -134,7 +137,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile){
       c.x+=scale*wc*cx; c.y+=scale*wc*cy;
       changed=true;
     }
-    if(!changed) break;
+    if(!changed && pass>=0) break;
   }
   for(const {i,f} of faces){
     const chart=charts.get(i);

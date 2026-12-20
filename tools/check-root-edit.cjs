@@ -113,15 +113,16 @@ assert.equal(left(15,1),right(15,1));
 console.log('二股の手前からの非対称な肥大と分岐後の減衰 OK');
 
 // 幹から押し出した根だけに、共有輪を固定した高低差を持たせる。
-function backProfile(species){
+function backProfile(species,age=50,vertices=null){
   const ring=Array.from({length:16},(_,i)=>i);
   const pos=ring.flatMap(i=>[.45,-.18*Math.cos(i*Math.PI/8),.18*Math.sin(i*Math.PI/8)]);
   const pts=Array.from({length:28},(_,i)=>new THREE.Vector3(.5+.05*i,0,0));
   const rt={pts,id:0,rs:pts.map(()=>.12),nrm:pts.map(()=>new THREE.Vector3(0,1,0)),
     depth:0,rise:.5,load:.5,y0:1};
   const mesh={pos,nor:[],col:[],swa:[],swb:[],uvs:[],uv2:[],skI:[],skW:[],joins:[]};
-  append({rad:[.3]},{species,rootSurface:'ground',barkRelief:0,age:50},
+  append({rad:[.3]},{species,rootSurface:'ground',barkRelief:0,age},
     {roots:[rt],exits:new Map([[rt,{ring,k:0}]])},mesh,[0,0,0]);
+  if(vertices) vertices.push(...pos);
   const profile=mesh.joins[0].profile;
   const limit=.6*(species==='サクラ'?.61:.74);
   for(let i=0;i<pts.length;i++) for(let j=0;j<8;j++){
@@ -136,3 +137,19 @@ assert.ok(Math.max(...cherryBack)>.2 && Math.max(...cherryBack)<.5 && Math.min(.
 assert.deepEqual(cherryBack,pineBack);
 assert.ok(cherryBack.slice(1).every((v,i)=>Math.abs(v-cherryBack[i])<.16));
 console.log('主根の背の起伏・共有輪の固定・隆起の抑制 OK');
+
+// 同じ経路と半径で樹齢だけを変える。主根中央の背以外は固定する。
+for(const species of ['サクラ','マツ']){
+  const young=[],old=[];
+  backProfile(species,12,young);
+  backProfile(species,50,old);
+  if(species==='マツ') assert.deepEqual(old,young);
+  else{
+    for(let i=0;i<old.length;i++){
+      if(i<48 || i%3!==1 || young[i]<=0 || i>=3*(16+27*17)) assert.equal(old[i],young[i]);
+      else assert.ok(old[i]>=young[i]);
+    }
+    assert.ok(old[3*(16+8*17)+1]>young[3*(16+8*17)+1]+.02);
+  }
+}
+console.log('サクラの主根の樹齢差・共有輪と土中の維持、マツの断面維持 OK');
