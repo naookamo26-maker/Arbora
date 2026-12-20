@@ -67,12 +67,116 @@ function lightPrune(T, p){
 
 let simCache = null;
 const S0 = p => SPECIES[p.species];
-function generate(p){
+/* ---------- 年ごとの形の履歴（古い枝の形を固定する） ----------
+   幹の曲がりや枝の垂れなどの仕上げは、その年の樹齢・高さ・太さから木全体へかけ直す。そのままだと、
+   太さの順位や「どれが幹の続きか」が変わった年に、何十年も前の幹や枝まで動いてしまう（成長の再生で幹がぶれる）。
+   広葉樹は、シミュレーションの節ごとに「親から見た向きと長さ」を1年ずつ覚えておき、
+   新しい枝はその年の形にすぐ合わせ、古い枝ほどゆっくりとしか変わらないようにする（年を重ねた材は形を変えにくい）。
+   どの樹齢でも1年目から順に積み上げた結果なので、成長を再生しても、直接その樹齢を作っても同じ木になる。 */
+// 形の仕上げに使う値のうち、シミュレーションのキーに入っていないもの。変わったら履歴を作り直す
+const simKeyOf = p => JSON.stringify(p.sim, (k, v) => typeof v === 'function' ? String(v) : v) + p.upright + p.leader + p.density;
+const woodKeyOf = p => simKeyOf(p) + JSON.stringify([p.trunkBend, p.trunkThick, p.twig]);
+// 枝齢 young 年の節が、1年でその年の形へ近づく割合。当年〜1年目の枝は1（その年の形のまま）
+const woodFollow = young => young <= 1 ? 1 : 0.12 + 0.88 * Math.exp(-(young - 1) / 2);
+// 履歴 W.e：シミュレーションの節ごとの「親から見た向き」(単位ベクトル x,y,z) と長さ。まだ一度も形を持っていない節は NaN
+function settleWood(t, W){
+  const { n, px, py, pz, par, dx, dy, dz, src, young } = t;
+  if (!src) return;
+  let need = 0;
+  for (let i = 0; i < n; i++) if (src[i] != null && src[i] >= need) need = src[i] + 1;
+  if (W.e.length < need * 4) { const e = new Float32Array(Math.max(need * 4, W.e.length * 2)).fill(NaN); e.set(W.e); W.e = e; }
+  const E = W.e, ox = Float32Array.from(px), oy = Float32Array.from(py), oz = Float32Array.from(pz);
+  // 樹頂へ続く芯が上を向き直すときは、あて材で早く立ち直るので早めにその年の形へ合わせる（遅らせると、芯が交代した木の背が低くなる）
+  const leader = new Uint8Array(n);
+  let top = 0; for (let i = 1; i < n; i++) if (py[i] > py[top]) top = i;
+  for (let i = top; i > 0; i = par[i]) leader[i] = 1;
+  const c = new THREE.Vector3(), e = new THREE.Vector3(), d = new THREE.Vector3(), turn = new THREE.Quaternion();
+  for (let i = 1; i < n; i++) {
+    const q = par[i], s = src[i];
+    c.set(ox[i] - ox[q], oy[i] - oy[q], oz[i] - oz[q]);
+    e.copy(c);
+    if (s != null) {
+      // 向きと長さを、去年の形からその年の形へ近づける
+      const l = c.length(), k4 = 4 * s;
+      if (E[k4] === E[k4] && l > 1e-9) {   // NaN でなければ履歴がある
+        const f = leader[i] && c.y / l > E[k4 + 1] + 0.02 ? Math.max(0.45, woodFollow(young[i])) : woodFollow(young[i]);
+        e.set(E[k4] + (c.x / l - E[k4]) * f, E[k4 + 1] + (c.y / l - E[k4 + 1]) * f, E[k4 + 2] + (c.z / l - E[k4 + 2]) * f);
+        const m = e.length(), len = E[k4 + 3] + (l - E[k4 + 3]) * f;
+        if (m > 1e-9) e.multiplyScalar(len / m); else e.copy(c);
+      }
+      const el0 = e.length();
+      if (el0 > 1e-9) { E[k4] = e.x / el0; E[k4 + 1] = e.y / el0; E[k4 + 2] = e.z / el0; E[k4 + 3] = el0; }
+    }
+    px[i] = px[q] + e.x; py[i] = py[q] + e.y; pz[i] = pz[q] + e.z;
+    // 節の向きも、その年の形からのずれと同じだけ回す
+    const cl = c.length(), el = e.length();
+    if (cl > 1e-9 && el > 1e-9 && c.distanceToSquared(e) > 1e-12) {
+      turn.setFromUnitVectors(c.divideScalar(cl), e.divideScalar(el));
+      d.set(dx[i], dy[i], dz[i]).applyQuaternion(turn);
+      dx[i] = d.x; dy[i] = d.y; dz[i] = d.z;
+    }
+  }
+  if (t.supportLimit) supportSettled(t, t.supportLimit);
+}
+// 形を履歴に合わせると横枝が少し長くなることがある。節は動かさず、細長すぎる横枝（長さ÷直径が limit 超え）だけ太らせる
+function supportSettled(t, limit){
+  const { n, px, py, pz, par, rad, order, broken } = t, reach = new Float64Array(n);
+  for (let i = n - 1; i > 0; i--) {
+    const q = par[i], run = reach[i] + Math.hypot(px[i] - px[q], py[i] - py[q], pz[i] - pz[q]);
+    reach[q] = Math.max(reach[q], run);
+    if (order[i] && run > 1.2 && !broken?.has(i)) rad[i] = Math.max(rad[i], run / (2 * limit));
+  }
+  for (let i = n - 1; i > 0; i--) if (rad[par[i]] < rad[i]) rad[par[i]] = rad[i];
+}
+// 1年目から p.age-1 年目までの履歴を用意する。年ごとの履歴を控えておくので、樹齢を下げたときは控えから戻す。
+// 樹齢を上げたときは続きの年だけ計算する（シミュレーションも続きから計算するので軽い）
+function woodHistory(p){
+  const key = woodKeyOf(p);
+  let W = simCache && simCache.wood;
+  if (!W || W.key !== key) W = { key, year: 0, e: new Float32Array(0), snaps: [] };
+  if (W.year >= p.age) {
+    const y = p.age - 1;
+    W.e = y > 0 ? W.snaps[y].slice() : new Float32Array(0);
+    W.year = y; W.snaps.length = y + 1;
+  }
+  while (W.year < p.age - 1) {
+    const y = W.year + 1;
+    settleWood(shapeYear(derive({ ...p, age: y })), W);
+    W.year = y; W.snaps[y] = W.e.slice();
+  }
+  return W;
+}
+// quick：スライダーをドラッグしている間の簡易表示。形の履歴を作り直す必要があるときは、履歴なしのその年の形で見せる
+function generate(p, quick = false){
+  let tree;
+  if (p.conifer) tree = shapeYear(p);
+  else {
+    const W = quick && !(simCache?.wood?.key === woodKeyOf(p) && simCache.wood.snaps[p.age - 1 || 0]) ? null : woodHistory(p);
+    tree = shapeYear(p);
+    if (W) {
+      settleWood(tree, W);
+      W.year = p.age; W.snaps[p.age] = W.e.slice();
+      simCache.wood = W;
+    }
+  }
+  delete tree.src; delete tree.supportLimit;
+  sculptTree(tree,p);
+  const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
+    (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));
+  const before=monitor && {px:tree.px.slice(),py:tree.py.slice(),pz:tree.pz.slice()};
+  trunkBend(tree,p);
+  applyTrunkProfile(tree,p);
+  if(before) tree.contacts=editedLimbContacts(tree,before);
+  if(p.veteran) ageWood(tree,p);
+  return tree;
+}
+// その年の樹齢の値で、骨格と仕上げの形を作る（年をまたいだ形の履歴は generate で重ねる）
+function shapeYear(p){
   let T;
   if (p.conifer) { T = growConifer(p, rng(p.seed)); if (p.prune > 0) T = lightPrune(T, p); if(p.breakage) T=breakCedar(T,p); }
   else {
     // シミュレーション結果は使い回す。樹齢を上げたときは続きの年だけ計算する
-    const key = JSON.stringify(p.sim, (k, v) => typeof v === 'function' ? String(v) : v) + p.upright + p.leader + p.density;
+    const key = simKeyOf(p);
     if (!simCache || simCache.key !== key) simCache = { key, st: null };
     simCache.st = simBroadleaf(p.sim, p.age, simCache.st);
     T = viewAt(simCache.st, p.age);
@@ -159,20 +263,12 @@ function generate(p){
     supportLongBranches({px,py,pz,par,cont,rad,order:T.order,broken:T.broken},p.trunkThick??1,p.species==="サクラ" ? .065 : Infinity);
   if(p.species==="サクラ") balanceLimbArea(rad,kids,1.28);
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
-  const tree = { scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
+  const tree = { src:T.src, supportLimit:p.species==='マツ' ? 80 : 0, scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
   if(p.species==="サクラ") refineCherryDiameter(tree,p.trunkThick??1);
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。
   tree.growth = growthProfile(tree,p);
   if(p.breakage && (p.species==="マツ" || p.species==="サクラ")) retainSnags(tree,T,p);
   if(p.species==="ケヤキ") spreadZelkova(tree,p);
-  sculptTree(tree,p);
-  const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
-    (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));
-  const before=monitor && {px:px.slice(),py:py.slice(),pz:pz.slice()};
-  trunkBend(tree,p);
-  applyTrunkProfile(tree,p);
-  if(before) tree.contacts=editedLimbContacts(tree,before);
-  if(p.veteran) ageWood(tree,p);
   return tree;
 }
 

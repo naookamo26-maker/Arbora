@@ -13,11 +13,21 @@ function newTree(){
    4. 勢いのある芽が伸びて新しい枝になる。伸びる向きは「元の向き＋明るい方＋上向き＋ゆらぎ」
    5. 日当たりの悪い枝は枯れて落ちる。枯れた年を記録しておくので、どの年の姿でも再現できる */
 function simBroadleaf(p, toYear, st){
-  // しなりで過去の座標も動くため、巻き戻し時はその年まで再計算する。
-  if (!st || st.year > toYear) st = simInit(p);
-  const { T, G } = st;
-  while (st.year < toYear) { st.year++; simYear(st, p); }
+  // しなりで過去の座標も動くので、年ごとの座標を控えておき（snapYear）、前の年の姿はその控えから取り出す（viewAt）。
+  // 樹齢を下げても計算し直さない
+  if (!st) st = simInit(p);
+  while (st.year < toYear) { st.year++; simYear(st, p); snapYear(st); }
   return st;
+}
+// その年の節の座標と向き、幹の傾きを控える。今の年の姿もこの控えから取り出すので、
+// 続きから計算しても、樹齢を下げて取り出しても同じ値になる
+function snapYear(st){
+  const T = st.T, n = T.px.length, pos = new Float32Array(n * 3), dir = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    pos[i * 3] = T.px[i]; pos[i * 3 + 1] = T.py[i]; pos[i * 3 + 2] = T.pz[i];
+    dir[i * 3] = T.dx[i]; dir[i * 3 + 1] = T.dy[i]; dir[i * 3 + 2] = T.dz[i];
+  }
+  (st.snaps ??= [])[st.year] = { pos, dir, lean: st.lean ? { ...st.lean } : undefined };
 }
 
 function simInit(p){
@@ -357,8 +367,8 @@ function simYear(st, p){
     st.pineTip=best;
     if(best>=0 && T.ord[best]>0){
       // 芯に昇格した節から元の幹までを記録。後年の芯交代でも古い幹は保持。
-      st.pineStem ??= new Set();
-      for(let k=best;k>0 && T.ord[k] && !st.pineStem.has(k);k=T.par[k]) st.pineStem.add(k);
+      st.pineStem ??= new Map();   // 節 → 芯になった年
+      for(let k=best;k>0 && T.ord[k] && !st.pineStem.has(k);k=T.par[k]) st.pineStem.set(k,st.year);
     }
     if(best>=0 && best!==main && main>=0){
       const transfer=0.42*vb[main];
@@ -571,9 +581,11 @@ function bendYear(st, p, y){
 // ある年の姿を取り出す（その年に生きていた節点だけで組み直す）
 function viewAt(st, year){
   const T = st.T, n = T.px.length, map = new Int32Array(n).fill(-1), U2 = newTree();
-  U2.lean = st.lean;
+  const S = st.snaps?.[year], pos = S?.pos, dir = S?.dir;
+  U2.lean = S ? S.lean : st.lean;
   U2.scars=[];
   U2.young = [];
+  U2.src = [];   // シミュレーションの節番号（年をまたいで同じ節を指す）
   if(st.pineStem) U2.pineStem=[];
   U2.order = [];
   U2.broken = new Map();
@@ -586,11 +598,14 @@ function viewAt(st, year){
     }
     if (T.born[i] > year || T.dead[i] <= year) continue;
     if (i && map[T.par[i]] < 0) continue;
-    map[i] = U2.add(T.px[i], T.py[i], T.pz[i], i ? map[T.par[i]] : -1, T.dx[i], T.dy[i], T.dz[i]);
-    if(T.broken?.has(i)) U2.broken.set(map[i],T.broken.get(i));
+    map[i] = pos ? U2.add(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], i ? map[T.par[i]] : -1, dir[i * 3], dir[i * 3 + 1], dir[i * 3 + 2])
+      : U2.add(T.px[i], T.py[i], T.pz[i], i ? map[T.par[i]] : -1, T.dx[i], T.dy[i], T.dz[i]);
+    // 折れと芯の交代は、その年までに起きたものだけを入れる
+    if(T.broken?.has(i) && T.broken.get(i).year<=year) U2.broken.set(map[i],T.broken.get(i));
     U2.order.push(T.ord[i]);
+    U2.src.push(i);
     U2.young.push(year - T.born[i]);
-    if(st.pineStem) U2.pineStem.push(st.pineStem.has(i));
+    if(st.pineStem) U2.pineStem.push(st.pineStem.has(i) && st.pineStem.get(i)<=year);
   }
   return U2;
 }

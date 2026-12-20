@@ -7,7 +7,8 @@ const make = new Function('THREE',code+`
   const spread=spreadZelkova;
   return (seed,age,enabled)=>{
     spreadZelkova=enabled ? spread : ()=>{};
-    return generate(derive({...P,species:"ケヤキ",...speciesDefaults("ケヤキ"),age,seed}));
+    // 主枝の展開そのものを比べるので、年をまたいだ形の履歴は重ねない（その年の形だけを作る）
+    return shapeYear(derive({...P,species:"ケヤキ",...speciesDefaults("ケヤキ"),age,seed}));
   };`)(require('three'));
 const length = (t,i,q) => Math.hypot(t.px[i]-t.px[q],t.py[i]-t.py[q],t.pz[i]-t.pz[q]);
 for(const seed of [12,17,42]){

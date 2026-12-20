@@ -46,7 +46,7 @@ const treePreview = (() => {
       if (!p || p.quiet) return;
       const id = ++seq, keep = {};
       for (const k of Object.keys(p.over)) { keep[k] = P[k]; P[k] = p.over[k]; }
-      try { const Q = derive(P), t = generate(Q); if (id > valid) draw(withLeaves(skeletonMatrices(t), t, Q)); }
+      try { const Q = derive(P), t = generate(Q, true); if (id > valid) draw(withLeaves(skeletonMatrices(t), t, Q)); }
       catch (e) { console.error(e); }
       finally { Object.assign(P, keep); }
       if (waiting) local();
@@ -102,9 +102,14 @@ const treePreview = (() => {
     cards.instanceMatrix.array.set(arr);
     cards.instanceMatrix.needsUpdate = true;
     cards.count = n;
-    cardMat.color.set(blooming() ? 0xf3c9d6 : P.leafColor);
+    recolor();
     cards.visible = true;
     shadowDirty = true;   // 影マップは自動で描き直さないので、形が変わるたびに描き直す
+  }
+  // テクスチャなし表示では本番と同じ無彩色（100-materials.js の PLAIN_COLOR）
+  function recolor(){
+    if (P.textures) { mat.color.set(P.barkColor).multiplyScalar(1.2); cardMat.color.set(blooming() ? 0xf3c9d6 : P.leafColor); }
+    else { mat.color.set(PLAIN_COLOR); cardMat.color.set(PLAIN_COLOR); }
   }
   function draw(d, note = NOTE){
     if (!mesh || mesh.instanceMatrix.count < d.count) {
@@ -117,7 +122,7 @@ const treePreview = (() => {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.count = d.count;
     shadowDirty = true;
-    mat.color.set(P.barkColor).multiplyScalar(1.2);
+    recolor();
     mesh.visible = true;
     drawCards(d.leaves || new Float32Array(0));
     showTree(false);
@@ -167,5 +172,5 @@ const treePreview = (() => {
   }
   // スライダーの onDrag にそのまま渡せる形
   const drag = key => (v, changed) => v === null ? end(changed) : request({ [key]: v });
-  return { request, end, clear, warm, show, drag, GROWING, get shown(){ return !!(mesh && mesh.visible); } };
+  return { request, end, clear, warm, show, drag, recolor, GROWING, get shown(){ return !!(mesh && mesh.visible); } };
 })();

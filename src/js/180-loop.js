@@ -73,7 +73,7 @@ renderer.setAnimationLoop(t => {
   if (!draw) { drewLast = false; return; }
   windUpdate(U.uTime.value);   // 幹と主枝の骨を回す
   if (falling) petals.update(Math.min((now - lastDraw) / 1000, 0.1));   // 花びらは描くコマごとに進める
-  const wire = P.shading === 'wire'; setFaceOffset(wire);
+  const wire = P.wire; setFaceOffset(wire);
   // 影は3フレームに1回だけ描き直す（風が止まっていれば描き直さない）
   if ((++frame % 3 === 0 && windy) || shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
   const t0 = performance.now();
