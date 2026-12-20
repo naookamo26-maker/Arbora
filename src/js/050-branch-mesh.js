@@ -256,7 +256,10 @@ function buildBranches(T, p){
     }
     // 軽量化(2)：断面の角数を太さで変える。細い枝は3〜4角形、太い枝ほど滑らかに
     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
-    const segThick = Math.min(p.radial * 2, Math.max(5, Math.round(2 * Math.PI * r0 / 0.08)));
+    // 凸凹（こぶ・幹の筋）の強い太枝は辺を約4.5cmまで細かくし、上限も4倍まで上げる。粗い多角形の1〜2頂点にこぶが乗ると、
+    // 枝に沿った縦の稜線（折り目）に見える
+    const fineSeg = THREE.MathUtils.smoothstep((SPECIES[p.species]?.knob ?? 1) * relief, 1, 2.5) * THREE.MathUtils.smoothstep(r0, 0.08, 0.16);
+    const segThick = Math.min(Math.round(p.radial * (2 + 2 * fineSeg)), Math.max(5, Math.round(2 * Math.PI * r0 / (0.08 - 0.035 * fineSeg))));
     const baseSegments = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
     const seg=prune ? 24 : sites?.length ? Math.max(baseSegments,FL?64:36) : baseSegments;
     if (parent < 0) trunkSeg = seg;
@@ -275,9 +278,31 @@ function buildBranches(T, p){
     let WR = null; const wrRings = new Set();
     let N = null, vlen = J && Math.abs(J.PF.tile - tileL) < 1e-6 ? J.PF.v : 0, aJ = 0, skH = 1;
     const prevT = new THREE.Vector3(), q = new THREE.Quaternion(), tan = new THREE.Vector3(), B = new THREE.Vector3();
+    // 太い枝の急な曲がりでは、断面の向きを前後の太さ1.5倍ぶんの範囲でならす。節の前後だけで断面を回すと、
+    // 曲がりの内側で隣の輪が追い越して面が裏返り、溝のように見える。断面が斜めになるぶん、曲がりの面内で
+    // 断面を伸ばして元の太さを保つ（斜めに切った円柱の断面と同じ楕円）
+    const arc = [0];
+    for (let i = 1; i < pts.length; i++) arc.push(arc[i-1] + pts[i].distanceTo(pts[i-1]));
+    const arcAt = (u, k) => { // k：探し始める節（u を含む区間の近く）
+      k = Math.max(1, k); while (k > 1 && arc[k-1] > u) k--; while (k < arc.length - 1 && arc[k] < u) k++;
+      const L = arc[k] - arc[k-1];
+      return pts[k-1].clone().lerp(pts[k], L > 1e-9 ? Math.min(1, Math.max(0, (u - arc[k-1]) / L)) : 0);
+    };
+    const bendS0 = J ? J.Lb : 0, bendS1 = arc[Math.max(0, pts.length - 2)], tc = new THREE.Vector3(), mU = new THREE.Vector3();
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
       tan.subVectors(b, a).normalize();
+      let mK = 0;
+      if (!prune && i > 0 && i < pts.length - 2 && rs[i] >= 0.04 && arc[i] > bendS0) {
+        const h = Math.min(1.5 * rs[i], arc[i] - bendS0, bendS1 - arc[i]);
+        if (h > Math.min(arc[i] - arc[i-1], arc[i+1] - arc[i])) {
+          tc.copy(tan);
+          tan.subVectors(arcAt(arc[i] + h, i + 1), arcAt(arc[i] - h, i)).normalize();
+          const cs = Math.max(0.6, tan.dot(tc));
+          mU.copy(tc).addScaledVector(tan, -tan.dot(tc));
+          if (mU.lengthSq() > 1e-8) { mU.normalize(); mK = 1 / cs - 1; }
+        }
+      }
       // 巻き込みで断面が枝元側へ戻っても、断面の座標系を反転させない。
       if(prune){
         tan.copy(dirEnd);
@@ -295,6 +320,7 @@ function buildBranches(T, p){
           const tilt=THREE.MathUtils.smoothstep(h,.5,5.4);
           axis.set(axis.x*tilt,axis.y,axis.z*tilt).normalize();
           tan.lerp(axis,1-THREE.MathUtils.smoothstep(h,4,6)).normalize();
+          mK=0;
         }
       }
       if (!N) { N = Math.abs(tan.y) < 0.9 ? new THREE.Vector3(0,1,0).cross(tan).normalize() : new THREE.Vector3(1,0,0).cross(tan).normalize(); }
@@ -378,7 +404,11 @@ function buildBranches(T, p){
           }
           if (!p.roots) rr = Math.max(rs[i] * 0.85, rr);
         }
-        if (kn) { rr*=1+(kn.girth??0); const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3)); rr = Math.min(rr * (1 + Math.min(0.2, Math.max(-0.03, v + kn.off))), Math.max(rr, KN.base * 0.97)); }
+        if (kn) { // 上下の制限はなめらかにかける（角があると、枝に沿った縦の折り目になる）
+          rr*=1+(kn.girth??0); const v = kn.m + kn.e2 * Math.cos(2 * (th - kn.p2)) + kn.e3 * Math.cos(3 * (th - kn.p3));
+          const smax = (a, b, k) => 0.5 * (a + b + Math.hypot(a - b, k)), smin = (a, b, k) => 0.5 * (a + b - Math.hypot(a - b, k));
+          const cap = Math.max(rr, KN.base * 0.97);
+          rr = smin(rr * (1 + smin(0.2, smax(-0.03, v + kn.off, 0.04), 0.06)), cap, 0.04 * cap); }
         if(kn?.age){
           const side=Math.max(0,Math.cos(th-kn.angle));
           rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+0.135*kn.scar*side**6);
@@ -431,6 +461,12 @@ function buildBranches(T, p){
           rr=rs[i]*(1+.035*Math.sin(3*th+prune.id)+.024*Math.cos(2*th));
         }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz;
+        if (mK) { // 斜めの断面を曲がりの面内で伸ばし、法線は元の軸（tc）に垂直にする
+          const du = (nx*mU.x + ny*mU.y + nz*mU.z) * mK * rr;
+          px += mU.x*du; py += mU.y*du; pz += mU.z*du;
+          const dt = nx*tc.x + ny*tc.y + nz*tc.z, ql = Math.hypot(nx - dt*tc.x, ny - dt*tc.y, nz - dt*tc.z) || 1;
+          qx = (nx - dt*tc.x) / ql; qy = (ny - dt*tc.y) / ql; qz = (nz - dt*tc.z) / ql;
+        }
         if (W && i < collarRings) {
           if (i === 0) { // 幹の円柱と、枝の母線の交点に置く（付け根の輪が幹の表面に沿う）
             const o = new THREE.Vector3(px, py, pz), w = o.clone().sub(W.c); w.addScaledVector(W.ax, -W.ax.dot(w));

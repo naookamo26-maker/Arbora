@@ -30,6 +30,14 @@ function bark2Get(nm){
 }
 const bark2Cache = {};
 const bark2Name = () => BARK2_OF[P.species];
+// テクスチャなし表示の色。PBRの質感確認用に、樹皮・葉・花を同じ無彩色にする（樹種の色・葉の色・色ムラは入れない）
+const PLAIN_COLOR = 0xbdbdbd;
+// 画面の樹皮の色。テクスチャなしは無彩色。barkTint() は書き出し（FBX）用の本来の色なので変えない
+function setMatColors(){
+  barkMat.color.copy(P.textures ? barkTint() : new THREE.Color(PLAIN_COLOR));
+  leafMat.color.set(P.textures ? 0xffffff : PLAIN_COLOR);
+  U.uPlain.value = P.textures ? 0 : 1;
+}
 function barkTint(){
   return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
 }
@@ -38,12 +46,12 @@ function applyTextures(){
   U.uBloom.value=blooming ? 1 : 0;
   const photo = !blooming && photoLeafOn(SPECIES[P.species]);
   const key = [P.textures, P.species, blooming, photo, !!LEAFTEX.tex].join('|');
-  if (key === MAT.key) { barkMat.color.copy(barkTint()); return; }
+  if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
   for (const [mat, kind, rough, ns] of [[barkMat, 'bark', 0.9, 1], [leafMat, 'leaf', 0.7, 0.5]]) {
     for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!LEAFTEX.tex || !Object.values(LEAFTEX.tex).includes(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
-    if(kind==='leaf' && blooming){
+    if(P.textures && kind==='leaf' && blooming){
       mat.map=blossomMap();
       mat.needsUpdate=true;
       continue;
@@ -76,7 +84,7 @@ function applyTextures(){
     }
     mat.needsUpdate = true;
   }
-  barkMat.color.copy(barkTint());
+  setMatColors();
   shadowDirty = true;
 }
 // 表示の切り替え（環境 → 表示）。ワイヤーフレームは、ふつうに描いた面の上に辺の線を重ねる（drawWireframe）。
