@@ -92,8 +92,8 @@ for(const species of ['サクラ','マツ','ケヤキ','スギ']){
       wood++;
     }
     if(healed.opening>.1) assert.ok(wood>=12,species+'の木口の面');
-    assert.ok(views.every(w=>w.depth<1.2*w.size));
-    if(species==='サクラ') assert.ok(views.some(w=>w.depth>.5*w.size));
+    assert.ok(views.every(w=>w.depth>=0 && w.depth<=.62*w.size));
+    if(species==='サクラ') assert.ok(views.some(w=>w.depth>.2*w.size));
     console.log(species,'傷の数',views.length);
   }
   const off=generate(at({breakage:false,pruneYear:0,age:30}));

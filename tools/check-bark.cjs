@@ -1,9 +1,15 @@
 const fs=require('node:fs'), assert=require('node:assert/strict');
-const src=fs.readFileSync(__dirname+'/../src/js/100-materials.js','utf8');
+const src=fs.readFileSync(__dirname+'/../src/js/086-bark-pattern.js','utf8');
 const bark=new Function(src.slice(src.indexOf('function BARK2_FACTORY'),src.indexOf('const BARK2 ='))+'return BARK2_FACTORY()')();
 for(const name of ['keyaki','sakura','matsu','sugi']){
   const R=process.argv[2]?512:128;
-  const {C,N,O}=bark.build(name,R);
+  const {C,N,O,height}=bark.build(name,R);
+  // CanvasTexture は上が +V。高さが上へ増すほど接線空間の法線Yは負。
+  for(let y=1;y<R-1;y++) for(let x=1;x<R-1;x++){
+    const i=y*R+x;
+    const dh=height[i-R]-height[i+R];
+    assert.ok(dh*(N[4*i+1]-127.5)<=0);
+  }
   for(const data of [C,N,O]) assert.equal(data.length,R*R*4);
   let mean=0,contrast=0;
   for(let i=0;i<C.length;i+=4){

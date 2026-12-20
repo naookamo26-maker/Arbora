@@ -45,7 +45,7 @@ async function rebuild(){
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   clearLeafChunks();
   if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
-  trunk = new THREE.SkinnedMesh(geo, barkMat);
+  trunk = new THREE.SkinnedMesh(geo, displayedWoodMaterial());
   rootEditor.sync();
   windAttach(trunk, tree.rig);
   trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);

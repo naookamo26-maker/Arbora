@@ -79,14 +79,10 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
         length+=point(v).distanceTo(point(column(i,j+1)));
       }
       const width=length/g.tile;
-      // 細くなるほど実測幅へ移行。断面の中央を固定して左右のせん断を抑える。
-      const keep=g.root?0:THREE.MathUtils.smoothstep(g.rs[i],0.055,0.13);
-      const offset=g.root?0:0.5*(repeats-width)*(1-keep);
-      for(let j=0;j<g.seg;j++){
-        const k=2*column(i,j);
-        uv[k]=offset+uv[k]*(1-keep)+keep*repeats*j/g.seg;
-      }
-      g.width[i]=offset+width*(1-keep)+keep*repeats;
+      // 周長を整数タイルに引き伸ばさず、中央を固定して先細りのせん断を左右に分ける。
+      const offset=.5*(repeats-width);
+      for(let j=0;j<g.seg;j++) uv[2*column(i,j)]+=offset;
+      g.width[i]=offset+width;
     }
     g.wrap=g.width[g.ring?1:first];
     for(let j=0;j<g.seg;j++) g.faces.push([g.at(g.last,j),g.at(g.last,j+1),g.at(g.last+1,0)]);
@@ -312,12 +308,17 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     const anchor=child.root ? exit : child.origin.clone().lerp(exit,0.40);
     const rim=opening(parent,exit,child.rs[k],anchor,!child.root,child.surface);
     const extrude=child.growFork && child.fork && rim.length>=8 && formFork(parent,child,baseRow);
+    const firstFace=parent.faces.length;
     stitch(parent,rim,child,extrude);
+    for(let i=firstFace;i<parent.faces.length;i++) parent.faces[i].reverseUV=!!(child.root || child.reverseUV);
     grids.push(child);
     if(child.root){roots.set(child.id,child); stats.roots++;}
     else stats.branches++;
   }
+  // 根のVは地中から幹へ。両軸を180度回し、接線空間の左右を反転させない。
+  const rotateUV=chart=>chart.map(x=>-x);
   for(const g of grids){
+    const begin=idx.length;
     const {first,last,at,seg}=g;
     for(let i=first;i<last;i++) for(let j=0;j<seg;j++){
       const a=at(i,j), b=at(i,j+1), c=at(i+1,j), d=at(i+1,j+1);
@@ -337,10 +338,11 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       idx.push(a,b,c,b,d,c);
     }
 
+    const endGrid=idx.length;
     for(const face of g.faces){
       // 端面は円盤状に展開する。
       const [a,b,c]=face;
-      if(face.chart) charts.set(idx.length,face.chart);
+      if(face.chart) charts.set(idx.length,face.reverseUV?rotateUV(face.chart):face.chart);
       else{
         const r=Math.max(0.001,g.rs[a===bottom?first:last])/g.tile;
         const angle=v=>2*Math.PI*((v-g.base)%(seg+1))/seg;
@@ -349,10 +351,17 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       }
       idx.push(a,b,c);
     }
+    if(g.root || g.reverseUV){
+      for(let i=begin;i<endGrid;i+=3) if(charts.has(i)) charts.set(i,rotateUV(charts.get(i)));
+      for(let i=g.ring?1:first;i<=last;i++) for(let j=0;j<seg;j++){
+        const k=2*at(i,j);
+        uv[k]=-uv[k]; uv[k+1]=-uv[k+1];
+      }
+    }
   }
   refineWood(pos,nor,idx,stats.start,blend,channels,trunk.collar,grids,charts);
   // 短辺縮約や平滑化後に潰れ・反転が残るUVを、実寸の三角形へ展開し直す。
-  const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
+  const A=new THREE.Vector3(),B=A.clone(),C=A.clone(),N=A.clone(),U=A.clone(),V=A.clone();
   for(let i=stats.start;i<idx.length;i+=3){
     const f=charts.get(i),a=idx[i],b=idx[i+1],c=idx[i+2];
     const u=Math.fround(f?f[0]:uv[2*a]),v=Math.fround(f?f[1]:uv[2*a+1]);
@@ -361,10 +370,16 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     if(x*w>y*z && Math.max(Math.abs(x),Math.abs(z),Math.abs(x-z))<=0.6) continue;
     A.fromArray(pos,3*a);
     B.fromArray(pos,3*b).sub(A); C.fromArray(pos,3*c).sub(A);
-    const len=B.length()/trunk.tile;
-    B.normalize();
-    const along=C.dot(B)/trunk.tile, side=C.cross(B).length()/trunk.tile;
-    charts.set(i,[0,0,len,0,along,side]);
+    // 修復面もVを鉛直上向きの接平面投影へ。水平面では元のUVの流れを使う。
+    N.crossVectors(B,C).normalize();
+    U.set(N.z,0,-N.x);
+    if(U.lengthSq()<.04){
+      U.copy(B).multiplyScalar(w).addScaledVector(C,-y);
+      if(U.lengthSq()<1e-18) U.copy(B);
+    }
+    U.normalize().divideScalar(trunk.tile);
+    V.crossVectors(N,U);
+    charts.set(i,[u,v,u+B.dot(U),v+B.dot(V),u+C.dot(U),v+C.dot(V)]);
   }
   return stats;
 }
@@ -469,9 +484,9 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const forkUV=[];
   for(const g of grids) if(g.neck) for(const v of g.neck) forkUV[v]=1;
   for(const g of grids){
-    if(g.root) continue;
-    for(let i=g.first;i<=g.last;i++){
-      const w=THREE.MathUtils.smoothstep(g.rs[i],0.055,0.13);
+    for(let i=g.ring?1:g.first;i<=g.last;i++){
+      const w=g.root ? THREE.MathUtils.smoothstep(g.rs[i],.015,.05)*THREE.MathUtils.smoothstep(g.pts[i].y+g.rs[i],-.18,0)
+        : THREE.MathUtils.smoothstep(g.rs[i],0.04,0.10);
       if(w) for(let j=0;j<g.seg;j++) forkUV[g.at(i,j)]=w;
     }
   }
@@ -798,7 +813,15 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     function refine(a,b){
       const w=((mask.get(a)||0)+(mask.get(b)||0))*0.5;
       if(w<0.08) return;
-      const step=0.018+0.058*(1-w)+0.075*smooth(pos[3*a+1]+pos[3*b+1],4,13);
+      // 松の下幹だけを極端に細分化せず、上部まで徐々に間隔を広げる。
+      // サクラは地際の幹と露出した根に共通の目標辺長を使う。
+      // 変位の重みが地面付近で弱まっても、急に粗い面には戻さない。
+      const height=(pos[3*a+1]+pos[3*b+1])*.5;
+      const step=grids[0].barkName==='sakura'
+        ? .043+.035*(1-w)*smooth(height,.1,.65)+.05*smooth(height,1.5,6.5)
+        : grids[0].barkName==='matsu'
+        ? .054+.036*(1-w)+.035*smooth(pos[3*a+1]+pos[3*b+1],2,18)
+        : 0.018+0.058*(1-w)+0.075*smooth(pos[3*a+1]+pos[3*b+1],4,13);
       if(A.fromArray(pos,3*a).distanceToSquared(B.fromArray(pos,3*b))<=step*step) return;
       split(a,b);
       const v=mid.get(key(a,b));

@@ -105,8 +105,9 @@ function veteranSurface(g,T){
       const rim=.91-.29*close+.17*decay;
       const lip=Math.exp(-((t-rim)**2)/(.035+.065*grown));
       const inner=(1-smooth(t,.27*aperture,aperture+.055))*smooth(opening,.04,.18);
-      const roll=(.055+.24*grown)*lip*(1+.13*Math.sin(6*y+w.id))*(1-.55*close*(1-decay));
-      const depth=dry?0:inner*(.12*(1-close)+1.13*decay);
+      const roll=(.055+.17*grown)*lip*(1+.13*Math.sin(6*y+w.id))*(1-.55*close*(1-decay));
+      // 腐朽が進んでも傷の半径の半分程度に抑え、狭い開口で深い壁を作らない。
+      const depth=dry?0:inner*Math.min(.12*(1-close)+.5*decay,.68*opening);
       v.addScaledVector(out,r*mask*(roll-depth));
       position.setXYZ(i,v.x,v.y,v.z);
       changed.add(i);

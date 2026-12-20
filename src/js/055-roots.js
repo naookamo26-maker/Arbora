@@ -59,6 +59,45 @@ const rootSurface = p => {
 };
 
 // 地表の形に合わせて、地面・岩・人の表示を置き直す（rebuild から呼ぶ）
+function surfaceGeometry(height){
+  // 起伏が消える8mまでは10cm刻み。外側は同じ境界頂点から四角い帯を広げる。
+  // 10cm幅の面を一度に1500mまで引き伸ばさず、斜めからのUV補間を安定させる。
+  const n=height?160:16, stride=n+1;
+  const g=new THREE.PlaneGeometry(16,16,n,n);
+  const pos=Array.from(g.attributes.position.array), idx=Array.from(g.index.array);
+  for(let i=0;i<pos.length;i+=3){
+    const x=pos[i], z=-pos[i+1];
+    pos[i+1]=height?.(x,z)??0;
+    pos[i+2]=z;
+  }
+  let rim=[];
+  for(let i=0;i<n;i++) rim.push(i);
+  for(let i=0;i<n;i++) rim.push(n+i*stride);
+  for(let i=0;i<n;i++) rim.push(n*stride+n-i);
+  for(let i=0;i<n;i++) rim.push((n-i)*stride);
+  const inner=rim;
+  for(let step=1;step<=18;step++){
+    const scale=(1500/8)**(step/18);
+    const next=inner.map(v=>{
+      const id=pos.length/3;
+      pos.push(pos[3*v]*scale,0,pos[3*v+2]*scale);
+      return id;
+    });
+    for(let i=0;i<rim.length;i++){
+      const j=(i+1)%rim.length;
+      idx.push(rim[i],rim[j],next[i],next[i],rim[j],next[j]);
+    }
+    rim=next;
+  }
+  const uv=[];
+  for(let i=0;i<pos.length;i+=3) uv.push(pos[i]/4,-pos[i+2]/4);
+  g.setIndex(idx);
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.deleteAttribute('normal');
+  g.computeVertexNormals();
+  return g;
+}
 let rockMesh = null;
 function syncSurfaceScene(p){
   const S = rootSurface(p);
@@ -66,16 +105,7 @@ function syncSurfaceScene(p){
   const key=S.height?surfCache.key:'flat';
   if(ground.userData.surface!==key){
     ground.userData.surface=key;
-    // 近景だけを10cm刻みにし、外周の一列で従来の遠景まで延ばす。
-    const n=S.height?162:1, g=new THREE.PlaneGeometry(2,2,n,n);
-    const {position,uv}=g.attributes;
-    const coord=i=>i===0?-1500:i===n?1500:(i-n/2)*.1;
-    for(let i=0;i<position.count;i++){
-      const x=coord(i%(n+1)), z=coord(Math.floor(i/(n+1)));
-      position.setXYZ(i,x,S.height?.(x,z)??0,z);
-      uv.setXY(i,x/4,-z/4);
-    }
-    g.computeVertexNormals();
+    const g=surfaceGeometry(S.height);
     ground.geometry.dispose();
     ground.geometry=g;
   }

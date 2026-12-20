@@ -325,3 +325,130 @@ function refineCherryDiameter({rad,kids,px,py,pz,par},thickness){
     rad[i]=Math.min(original[i],Math.max(rad[i],largest,need));
   }
 }
+
+// 太い主枝が幹の曲がりの内側に残るとき、実際の幹の折れ線に対して出口を広げる。
+// 枝元は共有したまま、必要な変位を数節に分け、側枝にも引き継ぐ。
+function clearPineForks({n,px,py,pz,par,dx,dy,dz,cont,rad,kids}){
+  const V=i=>new THREE.Vector3(px[i],py[i],pz[i]);
+  const trunk=[], shift=[];
+  for(let i=0;cont[i]>=0;i=cont[i]){
+    const j=cont[i];
+    trunk.push({i,j,line:new THREE.Line3(V(i),V(j))});
+  }
+  for(const {i:q,j} of trunk) for(const s of kids[q]){
+    const R=rad[q], span=R+rad[s];
+    if(s===j || rad[s]<Math.max(.05,.35*R)) continue;
+    const origin=V(q), axis=V(j).sub(origin).normalize();
+    const path=[];
+    let length=0, need=0, dir;
+    for(let i=s;i>=0 && length<4*span;i=cont[i]){
+      const pos=V(i);
+      length+=pos.distanceTo(V(par[i]));
+      path.push([i,length]);
+      if(length<1.2*span || length>3*span) continue;
+      let closest=Infinity, normal, radius;
+      for(const part of trunk){
+        const u=part.line.closestPointToPointParameter(pos,true);
+        const delta=pos.clone().sub(part.line.at(u,new THREE.Vector3()));
+        if(delta.length()>=closest) continue;
+        closest=delta.length();
+        normal=delta;
+        radius=THREE.MathUtils.lerp(rad[part.i],rad[part.j],u);
+      }
+      const deficit=1.08*(radius+rad[i])-closest;
+      if(deficit>need && closest>1e-5 && pos.clone().sub(origin).dot(axis)>0){
+        need=deficit;
+        dir=normal.normalize();
+      }
+    }
+    if(!dir || need<.04*span) continue;
+    for(const [i,d] of path){
+      const rise=Math.sin(Math.min(1,d/(1.6*span))*Math.PI/2);
+      shift[i]=dir.clone().multiplyScalar(Math.min(need,.6*span)*rise);
+    }
+  }
+  for(let i=1;i<n;i++){
+    const move=shift[i]??=shift[par[i]];
+    if(!move) continue;
+    px[i]+=move.x; py[i]+=move.y; pz[i]+=move.z;
+    const d=V(i).sub(V(par[i])).normalize();
+    dx[i]=d.x; dy[i]=d.y; dz[i]=d.z;
+  }
+}
+
+// 別々の主枝が交差したときは、細い方を付け根の周りで回す。
+// 幹・太い枝から順に確定し、側枝と葉の向きも同じ回転に従わせる。
+function steerPineLimbs({n,px,py,pz,dx,dy,dz,par,cont,kids,rad}){
+  const V=i=>new THREE.Vector3(px[i],py[i],pz[i]);
+  const fixed=[], arms=[], moves=[];
+  function segments(s){
+    const list=[];
+    for(let i=s;i>=0 && rad[i]>=.035;i=cont[i]){
+      const a=V(par[i]), b=V(i);
+      if(a.distanceToSquared(b)>1e-10) list.push({a,b,r:rad[i]});
+    }
+    return list;
+  }
+  for(let q=0;q>=0;q=cont[q]){
+    for(const s of kids[q]) if(s!==cont[q] && rad[s]>=.055) arms.push(s);
+  }
+  const near=new THREE.Vector3(), hit=near.clone(), ray=new THREE.Ray();
+  function gap(a,b){
+    ray.origin.copy(a.a);
+    ray.direction.subVectors(a.b,a.a).normalize();
+    const d=ray.distanceSqToSegment(b.a,b.b,hit,near);
+    if(hit.distanceToSquared(a.a)<=a.a.distanceToSquared(a.b)) return Math.sqrt(Math.max(0,d));
+    new THREE.Line3(b.a,b.b).closestPointToPoint(a.b,true,near);
+    return near.distanceTo(a.b);
+  }
+  const trunk=segments(cont[0]);
+  for(const s of arms.sort((a,b)=>rad[b]-rad[a])){
+    const origin=V(par[s]), list=segments(s);
+    if(!list.length) continue;
+    const turn=(v,q)=>v.sub(origin).applyQuaternion(q).add(origin);
+    const span=rad[par[s]]+rad[s];
+    function clearance(rot){
+      let min=1;
+      for(const seg of list){
+        const distance=seg.a.distanceTo(origin);
+        if(distance<1.35*span) continue;
+        // 枝元から離れるにつれて、主枝の表面間に細い方の枝径を約2本分空ける。
+        const open=THREE.MathUtils.smoothstep(distance/span,1.35,3.5);
+        const a={a:turn(seg.a.clone(),rot),b:turn(seg.b.clone(),rot)};
+        const len=a.a.distanceTo(a.b);
+        for(const group of [fixed,trunk]) for(const b of group){
+          const r=seg.r+b.r + (group===trunk ? 1 : 4)*open*Math.min(seg.r,b.r);
+          if(a.a.distanceTo(b.a)>len+b.a.distanceTo(b.b)+min*r) continue;
+          min=Math.min(min,gap(a,b)/r);
+        }
+      }
+      return min;
+    }
+    let best=new THREE.Quaternion(), score=clearance(best);
+    if(score<.90 && fixed.length){
+      const forward=list[list.length-1].b.clone().sub(origin).normalize();
+      const side=new THREE.Vector3().crossVectors(forward,Math.abs(forward.y)<.95?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0)).normalize();
+      for(let angle=3;angle<=30 && score<1;angle+=3){
+        for(let k=0;k<12;k++){
+          const axis=side.clone().applyAxisAngle(forward,k*Math.PI/6);
+          const rot=new THREE.Quaternion().setFromAxisAngle(axis,angle*Math.PI/180);
+          const d=clearance(rot);
+          if(d>score+.001){ best=rot; score=d; }
+        }
+      }
+      if(best.w!==1){
+        moves[s]={origin,rot:best};
+        for(const seg of list){turn(seg.a,best);turn(seg.b,best);}
+      }
+    }
+    fixed.push(...list);
+  }
+  for(let i=1;i<n;i++){
+    const move=moves[i]??=moves[par[i]];
+    if(!move) continue;
+    const p=V(i).sub(move.origin).applyQuaternion(move.rot).add(move.origin);
+    const d=new THREE.Vector3(dx[i],dy[i],dz[i]).applyQuaternion(move.rot);
+    px[i]=p.x;py[i]=p.y;pz[i]=p.z;
+    dx[i]=d.x;dy[i]=d.y;dz[i]=d.z;
+  }
+}
