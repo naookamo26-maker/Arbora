@@ -172,6 +172,10 @@ K.select(displayUI,uvChecker,'cells',{label:'UVチェッカー',options:{
 },onChange:updateChecker});
 K.toggle(displayUI,P,'wire',{label:'ワイヤーフレーム',onChange:applyShading});
 K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
+const gtaoCtl=K.toggle(displayUI,gtaoView,'enabled',{label:'GTAO（接触陰影）',onChange:changeGtao});
+const gtaoStrengthCtl=K.slider(displayUI,gtaoView,'strength',{min:0,max:1.5,step:.05,label:'GTAOの強さ',onChange:invalidateGtaoStrength,def:()=>1});
+function invalidateGtaoStrength(){invalidate()}
+gtaoCtl.el.title='表示専用の画面空間AO。UVチェック・ワイヤーフレーム時は無効。FBXへの影響なし。';
 // 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）
 const petalCtl=K.toggle(displayUI,P,'petals',{label:'花びらを舞わせる',onChange:()=>petals.sync()});
 // 地面の起伏：根は地面に沿って伸びる（055-roots.js の ROOT_SURFACES.ground）ので、変えると根を作り直す
