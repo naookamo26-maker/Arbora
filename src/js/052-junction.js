@@ -1366,7 +1366,7 @@ function barkHeightSampler(name){
   const R=128;
   if(!barkHeightCache.has(name)){
     // 樹種ごとの高さ分布を中心化し、標準偏差をメートル単位で指定する。
-    const height=BARK2.build(name,R).height;
+    const height=BARK2.meshHeight(name,R);
     const mean=height.reduce((sum,h)=>sum+h,0)/height.length;
     const sigma=Math.sqrt(height.reduce((sum,h)=>sum+(h-mean)**2,0)/height.length);
     const amplitude={matsu:.0047,sakura:.002,keyaki:.0028,sugi:.0035}[name];
