@@ -78,7 +78,6 @@ renderer.setAnimationLoop(t => {
   if ((++frame % 3 === 0 && windy) || shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
   const t0 = performance.now();
   renderer.render(scene, camera);
-  drawViewportGtao();
   if (wire) drawWireframe();
   // 描画の重さ：続けて描いたときの間隔（GPU 待ちも含む。間引いたときは間引いた分を引く）と、render 自体の時間の大きいほう
   const gap = drewLast || cap ? Math.min(now - lastDraw - cap, 500) : 0;
