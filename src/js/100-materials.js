@@ -16,6 +16,7 @@ const bark2Worker = (() => {
 })();
 let bark2Fail = false; const bark2Pending = {};
 function bark2Get(nm){
+  if(IMAGE_BARK[nm]) return imageBarkGet(nm);
   if (bark2Cache[nm]) return bark2Cache[nm];
   if (bark2Worker && !bark2Fail) {
     if (!bark2Pending[nm]) {
@@ -29,7 +30,70 @@ function bark2Get(nm){
   return (bark2Cache[nm] = barkCanvases(r));
 }
 const bark2Cache = {};
-const bark2Name = () => P.species==='サクラ' && BARK2.atlas ? 'sakuraAtlas' : BARK2.materialName(BARK2_OF[P.species],P.age);
+const IMAGE_BARK = {
+  matsuImage:{color:'pine-color.jpg',normal:'pine-normal.jpg',ao:'pine-ao.jpg',rough:'pine-roughness.jpg',fallback:'matsu'},
+  sakuraImage:{color:'sakura-basecolor.jpg',normal:'sakura-normal.png',orm:'sakura-orm.png',fallback:'sakura'}
+};
+const bark2Name = () => {
+  const name=BARK2_OF[P.species];
+  return name==='matsu' ? 'matsuImage' : name==='sakura' ? 'sakuraImage' : BARK2.materialName(name,P.age);
+};
+// External image sets are asynchronously decoded and cached as linear/sRGB canvases.
+// The original procedural height field and geometry are independent of this material.
+const imageBarkPending=new Map(), imageBarkFallback=new Set();
+function loadBarkCanvas(file){
+  return new Promise((resolve,reject)=>{
+    const img=new Image(), timer=setTimeout(()=>reject(new Error('Bark image load timeout: '+file)),12000);
+    img.onload=()=>{
+      clearTimeout(timer);
+      try{
+        if(img.naturalWidth!==1024 || img.naturalHeight!==1024) throw new Error('Unexpected bark dimensions: '+file);
+        const c=document.createElement('canvas'); c.width=c.height=1024;
+        c.getContext('2d').drawImage(img,0,0); resolve(c);
+      }catch(err){reject(err)}
+    };
+    img.onerror=()=>{clearTimeout(timer);reject(new Error('Cannot load bark image: '+file));};
+    img.src=window.__BARKTEX__?.[file] || 'bark/'+file;
+  });
+}
+function imageBarkGet(name){
+  if(bark2Cache[name]) return bark2Cache[name];
+  if(!imageBarkPending.has(name)){
+    const d=IMAGE_BARK[name];
+    const job=(async()=>{
+      const [map,normal,orm0,ao,rough]=await Promise.all([loadBarkCanvas(d.color),loadBarkCanvas(d.normal),d.orm?loadBarkCanvas(d.orm):null,d.ao?loadBarkCanvas(d.ao):null,d.rough?loadBarkCanvas(d.rough):null]);
+      let orm=orm0;
+      if(name==='matsuImage'){
+        // Match approved preview: saturation 80%, preserving Rec.709 sRGB luma.
+        const ctx=map.getContext('2d'), p=ctx.getImageData(0,0,1024,1024), a=p.data;
+        for(let i=0;i<a.length;i+=4){
+          const l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2];
+          for(let c=0;c<3;c++) a[i+c]=Math.round(l+.8*(a[i+c]-l));
+        }
+        ctx.putImageData(p,0,0);
+        orm=document.createElement('canvas');orm.width=orm.height=1024;
+        const ctxO=orm.getContext('2d'), dst=ctxO.createImageData(1024,1024);
+        const ar=ao.getContext('2d').getImageData(0,0,1024,1024).data, rr=rough.getContext('2d').getImageData(0,0,1024,1024).data;
+        for(let i=0;i<dst.data.length;i+=4){
+          dst.data[i]=.299*ar[i]+.587*ar[i+1]+.114*ar[i+2];
+          dst.data[i+1]=.299*rr[i]+.587*rr[i+1]+.114*rr[i+2];
+          dst.data[i+2]=0;dst.data[i+3]=255;
+        }
+        ctxO.putImageData(dst,0,0);
+      }
+      return {map,normal,orm};
+    })().catch(e=>{
+      console.warn('Image bark unavailable; using procedural bark:',name,e);
+      imageBarkFallback.add(name);
+      return barkCanvases(BARK2.build(d.fallback,1024));
+    }).then(value=>{
+      bark2Cache[name]=value;imageBarkPending.delete(name);
+      if(bark2Name()===name){MAT.key='';applyTextures();if(imageBarkFallback.has(name)) $('msg').textContent='画像樹皮を読み込めなかったため、従来の材質を表示しています。';}
+    });
+    imageBarkPending.set(name,job);
+  }
+  return null;
+}
 // テクスチャなし表示の色。PBRの質感確認用に、樹皮・葉・花を同じ無彩色にする（樹種の色・葉の色・色ムラは入れない）
 const PLAIN_COLOR = 0xbdbdbd;
 // 画面の樹皮の色。テクスチャなしは無彩色。barkTint() は書き出し（FBX）用の本来の色なので変えない

@@ -262,8 +262,8 @@ async function fbxTextures(mat,tint){
     if(!trunk || $('busy').classList.contains('on')) return;
     const message=$('msg'), name='Arbora_'+P.seed+'.fbx';
     const progress=part=>{message.textContent=part+'を書き出し中…';};
-    if(P.textures && P.species==='サクラ' && !barkMat.map){
-      message.textContent='サクラの樹皮を生成中です。表示後にもう一度書き出してください。';
+    if(P.textures && bark2Name() && !barkMat.map){
+      message.textContent='樹皮の材質を準備中です。表示後に再度書き出してください。';
       return;
     }
     button.disabled=true;

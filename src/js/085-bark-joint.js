@@ -39,6 +39,19 @@ function woodRenderUV(g){
 }
 
 // 元の反復UVで形状・高さ・接合を確定してから、表示とFBX用にだけ配置する。
+// The single repeating image material uses the ordinary UVs; retain the atlas helper for explicit atlas experiments.
+function woodMaterialGeometry(t,p){
+  const g=woodRenderUV(buildBranches(t,p,{barkAtlas:false}));
+  // Geometry-independent display UV scaling after the shape/height pipeline. Cherry uses
+  // 0.8m rather than the original 0.4m material tile; FBX sees the same coordinates.
+  if(BARK2_OF[p.species]==='sakura'){
+    const uv=g.attributes.uv;
+    for(let i=0;i<uv.array.length;i++) uv.array[i]*=.5;
+    uv.needsUpdate=true;
+  }
+  return g;
+}
+
 function woodDisplayGeometry(g){
   woodRenderUV(g);
   const score=g.userData.barkScore;

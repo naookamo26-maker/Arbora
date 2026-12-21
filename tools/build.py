@@ -123,8 +123,11 @@ def build_offline(src):
             for p in sorted((ASSETS / 'hdri').glob('*.rgbe.png'))}
     leaftex = {p.name: 'data:image/jpeg;base64,' + base64.b64encode(p.read_bytes()).decode()
                for p in sorted((ASSETS / 'leaf').glob('*.jpg'))}
+    barktex = {p.name: 'data:image/' + ('jpeg' if p.suffix == '.jpg' else 'png') + ';base64,' + base64.b64encode(p.read_bytes()).decode()
+               for p in sorted((ASSETS / 'bark').iterdir()) if p.suffix in ('.jpg', '.png')}
     bundle = ('window.__HDRI__ = ' + json.dumps(hdri) + ';\n'
       + 'window.__LEAFTEX__ = ' + json.dumps(leaftex) + ';\n'
+      + 'window.__BARKTEX__ = ' + json.dumps(barktex) + ';\n'
       + f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n'
       + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ', probe: ' + addon(J / 'lights/LightProbeGenerator.js') + ' };\n'
       + '(async () => {\n' + code + '\n})();\n')
@@ -141,7 +144,7 @@ def main():
     DIST.mkdir(exist_ok=True)
     page = build_main()
     (DIST / 'index.html').write_text(page)
-    for d in ('hdri', 'leaf'):
+    for d in ('hdri', 'leaf', 'bark'):
         shutil.copytree(ASSETS / d, DIST / d, dirs_exist_ok=True)
     print('dist/index.html', round(len(page.encode()) / 1024, 1), 'KB')
     if '--main' not in args:
