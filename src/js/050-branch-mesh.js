@@ -60,6 +60,7 @@ function barkRingAges(pts,arc,nodeOf,young,initial){
 }
 function buildBranches(T, p){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
+  const barkScore=p.species==='サクラ' && BARK2.atlas ? [] : null;
   const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
   let trunkGrid;
@@ -629,6 +630,14 @@ function buildBranches(T, p){
     }
     const barkAges=((pineAge && pineRoom) || p.species==='サクラ') && p.barkRelief!==0 && (s===0 || joined)
       ? barkRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age) : null;
+    // 形状の凹凸設定とは独立に、形成時からの年数と現在の半径を接合へ渡す。
+    if(barkScore){
+      const years=barkAges??barkRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age);
+      for(let i=0;i<pts.length;i++){
+        const score=years[i]*THREE.MathUtils.smoothstep(rs[i],.035,.20)*(s===0?1:.81);
+        for(let j=0;j<S1;j++) barkScore.push(score);
+      }
+    }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
       trunkGrid = {pts, rs, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
@@ -665,10 +674,14 @@ function buildBranches(T, p){
   }
   // 根（055-roots.js）
   T.rootInfo = null;
-  if (p.roots) appendRoots(T, p, FL0, { joins, pos, nor, idx, swa, swb, uvs, uv2, skI, skW }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
+  if (p.roots) appendRoots(T, p, FL0, { joins, pos, nor, idx, swa, swb, uvs, uv2, skI, skW, barkScore }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
   const g = new THREE.BufferGeometry();
-  if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, [[swa,3],[swb,3],[uvs,2],[uv2,3],[skI,4],[skW,4]]);
-  if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],[swa,3],[swb,3],[uvs,2],[uv2,3],[skI,4],[skW,4]]);
+  const channels=[[swa,3],[swb,3],[uvs,2],[uv2,3]];
+  if(barkScore) channels.push([barkScore,1]);
+  channels.push([skI,4],[skW,4]);
+  if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, channels);
+  if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],...channels]);
+  if(barkScore) g.userData.barkScore=Float32Array.from(barkScore);
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('aA', new THREE.Float32BufferAttribute(swa, 3));

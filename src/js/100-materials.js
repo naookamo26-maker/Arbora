@@ -2,12 +2,12 @@ const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.b
 const leafMat = windPatch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), true, true);
 const MAT = { key: '' };
 // 樹皮は大きい（1024px）ので別スレッド（Worker）で作り、できたら貼り替える。その間も操作は止まらない
-function barkCanvases({C,N,O,R}){
-  return {map:BARK2.toCanvas(C,R),normal:BARK2.toCanvas(N,R),orm:BARK2.toCanvas(O,R)};
+function barkCanvases({C,N,O,R,H}){
+  return {map:BARK2.toCanvas(C,R,H),normal:BARK2.toCanvas(N,R,H),orm:BARK2.toCanvas(O,R,H)};
 }
 const bark2Worker = (() => {
   try {
-    const src = `const B = (${BARK2_FACTORY.toString()})(); onmessage = e => { const r = B.build(e.data.name, e.data.R); postMessage({ name: e.data.name, C: r.C, N: r.N, O: r.O, R: r.R }, [r.C.buffer, r.N.buffer, r.O.buffer]); };`;
+    const src = `const B = (${BARK2_FACTORY.toString()})(); onmessage = e => { const r = B.build(e.data.name, e.data.R); postMessage({ name: e.data.name, C: r.C, N: r.N, O: r.O, R: r.R, H:r.H }, [r.C.buffer, r.N.buffer, r.O.buffer]); };`;
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = e => { const d = e.data; bark2Cache[d.name] = barkCanvases(d); delete bark2Pending[d.name]; if (bark2Name() === d.name) { MAT.key = ''; applyTextures(); } };
     w.onerror = () => { bark2Fail = true; for (const k in bark2Pending) delete bark2Pending[k]; MAT.key = ''; applyTextures(); };
@@ -21,7 +21,7 @@ function bark2Get(nm){
     if (!bark2Pending[nm]) {
       bark2Pending[nm] = 1; bark2Worker.postMessage({ name: nm, R: 1024 });
       // 埋め込み表示などで Worker が黙って止められている場合に備え、返事がなければこのスレッドで作る
-      setTimeout(() => { if (bark2Pending[nm] && !bark2Cache[nm]) { bark2Fail = true; for (const k in bark2Pending) delete bark2Pending[k]; MAT.key = ''; applyTextures(); } }, 15000);
+      setTimeout(() => { if (bark2Pending[nm] && !bark2Cache[nm]) { bark2Fail = true; for (const k in bark2Pending) delete bark2Pending[k]; MAT.key = ''; applyTextures(); } }, nm==='sakuraAtlas' ? 30000 : 15000);
     }
     return null;
   }
@@ -29,7 +29,7 @@ function bark2Get(nm){
   return (bark2Cache[nm] = barkCanvases(r));
 }
 const bark2Cache = {};
-const bark2Name = () => BARK2.materialName(BARK2_OF[P.species],P.age);
+const bark2Name = () => P.species==='サクラ' && BARK2.atlas ? 'sakuraAtlas' : BARK2.materialName(BARK2_OF[P.species],P.age);
 // テクスチャなし表示の色。PBRの質感確認用に、樹皮・葉・花を同じ無彩色にする（樹種の色・葉の色・色ムラは入れない）
 const PLAIN_COLOR = 0xbdbdbd;
 // 画面の樹皮の色。テクスチャなしは無彩色。barkTint() は書き出し（FBX）用の本来の色なので変えない
@@ -60,7 +60,7 @@ function applyTextures(){
       // 樹種ごとの専用の樹皮（1024px、実寸に合わせて貼る）。一度作った樹種は使い回す
       const B = bark2Get(bark2Name());
       if (B) {
-        const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+        const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = bark2Name()==='sakuraAtlas' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
         mat.map = tex(B.map, true); mat.normalMap = tex(B.normal); mat.normalScale.set(1, 1);
         const orm = tex(B.orm); mat.roughnessMap = orm; mat.roughness = 1; mat.aoMap = orm;
       }
@@ -131,17 +131,24 @@ function checkerTexture(){
   map.needsUpdate=true;
   return map;
 }
-function displayedWoodMaterial(){
+function displayedWoodMaterial(geo){
   if(!uvChecker.cells) return barkMat;
-  if(!uvChecker.material){
-    uvChecker.material=windPatch(new THREE.MeshStandardMaterial({map:checkerTexture(),roughness:1}),false);
-    WIRE.set(uvChecker.material,WIRE.get(barkMat));
+  // The checker diagnoses the original repeating layout, not the packed export UV.
+  // Allocate the optional attribute only when the diagnostic view is first used.
+  const repeat=geo?.userData.barkAtlas?.repeat;
+  const slot=repeat ? 'atlasMaterial' : 'material';
+  if(repeat && !geo.attributes.uv1) geo.setAttribute('uv1',new THREE.BufferAttribute(repeat,2));
+  if(!uvChecker[slot]){
+    const map=checkerTexture();
+    map.channel=repeat ? 1 : 0;
+    uvChecker[slot]=windPatch(new THREE.MeshStandardMaterial({map,roughness:1}),false);
+    WIRE.set(uvChecker[slot],WIRE.get(barkMat));
   }
-  uvChecker.material.map.repeat.setScalar(uvChecker.cells);
-  return uvChecker.material;
+  uvChecker[slot].map.repeat.setScalar(uvChecker.cells);
+  return uvChecker[slot];
 }
 function updateChecker(){
-  if(trunk) trunk.material=displayedWoodMaterial();
+  if(trunk) trunk.material=displayedWoodMaterial(trunk.geometry);
   invalidate();
 }
 const wirePlain = wireFade(new THREE.MeshBasicMaterial(wireOpt));

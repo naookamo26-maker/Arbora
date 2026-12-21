@@ -22,5 +22,17 @@ for(const cells of [3,6,12,0,3,0]){
 }
 assert.equal(redraw,6);
 assert.ok(read('171-fbx.js').includes('fbxTextures(barkMat,barkTint())'));
-assert.ok(read('130-rebuild.js').includes('SkinnedMesh(geo, displayedWoodMaterial())'));
+assert.ok(read('130-rebuild.js').includes('SkinnedMesh(geo, displayedWoodMaterial(geo))'));
+const geo=new THREE.BufferGeometry(), atlasUV=new Float32Array([.2,.1,.7,.8]), repeat=new Float32Array([0,0,2,3]);
+geo.setAttribute('uv',new THREE.BufferAttribute(atlasUV,2));
+geo.userData.barkAtlas={repeat};trunk.geometry=geo;
+uvChecker.cells=6;updateChecker();
+assert.equal(trunk.material.map.channel,1);
+assert.equal(geo.attributes.uv1.array,repeat);
+assert.equal(geo.attributes.uv.array,atlasUV);
+assert.equal(WIRE.get(trunk.material),WIRE.get(barkMat));
+uvChecker.cells=0; updateChecker();assert.equal(trunk.material,barkMat);
+assert.equal(geo.attributes.uv.array,atlasUV);
+trunk.geometry=new THREE.BufferGeometry();uvChecker.cells=3;updateChecker();assert.equal(trunk.material.map.channel,0);
+
 console.log('UV checker OK');

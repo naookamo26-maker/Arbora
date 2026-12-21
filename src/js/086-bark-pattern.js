@@ -340,7 +340,7 @@ function BARK2_FACTORY(){
     return H;
   }
 
-  // 反復UVを保ち、木全体で1組の標準PBRを使う。キャッシュは樹齢3段階まで。
+  // 形状用の共通高さと、アトラスを使わない場合の単一素材は従来の樹齢3段階。
   function materialName(name,age){
     if(name!=='sakura') return name;
     return age<30 ? 'sakuraYoung' : age<43 ? 'sakuraMid' : 'sakura';
@@ -410,7 +410,48 @@ function BARK2_FACTORY(){
     }};
   }
 
+  // 反復領域を含めて16pxの余白を確保。UV配置と材質Workerで共有する。
+  const atlas={width:2048,height:1024,pad:16,tiles:[
+    {name:'sakuraYoung',left:0,span:512,size:320},
+    {name:'sakuraMid',left:512,span:512,size:320},
+    {name:'sakura',left:1024,span:1024,size:592}
+  ]};
+  // 段階別の素材から標準PBRを事前合成。高さの生成や木の再生成には依存しない。
+  function packCherry(source,{tune=false}={}){
+    const {width,height,pad,tiles}=atlas;
+    const out={R:width,H:height};
+    const means=source.map(({C})=>{
+      const sum=[0,0,0];
+      for(let i=0;i<C.length;i+=4) for(let c=0;c<3;c++) sum[c]+=C[i+c];
+      return sum.map(x=>x/C.length);
+    });
+    for(const ch of ['C','N','O']){
+      const pixels=out[ch]=new Uint8ClampedArray(width*height*4);
+      tiles.forEach(({left,span,size},k)=>{
+        const block=source[k], data=block[ch], R=block.R;
+        const tone=means[k].map((x,c)=>tune && ch==='C' && x ? Math.sqrt(means[2][c]/x) : 1);
+        // 2倍解像度の素材を4点平均。上下反転するCanvasTextureの原点は左下。
+        const tile=new Uint8ClampedArray(size*size*4);
+        for(let y=0;y<size;y++) for(let x=0;x<size;x++){
+          const at=(x,t)=>Math.floor((x+t)*R/size);
+          const a=at(x,.25), b=at(x,.75), l=at(y,.25)*R, h=at(y,.75)*R;
+          for(let c=0;c<3;c++) tile[(y*size+x)*4+c]=tone[c]*.25*
+            (data[(l+a)*4+c]+data[(l+b)*4+c]+data[(h+a)*4+c]+data[(h+b)*4+c]);
+          // Keep young bark satin rather than wet-looking, and soften the stage boundary.
+          if(tune && ch==='O' && k<2) tile[(y*size+x)*4+1]=Math.min(255,tile[(y*size+x)*4+1]+(k===0 ? 23 : 9));
+          tile[(y*size+x)*4+3]=255;
+        }
+        const dst=new Uint32Array(pixels.buffer), src=new Uint32Array(tile.buffer);
+        for(let y=0;y<height;y++){
+          const row=((y+pad-height)%size+size)%size;
+          for(let x=0;x<span;x++) dst[y*width+left+x]=src[row*size+(x+size-pad)%size];
+        }
+      });
+    }
+    return out;
+  }
   function build(name, R){
+    if(name==='sakuraAtlas') return packCherry(atlas.tiles.map(({name,size})=>build(name,2*size)),{tune:true});
     const stage=cherryStage(name);
     name=speciesName(name);
     const S=name==='sakura' ? cherrySurface(stage) : SP[name];
@@ -461,8 +502,8 @@ function BARK2_FACTORY(){
     }
     return {C:baseColor,N,O,R};
   }
-  const toCanvas = (d, R) => { const c = document.createElement('canvas'); c.width = c.height = R; c.getContext('2d').putImageData(new ImageData(d, R, R), 0, 0); return c; };
-  return { build, materialName, meshHeight, adaptMaps, toCanvas, pineScale, pinePlateHeight, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
+  const toCanvas = (d, R, H=R) => { const c = document.createElement('canvas'); c.width=R; c.height=H; c.getContext('2d').putImageData(new ImageData(d, R, H), 0, 0); return c; };
+  return { atlas, packCherry, build, materialName, meshHeight, adaptMaps, toCanvas, pineScale, pinePlateHeight, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };

@@ -767,6 +767,11 @@ function appendRoots(T, p, FL, A, sk){
         A.uv2.push(0,0,0);
         A.skI.push(sk[0], sk[1], 0, 0); A.skW.push(1 - sk[2], sk[2], 0, 0);
       }
+      // 根の発生年は未記録。木の年齢と局所径で近似し、共有輪は幹の値を残す。
+      if(A.barkScore){
+        const age=p.age*(.55+.45*THREE.MathUtils.smoothstep(rs[i],.025,.165));
+        for(let j=0;j<=seg;j++) A.barkScore.push(age);
+      }
       // 節・荷重・扁平化を合成した実幅に緩い上限を設ける。共有輪は触らない。
       if(ring && rs[i]>0){
         const start=3*(base+i*S1);

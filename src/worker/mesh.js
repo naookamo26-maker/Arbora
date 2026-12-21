@@ -36,7 +36,7 @@ onmessage = e => {
     if (tree.growth) growthFns(tree.growth);
     const Q = derive(P);
     tree.rig = windRigOf(tree);
-    const g = woodRenderUV(buildBranches(tree, Q));
+    const g = woodDisplayGeometry(buildBranches(tree, Q));
     const buffers = new Set(), attrs = {};
     for (const [k, a] of Object.entries(g.attributes)) {
       attrs[k] = { array: a.array, itemSize: a.itemSize, normalized: a.normalized };
@@ -44,6 +44,7 @@ onmessage = e => {
     }
     const index = g.index ? g.index.array : null;
     if (index) buffers.add(index.buffer);
+    if(g.userData.barkAtlas) buffers.add(g.userData.barkAtlas.repeat.buffer);
     postMessage({
       id,
       geo: { attrs, index, groups: g.groups, userData: g.userData },
