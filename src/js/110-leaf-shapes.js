@@ -207,29 +207,59 @@ function twigGeo(srcs, opp, seed){
 // 樹種の葉の房。複雑な形ほど1房の枚数を減らして三角形の数をそろえる
 // 一つの短枝から三輪。花柄の先で向きと開き方を変える。
 // 花柄・花弁・雄しべにそれぞれ縦のグラデーションを割り当てる。
+// 桜の花房：不透明の単一アトラス（花柄・花弁・雄しべ）。花弁の輪郭はメッシュで表現する。
 function blossomMap(){
   const cv=document.createElement('canvas');
-  cv.width=96; cv.height=64;
-  const ctx=cv.getContext('2d');
-  for(const [i,tip] of ['#884659','#fff9fc','#eabb69'].entries()){
-    const grad=ctx.createLinearGradient(0,64,0,0);
-    grad.addColorStop(0,'#ed91ac'); grad.addColorStop(1,tip);
-    ctx.fillStyle=grad; ctx.fillRect(i*32,0,32,64);
+  cv.width=768; cv.height=256;
+  const ctx=cv.getContext('2d'), im=ctx.createImageData(cv.width,cv.height);
+  const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+  const ss=(a,b,x)=>{const t=cl((x-a)/(b-a));return t*t*(3-2*t);};
+  const mix=(a,b,t)=>a+(b-a)*t;
+  const noise=(x,y)=>{const n=Math.sin(x*124.7+y*91.7)*43758.5453;return n-Math.floor(n);};
+  const veins=[-.62,-.40,-.19,0,.19,.40,.62];
+  for(let y=0;y<cv.height;y++) for(let x=0;x<cv.width;x++){
+    const part=Math.floor(x/256),u=(x%256+.5)/256,v=1-(y+.5)/256;
+    let c;
+    if(part===1){
+      const ux=cl((u-.04)/.92),vy=cl((v-.035)/.93),dx=ux-.5;
+      const root=Math.exp(-Math.pow(vy/.26,1.45)),pink=Math.exp(-Math.pow(vy/.53,1.8))*.35;
+      const rim=ss(.28,.50,Math.abs(dx))*ss(.43,.93,vy);
+      let vein=0;
+      for(const k of veins){
+        const line=.5+k*(.075+.69*Math.pow(vy,.82))+.012*Math.sin(vy*17+k*8);
+        vein=Math.max(vein,Math.exp(-Math.pow((ux-line)/(.008+.008*vy),2))*ss(.03,.22,vy)*(1-ss(.62,.95,vy)));
+      }
+      const m=(noise(x,y)-.5)*2.2+Math.sin(ux*47+vy*23)*.9, r=cl(root*.61+pink*.35,0,.73);
+      const edge=ss(.77,.97,vy)*(.3+.7*Math.pow(Math.abs(dx)*2,.7));
+      c=[mix(250,197,r)-vein*2-rim*3+edge*3+m,
+         mix(242,83,r)-vein*7-rim*10-edge*5+m,
+         mix(244,126,r)-vein*4-rim*4-edge*3+m];
+    }else if(part===0){
+      const t=ss(.10,.98,v),m=2*(noise(x,y)-.5);
+      c=[mix(146,120,t)+m,mix(99,65,t)+m,mix(82,78,t)+m];
+    }else{
+      const a=ss(.76,.91,v),m=(noise(x,y)-.5)*3;
+      c=[mix(242,218,a)+m,mix(223,170,a)+m,mix(205,75,a)+m];
+    }
+    const i=(y*cv.width+x)*4;
+    im.data[i]=cl(c[0],0,255);im.data[i+1]=cl(c[1],0,255);im.data[i+2]=cl(c[2],0,255);im.data[i+3]=255;
   }
+  ctx.putImageData(im,0,0);
   const tex=new THREE.CanvasTexture(cv);
   tex.colorSpace=THREE.SRGBColorSpace;
-  tex.generateMipmaps=false;
-  tex.minFilter=THREE.LinearFilter;
+  tex.anisotropy=4;
   return tex;
 }
 function cherryBlossoms(){
-  const pos=[], uv=[];
-  function tri(a,b,c,part){
+  const pos=[],uv=[],petalRanges=[];
+  function tri(a,b,c,part,coords){
     for(const v of [a,b,c]) pos.push(v.x,v.y,v.z);
+    if(coords){uv.push(...coords);return;}
     const u=(part+.5)/3;
     uv.push(u,0,u-.1,1,u+.1,1);
   }
-  const V=THREE.Vector3;
+  const V=THREE.Vector3,ringUV=[[.06,.54],[.12,.79],[.34,.96],[.5,.87],[.66,.96],[.88,.79],[.94,.54]];
+  const petalUV=(u,v)=>[(1+(.04+.92*u))/3,.035+.93*v];
   for(let k=0;k<3;k++){
     const angle=k*2.39996;
     const axis=new V(Math.cos(angle),0.8+0.44*k,Math.sin(angle)).normalize();
@@ -241,20 +271,40 @@ function cherryBlossoms(){
     const point=(a,r,h)=>center.clone().addScaledVector(x,r*Math.cos(a)).addScaledVector(z,r*Math.sin(a)).addScaledVector(axis,h);
     for(let j=0;j<5;j++){
       const a=2*Math.PI*j/5+angle;
-      // 花弁は6面。先端の切れ込みと丸みを残し、各花弁の付け根に雄しべを置く（v38 以前の形）。
-      const ring=[[-0.59,0.20,0.035],[-0.46,0.31,0.09],[-0.17,0.36,0.105],
-                  [0,0.307,0.085],[0.17,0.36,0.11],[0.46,0.31,0.08],[0.59,0.20,0.048]]
+      // 花弁は従来の6面のまま。先端の切れ込み、丸み、細い雄しべを造形で表現。
+      const ring=[[-0.62402,0.15403,0.026],[-0.55258,0.28196,0.06],[-0.19127,0.35243,0.09],
+                  [0,0.315,0.081],[0.19127,0.35243,0.09],[0.55258,0.28196,0.06],[0.62402,0.15403,0.026]]
         .map(([delta,r,h])=>point(a+delta,r,h*(0.85+k*0.2)));
-      for(let i=1;i<ring.length;i++) tri(center,ring[i],ring[i-1],1);
-      tri(point(a,0.01,0.015),point(a+0.25,0.096,0.09),point(a-0.25,0.096,0.09),2);
+      const start=pos.length/3;
+      for(let i=1;i<ring.length;i++) tri(center,ring[i],ring[i-1],1,
+        [...petalUV(.5,.055),...petalUV(...ringUV[i]),...petalUV(...ringUV[i-1])]);
+      petalRanges.push([start,pos.length/3]);
+      tri(point(a,0.01,0.015),point(a+0.060,0.105,0.115),point(a-0.060,0.105,0.115),2);
     }
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.computeVertexNormals();
+  // 同じ花弁内の共有位置だけで法線を平滑化。花弁間には別の面方向を残す。
+  const p=g.attributes.position,n=g.attributes.normal;
+  for(const [start,end] of petalRanges){
+    const groups=new Map();
+    for(let i=start;i<end;i++){
+      const key=[p.getX(i),p.getY(i),p.getZ(i)].join(',');
+      let group=groups.get(key);if(!group)groups.set(key,group=[]);group.push(i);
+    }
+    for(const group of groups.values()){
+      const v=new V();
+      for(const i of group)v.add(new V().fromBufferAttribute(n,i));
+      v.normalize();
+      for(const i of group)n.setXYZ(i,v.x,v.y,v.z);
+    }
+  }
+  n.needsUpdate=true;
   return g;
 }
+
 
 function speciesLeafGeo(S,p=P){
   if(p.species==='サクラ' && p.blossom) return leafGeoCache.blossom ??= cherryBlossoms();
