@@ -1,0 +1,7 @@
+# Image-based bark PBR (single material trial)
+
+- Pine: user-supplied 1024px Base Color, Normal, AO and Roughness. At decode the approved color retains 80% saturation (Rec.709 sRGB luma), AO and Roughness are packed into R and G of a shared ORM canvas. No metallic surface.
+- Cherry: generated 1024px material, Base Color JPEG Q98 (PSNR 41.8 dB vs source PNG); Normal and ORM retained as lossless PNG. Height is an inferred map, not measured surface geometry, and is not loaded into the height/shape pipeline.
+- Both use one standard PBR wood material, repeated UVs, Base Color sRGB and other channels linear; no runtime texture blending. Pine 0.86m; cherry 0.8m display tiling selected after the 0.4/0.6/0.8m visual comparison. Original 0.4m UV input to procedural Height remains unchanged; only final display/export UV is scaled 0.5x. The existing explicit cherry atlas helper and source are retained for later evaluation, but the production geometry path bypasses atlas remapping.
+- Shape and procedural Height/branch-age geometry remain independent of image replacement. Source assets are asynchronous, cached, validated at 1024 square, with procedural fallback and visible warning. Offline build embeds compressed image bytes; web build copies bark assets. FBX blocks while an active bark material is pending, not when textures are deliberately off.
+- Texture and material scale alternatives are visually evaluated before changing repeating UVs. Normal and AO/roughness maps align with Base Color, but the cherry maps are inferred rather than scan-derived.

@@ -58,9 +58,9 @@ function barkRingAges(pts,arc,nodeOf,young,initial){
   ages.fill(ages[prev],prev+1);
   return ages;
 }
-function buildBranches(T, p){
+function buildBranches(T, p, {barkAtlas=true}={}){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
-  const barkScore=p.species==='サクラ' && BARK2.atlas ? [] : null;
+  const barkScore=barkAtlas && p.species==='サクラ' && BARK2.atlas ? [] : null;
   const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
   let trunkGrid;
