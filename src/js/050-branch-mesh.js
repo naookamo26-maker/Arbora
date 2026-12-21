@@ -41,7 +41,7 @@ function flareStrength(p){
 }
 // 補間や巻き込みで増えた断面には、前後の節の枝齢を軸の弧長で補間する。
 // 幹の地下部分と末端の蓋は直近の節の値を使う。永続IDはG1で扱う。
-function pineRingAges(pts,arc,nodeOf,young,initial){
+function barkRingAges(pts,arc,nodeOf,young,initial){
   const ages=new Float32Array(pts.length);
   ages[0]=initial;
   let prev=0;
@@ -288,6 +288,11 @@ function buildBranches(T, p){
     // 枝の外周から木口へ折り返す断面を共有する。切り口の平面は固定し、縁から巻き込む。
     const capStart=pts.length-2;
     const cap=prune && pruningProfile(prune);
+    // 剪定直後の木口は保ち、閉じてきた縁だけ親の軸に沿う楕円へ移す。
+    const oval=prune && cherryAge && prune.axis ?
+      .13*cherryAge*THREE.MathUtils.smoothstep(cutRadius,.018,.06)*
+      THREE.MathUtils.smoothstep(prune.elapsed,1,14) : 0;
+    const grain=oval && new THREE.Vector3().copy(prune.axis).projectOnPlane(dirEnd).normalize();
     if(cap){
       const endA=PA.pop(),endB=PB.pop();
       pts.pop(); rs.pop();
@@ -542,6 +547,10 @@ function buildBranches(T, p){
         if (wrK) { let sp = 0; for (const k of wrK) sp = Math.max(sp, k.o.x * nx + k.o.y * ny + k.o.z * nz + k.r); rr += Math.max(0, Math.min(WR.Rn, sp) - rr) * wrF; }
         if(prune && i>=capStart){
           rr=rs[i]*(1+.035*Math.sin(3*th+prune.id)+.024*Math.cos(2*th));
+          if(oval && i>capStart){
+            const along=nx*grain.x+ny*grain.y+nz*grain.z;
+            rr*=1+oval*(2*along*along-1)*Math.min(1,(i-capStart)/2);
+          }
         }
         let px = pts[i].x + nx*rr, py = pts[i].y + ny*rr, pz = pts[i].z + nz*rr, qx = nx, qy = ny, qz = nz;
         if (mK) { // 斜めの断面を曲がりの面内で伸ばし、法線は元の軸（tc）に垂直にする
@@ -618,11 +627,12 @@ function buildBranches(T, p){
         const o = (base + i*S1 + j) * 3; nor[o] = n.x; nor[o+1] = n.y; nor[o+2] = n.z;
       }
     }
-    const barkAges=pineAge && pineRoom && p.barkRelief!==0 && (s===0 || joined)
-      ? pineRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age) : null;
+    const barkAges=((pineAge && pineRoom) || p.species==='サクラ') && p.barkRelief!==0 && (s===0 || joined)
+      ? barkRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age) : null;
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
       trunkGrid = {pts, rs, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
+      if(p.species==='サクラ') trunkGrid.cherryHeight=BARK2.materialName('sakura',p.age);
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
         if(cherryAge) trunkGrid.cherryShoulder=maturity*cherryAge;
@@ -636,6 +646,12 @@ function buildBranches(T, p){
     if (joined) {
       const growFork=!prune && main && (p.species==='サクラ'||p.species==='マツ') && T.rad[s]>=maxR*.26;
       const limb={pts,rs,seg,base,barkAges,wrap:nU,reverseUV,growFork,origin:V(parent),radius:T.rad[s],parentLimb:limbAt.get(parent)};
+      // 枝襟は樹齢よりもその枝の形成からの年数を優先。切り口は対象外。
+      if(growFork && cherryAge){
+        const years=T.young?.[s]??p.age;
+        limb.cherryCollar=THREE.MathUtils.smoothstep(years,7,34)*
+          THREE.MathUtils.smoothstep(p.age,12,38)*THREE.MathUtils.clamp(p.growthRelief??1,0,1);
+      }
       joins.push(limb);
       if(main) for(let node=s;node>=0;node=T.cont[node]) limbAt.set(node,limb);
       continue;

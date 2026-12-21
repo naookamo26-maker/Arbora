@@ -453,6 +453,8 @@ function growRoots(T, p, FL){
       parent.rs[i]*=1+(scale-1)*THREE.MathUtils.smoothstep(i-k,0,2);
     for(let i=0;i<child.rs.length;i++) child.rs[i]*=scale;
   }
+  // 方位の補正は露出量の調整より前に行い、若木の経路は保持する。
+  if(!S.rock && p.species==='サクラ') guideCherryForks(roots,THREE.MathUtils.smoothstep(R0,.28,.32));
   if(!S.rock) settleRootGroups(roots,mains,R0,p.seed);
   // マツの外根は地表すれすれを長く走らず、肩から先で親子一緒に土へ入る。
   // 経路の分岐と荷重が決まってから、手動の再入位置と地形を反映する前に適用。
@@ -486,6 +488,65 @@ function growRoots(T, p, FL){
   T.mainRoots=mains;
   T.rootContacts=p.rootEdits?.some(e=>e.seed===p.seed)?rootContacts(T.mainRoots,R0,surface.height):[];
   return roots;
+}
+
+// 地表の二股で、回避の押し戻しが親根を横切るほど強かった場合だけ、
+// 分岐時の側へ進路を戻す。乱数・分岐行・断面・平面上の各歩の長さは保存する。
+function guideCherryForks(roots,maturity){
+  if(!maturity) return;
+  const byId=new Map(roots.map(r=>[r.id,r])), moved=new Map();
+  const clamp=THREE.MathUtils.clamp;
+  const angle=(a,b)=>Math.atan2(b.z-a.z,b.x-a.x);
+  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  for(const root of roots){
+    const {pts,rs,forkRow:k}=root, parent=byId.get(root.parent);
+    if(!parent || (!root.surfaceFork && !moved.has(parent.id))) continue;
+    const line=parent.pts;
+    // 子孫も親の移動に追従。沈下根は分岐行を持たないので元の始点で対応付ける。
+    const row=k??moved.get(parent.id).findIndex(v=>v.distanceToSquared(pts[0])<1e-10);
+    if(row<0) continue;
+    const origin=line[row], end=line[Math.min(row+4,line.length-1)];
+    if(moved.has(parent.id)){
+      const delta=origin.clone().sub(pts[0]);
+      for(const v of pts) v.add(delta);
+    }
+    if(k==null || origin.distanceTo(end)<rs[0]) continue;
+    const axis=angle(origin,end), first=wrap(angle(origin,pts[1])-axis);
+    const side=Math.sign(first);
+    if(!side || Math.abs(first)>1.45) continue;
+    const dx=Math.cos(axis), dz=Math.sin(axis);
+    let reach=0, forward=0, turn=false;
+    for(let i=1;i<pts.length;i++){
+      const v=pts[i];
+      if(v.y < -1.5*rs[i]) break;
+      const gap=side*((v.z-origin.z)*dx-(v.x-origin.x)*dz);
+      reach=Math.max(reach,gap);
+      const advance=(v.x-origin.x)*dx+(v.z-origin.z)*dz;
+      forward=Math.max(forward,advance);
+      if((reach-gap>rs[0]*.65 && gap<rs[0]) || (!root.surfaceFork && forward-advance>rs[0])){ turn=true; break; }
+    }
+    if(!turn) continue;
+    // 限定した扇形の中で元の蛇行を残す。地中では元の進行方向に徐々に戻す。
+    const path=pts.map(v=>v.clone());
+    // 折り返した孫根は押し上げ直後にほぼ鉛直に落ちることがある。
+    // 分岐点は固定し、最初の数歩の傾きだけを均して断面の食い込みを防ぐ。
+    if(!root.surfaceFork) for(let i=1;i<Math.min(5,path.length-1);i++)
+      pts[i].y=THREE.MathUtils.lerp(path[i].y,(path[i-1].y+2*path[i].y+path[i+1].y)*.25,maturity);
+    if(root.surfaceFork) moved.set(root.id,path);
+    let heading=axis+first;
+    for(let i=1;i<pts.length;i++){
+      const a=path[i-1], b=path[i], step=Math.hypot(b.x-a.x,b.z-a.z);
+      const raw=angle(a,b), offset=side*wrap(raw-axis);
+      const steer=axis+side*clamp(offset,.34,.96);
+      const soil=THREE.MathUtils.smoothstep(-b.y,rs[i],4*rs[i]);
+      const target=steer+soil*wrap(raw-steer);
+      const limit=clamp(.55*step/rs[i],.08,.48);
+      heading+=clamp(wrap(target-heading),-limit,limit);
+      const corrected=raw+maturity*wrap(heading-raw);
+      pts[i].x=pts[i-1].x+step*Math.cos(corrected);
+      pts[i].z=pts[i-1].z+step*Math.sin(corrected);
+    }
+  }
 }
 
 // 長く露出している主根の偏りを地際全体で共有する。水平の経路や分岐は変えない。
@@ -533,10 +594,58 @@ function rootSection(rt, along, R0){
   return [0.8 + (0.45 + 0.9 * Math.min(rt.rise, 1.2)) * kT, 1.2 - 0.3 * kT];   // 高く立ち上がる根でも、縦の伸ばしは控えめに（板のように尖らないように）
 }
 
+// 成木のサクラ。地面の起伏・断面の傾き・幅補正を含む実際の背で判定する。
+// 接合輪と最初の露出区間を固定し、再浮上した部分だけ断面ごと経路を下げる。
+function settleCherryTips(state,rt,S,A,pts,rs,base,seg,offset,strength){
+  const parent=state.get(rt.parent);
+  // 分岐行を持たない地下根も、元の親根の始点が一致する場合は補正量を継ぐ。
+  const matched=parent && rt.forkRow==null ? parent.points.findIndex(v=>v.distanceToSquared(rt.pts[0])<1e-9) : -1;
+  const row=rt.forkRow ?? (matched>=0 ? matched : undefined);
+  const start=rt.y0 ? 1 : 0, stride=seg+1;
+  const inherited=parent && row!=null && row>=parent.buried;
+  let buried=inherited ? 0 : Infinity, below=0;
+  const drop=new Float64Array(pts.length);
+  drop[0]=parent && row!=null ? (parent.drop[row-parent.offset]??0) : 0;
+  let change=drop[0]>0;
+  for(let i=start;i<pts.length;i++){
+    let top=-Infinity;
+    for(let j=0;j<seg;j++){
+      const k=3*(base+i*stride+j);
+      top=Math.max(top,S.f(A.pos[k],A.pos[k+1],A.pos[k+2]));
+    }
+    // 一輪だけの谷は許容。側根は親の内部から抜けるまでは判定しない。
+    if(i>=2 && top<-.0015){
+      if(++below>=2 && top<-.003) buried=Math.min(buried,i);
+    }else below=0;
+    if(i<=buried || top<=0) continue;
+    const radius=rs[i] || rs[i-1];
+    drop[i]=strength*Math.min(top+Math.min(.006,.12*radius),.65*radius);
+    change=true;
+  }
+  if(rt.depth<2) state.set(rt.id,{buried:buried+offset,drop,offset,points:rt.pts});
+  if(!change) return false;
+  // 前後の移動量の差を歩幅で制限し、急な曲げと先端の跳ね返りを避ける。
+  for(let i=pts.length-2;i>buried;i--)
+    drop[i]=Math.max(drop[i],drop[i+1]-.18*pts[i].distanceTo(pts[i+1]));
+  for(let i=1;i<pts.length;i++){
+    const step=pts[i].distanceTo(pts[i-1]);
+    drop[i]=THREE.MathUtils.clamp(drop[i],drop[i-1]-.18*step,drop[i-1]+.3*step);
+  }
+  for(let i=0;i<pts.length;i++) if(drop[i]){
+    pts[i]=pts[i].clone();
+    pts[i].y-=drop[i];
+    for(let j=0;j<=seg;j++) A.pos[3*(base+i*stride+j)+1]-=drop[i];
+  }
+  return true;
+}
+
 // 主根は幹の頂点を引き継ぎ、側根と地下根は独自の断面から開始する。
 function appendRoots(T, p, FL, A, sk){
   const roots = FL && FL.roots ? FL.roots : growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
   // 地表の二股を親の断面に対応付ける。子の向きは手動編集後の中心線から取る。
+  const maturity=!S.rock && p.species==='サクラ'
+    ? THREE.MathUtils.smoothstep(p.age,12,40)*THREE.MathUtils.smoothstep(R0,.08,.24) : 0;
+  const tips=maturity ? new Map() : null;
   const forks=new Map();
   for(const child of roots) if(child.surfaceFork) forks.set(child.parent,child);
   let tris = 0;
@@ -678,6 +787,8 @@ function appendRoots(T, p, FL, A, sk){
         rs[i]*=Math.sqrt(scale);
       }
     }
+    if(tips && settleCherryTips(tips,rt,S,A,pts,rs,base,seg,first-(ring?1:0),maturity))
+      dropped=true;
     if (dropped && !ring) { // 押し下げた所・下ろした所があるので、法線を隣の頂点から求め直す
       const P3 = (i, j) => { const o = (base + i * S1 + j) * 3; return new THREE.Vector3(A.pos[o], A.pos[o + 1], A.pos[o + 2]); }, nr = pts.length;
       for (let i = 0; i < nr; i++) for (let j = 0; j <= seg; j++) {
