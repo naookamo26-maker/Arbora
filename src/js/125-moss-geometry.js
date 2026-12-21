@@ -1,11 +1,12 @@
 /* Opaque moss mesh generation. The source timber geometry is read-only.
    Distribution is computed once in wood space; no material blend at runtime. */
-function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4){
+function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
  const started=performance.now();
- if(!sourceWood.index || !sourceWood.attributes.uv || hh.length!==1024*1024*4) throw Error('Invalid moss source');
- const maturity=THREE.MathUtils.smoothstep(age,15,60);
+ const R=Math.sqrt(hh.length/4),maxHeight=options.height??4.5,density=options.density??1,uvScale=options.uvScale??8.6;
+ if(!sourceWood.index || !sourceWood.attributes.uv || !Number.isInteger(R)) throw Error('Invalid moss source');
+ const maturity=THREE.MathUtils.smoothstep(age,15,options.fullAge??60);
  const hist=new Uint32Array(256);for(let i=0;i<hh.length;i+=4)hist[hh[i]]++;
- const quant=p=>{let ct=0;for(let i=0;i<256;i++){ct+=hist[i];if(ct>=p*1024*1024)return i/255}return 1};
+ const quant=p=>{let ct=0;for(let i=0;i<256;i++){ct+=hist[i];if(ct>=p*R*R)return i/255}return 1};
  const low=quant(.27),high=quant(.72);
  const pA=sourceWood.attributes.position,nA=sourceWood.attributes.normal,uA=sourceWood.attributes.uv,ids=sourceWood.index.array;
  // Interpolate skin influence and the original wind attributes over clipped edges.
@@ -16,20 +17,20 @@ function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4){
  const frac=x=>x-Math.floor(x),sm=(x,a,b)=>THREE.MathUtils.smoothstep(x,a,b),lerp=THREE.MathUtils.lerp;
  function hash(x,y,z){x=frac(x*.1031);y=frac(y*.1031);z=frac(z*.1031);let d=x*(y+33.33)+y*(z+33.33)+z*(x+33.33);x+=d;y+=d;z+=d;return frac((x+y)*z)}
  function sn(x,y,z){let a=Math.floor(x),b=Math.floor(y),c=Math.floor(z),u=frac(x),v=frac(y),w=frac(z);u=u*u*(3-2*u);v=v*v*(3-2*v);w=w*w*(3-2*w);let h=(j,k,l)=>hash(a+j,b+k,c+l);return lerp(lerp(lerp(h(0,0,0),h(1,0,0),u),lerp(h(0,1,0),h(1,1,0),u),v),lerp(lerp(h(0,0,1),h(1,0,1),u),lerp(h(0,1,1),h(1,1,1),u),v),w)}
- let mossSpread=1; function mossW(p,uv){let {x,y,z}=p,hy=y<=.30?y:.30+(y-.30)/mossSpread;if(y<.018||hy>1.35||!uv)return 0;let l=Math.hypot(x+.001,z+.001),asp=.57+.43*sm(((x+.001)*.65+(z+.001)*.76)/Math.max(.001,l),-.6,.65),wet=1-sm(hy,.14,.88),noise=.62*sn(x*3.7+4,y*3.7+1,z*3.7+7)+.28*sn(x*10,y*10,z*10)+.1*sn(x*29,y*29,z*29),brush=sm(wet*.57+noise*.58,.46,.76)*asp,fine=sn(x*37,y*37,z*37),u=frac(uv.x),v=frac(-uv.y),h=hh[(Math.floor(v*1024)*1024+Math.floor(u*1024))*4]/255,valley=1-sm(h,low,high);return sm((valley*.85+fine*.15)*brush*1.46*maturity,.20,.71)*sm(y,-.02,.08)*(1-sm(hy,.85,1.35))}
+ let mossSpread=1; function mossW(p,uv){let {x,y,z}=p,hy=y<=.30?y:.30+(y-.30)/mossSpread;if(y<.018||y>=maxHeight||hy>1.35||!uv)return 0;let l=Math.hypot(x+.001,z+.001),asp=.57+.43*sm(((x+.001)*.65+(z+.001)*.76)/Math.max(.001,l),-.6,.65),wet=1-sm(hy,.14,.88),noise=.62*sn(x*3.7+4,y*3.7+1,z*3.7+7)+.28*sn(x*10,y*10,z*10)+.1*sn(x*29,y*29,z*29),brush=sm(wet*.57+noise*.58,.46,.76)*asp,fine=sn(x*37,y*37,z*37),u=frac(uv.x),v=frac(-uv.y),h=hh[(Math.floor(v*R)*R+Math.floor(u*R))*4]/255,valley=1-sm(h,low,high);return sm((valley*.85+fine*.15)*brush*1.46*maturity*density,.20,.71)*sm(y,-.02,.08)*(1-sm(hy,.85,1.35))*(1-sm(y,maxHeight-Math.min(.15,maxHeight*.25),maxHeight))}
 
 const vCache=new Map(),mixV=(a,b,t)=>{const p=a.p.clone().lerp(b.p,t),n=a.n.clone().lerp(b.n,t).normalize(),uv=a.uv.clone().lerp(b.uv,t);return {p,n,uv,w:mossW(p,uv),binding:mixBinding(a.binding,b.binding,t)}};
 function sv(i){let v=vCache.get(i);if(v)return v;let p=new THREE.Vector3().fromBufferAttribute(pA,i),n=new THREE.Vector3().fromBufferAttribute(nA,i).normalize(),uv=new THREE.Vector2().fromBufferAttribute(uA,i);v={p,n,uv,w:mossW(p,uv),binding:vertexBinding(i)};vCache.set(i,v);return v}
 function buildShell(step,maxDepth){
  const pos=[],norm=[],uvs=[],ind=[],bindings=[],cache=new Map(),th=.64;let touched=0,split=0,baseHits=0;
- function add(v){let lift=.0018+.0045*sm(v.w,.48,.98),p=v.p.clone().addScaledVector(v.n,lift),u=v.uv.x*8.6,w=v.uv.y*8.6,key=[p.x,p.y,p.z,u,w,v.n.x,v.n.y,v.n.z].map(x=>Math.round(x*100000)).join(',');let id=cache.get(key);if(id===undefined){id=pos.length/3;cache.set(key,id);pos.push(p.x,p.y,p.z);norm.push(v.n.x,v.n.y,v.n.z);uvs.push(u,w);bindings.push(v.binding)}return id}
+ function add(v){let lift=.0018+.0045*sm(v.w,.48,.98),p=v.p.clone().addScaledVector(v.n,lift),u=v.uv.x*uvScale,w=v.uv.y*uvScale,key=[p.x,p.y,p.z,u,w,v.n.x,v.n.y,v.n.z].map(x=>Math.round(x*100000)).join(',');let id=cache.get(key);if(id===undefined){id=pos.length/3;cache.set(key,id);pos.push(p.x,p.y,p.z);norm.push(v.n.x,v.n.y,v.n.z);uvs.push(u,w);bindings.push(v.binding)}return id}
  function clip(poly){let result=[];for(let i=0;i<poly.length;i++){let a=poly[i],b=poly[(i+1)%poly.length],va=a.w-th,vb=b.w-th;if(va>=0)result.push(a);if((va<0&&vb>=0)||(va>=0&&vb<0)){let t=va/(va-vb),p=mixV(a,b,t);p.w=th;result.push(p)}}return result}
  function emit(a,b,c){let poly=clip([a,b,c]);if(poly.length<3)return;let u=add(poly[0]);for(let k=1;k<poly.length-1;k++){let v=add(poly[k]),w=add(poly[k+1]);if(u!==v&&u!==w&&v!==w){let e=new THREE.Vector3().fromArray(pos,3*v).sub(new THREE.Vector3().fromArray(pos,3*u)),f=new THREE.Vector3().fromArray(pos,3*w).sub(new THREE.Vector3().fromArray(pos,3*u));if(e.cross(f).lengthSq()>1e-15)ind.push(u,v,w)}}}
  function process(a,b,c,depth){const ab=mixV(a,b,.5),bc=mixV(b,c,.5),ca=mixV(c,a,.5),cen=mixV(ab,c,1/3),max=Math.max(a.w,b.w,c.w,ab.w,bc.w,ca.w,cen.w),min=Math.min(a.w,b.w,c.w,ab.w,bc.w,ca.w,cen.w);if(max<.40)return;let size=Math.max(a.uv.distanceTo(b.uv),b.uv.distanceTo(c.uv),c.uv.distanceTo(a.uv));if(depth<maxDepth&&size>step&&min<.87){split++;process(a,ab,ca,depth+1);process(ab,b,bc,depth+1);process(ca,bc,c,depth+1);process(ab,bc,ca,depth+1);return}if(max<th)return;
  if(a.w<th&&b.w<th&&c.w<th&&cen.w>=th){emit(a,b,cen);emit(b,c,cen);emit(c,a,cen);return}
  if(Math.max(a.w,b.w,c.w)<th&&Math.max(ab.w,bc.w,ca.w)>=th){emit(a,ab,ca);emit(ab,b,bc);emit(ca,bc,c);emit(ab,bc,ca);return}
  emit(a,b,c)}
- for(let i=0;i<ids.length;i+=3){let a=ids[i],b=ids[i+1],c=ids[i+2],mn=Math.min(pA.getY(a),pA.getY(b),pA.getY(c)),mx=Math.max(pA.getY(a),pA.getY(b),pA.getY(c));if(mn>.30+1.05*mossSpread||mx<.01)continue;let before=ind.length;process(sv(a),sv(b),sv(c),0);if(ind.length>before)baseHits++}
+ for(let i=0;i<ids.length;i+=3){let a=ids[i],b=ids[i+1],c=ids[i+2],mn=Math.min(pA.getY(a),pA.getY(b),pA.getY(c)),mx=Math.max(pA.getY(a),pA.getY(b),pA.getY(c));if(mn>Math.min(maxHeight,.30+1.05*mossSpread)||mx<.01)continue;let before=ind.length;process(sv(a),sv(b),sv(c),0);if(ind.length>before)baseHits++}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setIndex(ind);g.computeBoundingSphere();setBindings(g,bindings);return {geometry:g,faces:ind.length/3,verts:pos.length/3,sourceFaces:baseHits,splits:split};
 }
 
@@ -38,7 +39,7 @@ function buildShell(step,maxDepth){
   const R=()=>{rnd=(Math.imul(rnd,1664525)+1013904223)>>>0;return rnd/4294967296};
   // Preserve the selected preview's random sequence (its generated noise grids).
   for(let i=0;i<7*7+16*16+39*39+95*95+105*105+52*52;i++)R();
-  const patchLimit=Math.round(130*maturity),clusterLimit=Math.round(32*maturity);
+  const patchLimit=Math.round(130*maturity*density),clusterLimit=Math.round(32*maturity*density);
   function hitBinding(h){const q=h.barycoord,{a,b,c}=h.face,t=q.y+q.x;const ab=t>1e-8?mixBinding(vertexBinding(a),vertexBinding(b),q.y/t):vertexBinding(c);return mixBinding(ab,vertexBinding(c),q.z)}
  const geom=sourceWood,pa=geom.attributes.position,na=geom.attributes.normal,uv0=geom.attributes.uv,ix0=geom.index.array;
 
@@ -75,7 +76,7 @@ function buildShell(step,maxDepth){
  for(let i=0;i<420&&clusters.length<clusterLimit;i++){let a=R()*Math.PI*2,h=i%2?stem(a,.035+Math.pow(R(),1.8)*.46):root(a,.36+R()*.97);if(!h||h.w<.65||clusters.some(c=>c.p.distanceTo(h.p)<.075))continue;clusters.push(h)}
  const basis=n=>{let a=(Math.abs(n.y)<.88?V(0,1,0):V(1,0,0)).cross(n).normalize(),b=n.clone().cross(a).normalize();return [a,b]};
  function makePatch(h,rx,ry){if(!h||h.w<.53||centers.some(p=>p.distanceTo(h.p)<.014))return false;let [a,b]=basis(h.n),rot=R()*Math.PI*2,x=a.clone().multiplyScalar(Math.cos(rot)).addScaledVector(b,Math.sin(rot)),y=h.n.clone().cross(x).normalize(),p=h.p,n=h.n,z=[],q=[],ind=[],bind=[],m=10,phase=R()*6.28,offsetU=R(),offsetV=R();
- function sample(dx,dy,lift){let p0=p.clone().addScaledVector(x,dx).addScaledVector(y,dy),k=hit(p0.clone().addScaledVector(n,.09),n.clone().negate(),.21);if(!k||k.p.distanceTo(p)>Math.max(rx,ry)*2.1+.02||k.n.dot(n)<.20||k.p.y<.015)return false;p0=k.p.clone().addScaledVector(k.n,lift*(.2+.8*sm(k.w,.12,.7)));z.push(p0.x,p0.y,p0.z);bind.push(k.binding);q.push(dx/.10+offsetU,dy/.10+offsetV);return true}
+ function sample(dx,dy,lift){let p0=p.clone().addScaledVector(x,dx).addScaledVector(y,dy),k=hit(p0.clone().addScaledVector(n,.09),n.clone().negate(),.21);if(!k||k.p.distanceTo(p)>Math.max(rx,ry)*2.1+.02||k.n.dot(n)<.20||k.p.y<.015)return false;p0=k.p.clone().addScaledVector(k.n,lift*(.2+.8*sm(k.w,.12,.7)));if(p0.y>maxHeight-.018)return false;z.push(p0.x,p0.y,p0.z);bind.push(k.binding);q.push(dx/.10+offsetU,dy/.10+offsetV);return true}
  const tip=.021+R()*.034;
  if(!sample(0,0,tip))return false;
  const ring=[];for(let j=0;j<m;j++){let a=j/m*6.283,scale=.64+.34*R()+.14*Math.sin(3*a+phase);ring.push([Math.cos(a)*rx*scale,Math.sin(a)*ry*scale])}

@@ -20,6 +20,19 @@ function mossTextures(){
  })().finally(()=>{mossPending=null;});
  return mossPending;
 }
+const mossHeightCache=new Map();
+function mossBarkField(name,age,assets){
+ if(name==='matsu')return assets.height;
+ const key=BARK2.materialName(name,age);
+ if(!mossHeightCache.has(key)){
+  const size=128,h=BARK2.meshHeight(key,size),rgba=new Uint8Array(h.length*4);
+  let min=Infinity,max=-Infinity;
+  for(const v of h){if(v<min)min=v;if(v>max)max=v;}
+  for(let i=0;i<h.length;i++)rgba[i*4]=Math.round((h[i]-min)/Math.max(1e-6,max-min)*255);
+  mossHeightCache.set(key,rgba);
+ }
+ return mossHeightCache.get(key);
+}
 function syncMossMaterial(){
  const textured=P.textures && mossAssets;
  const base=textured?mossAssets.base:null,normal=textured?mossAssets.normal:null;
