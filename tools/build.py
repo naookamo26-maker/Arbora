@@ -89,21 +89,12 @@ def esm_tail_exports(code):
     return code[:m.start()], '{' + ','.join(pairs) + '}'
 
 
-def addon(path, active=()):
-    # Bundle the pinned Three.js named-import addon graph for the offline build.
-    assert path not in active, f'circular addon import: {path}'
+def addon(path):
     code = path.read_text()
-    def bind(m):
-        names = [x.strip().replace(' as ', ': ') for x in m.group(1).split(',') if x.strip()]
-        module = m.group(2)
-        if module == 'three':
-            source = 'THREE'
-        else:
-            assert module.startswith('.'), f'unsupported addon import: {module}'
-            source = addon((path.parent / module).resolve(), active + (path,))
-        return 'const {' + ', '.join(names) + '} = ' + source + ';'
-    code = re.sub(r"import\s*\{([^}]*)\}\s*from\s*'([^']+)';", bind, code, flags=re.S)
-    assert not re.search(r'^\s*import\s', code, re.M), path
+    m = re.search(r"import\s*\{([^}]*)\}\s*from\s*'three';", code, re.S); assert m
+    names = [x.strip().replace(' as ', ': ') for x in m.group(1).split(',') if x.strip()]
+    code = code[:m.start()] + 'const {' + ', '.join(names) + '} = THREE;' + code[m.end():]
+    assert "from '" not in code, path
     body, obj = esm_tail_exports(code)
     return f'(()=>{{{body}\nreturn {obj};}})()'
 
@@ -120,7 +111,6 @@ def build_offline(src):
       "import * as THREE from 'three';": '',
       "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';": 'const { OrbitControls } = __ADD.orbit;',
       "import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';": 'const { LightProbeGenerator } = __ADD.probe;',
-      "import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';": 'const { GTAOPass } = __ADD.gtao;',
     }
     for k, v in imp.items():
         assert code.count(k) == 1, k; code = code.replace(k, v)
@@ -139,7 +129,7 @@ def build_offline(src):
       + 'window.__LEAFTEX__ = ' + json.dumps(leaftex) + ';\n'
       + 'window.__BARKTEX__ = ' + json.dumps(barktex) + ';\n'
       + f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n'
-      + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ', probe: ' + addon(J / 'lights/LightProbeGenerator.js') + ', gtao: ' + addon(J / 'postprocessing/GTAOPass.js') + ' };\n'
+      + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ', probe: ' + addon(J / 'lights/LightProbeGenerator.js') + ' };\n'
       + '(async () => {\n' + code + '\n})();\n')
     bundle = bundle.replace('</script', '<\\/script')
     im = re.search(r'<script type="importmap">.*?</script>\n?', src, re.S)
