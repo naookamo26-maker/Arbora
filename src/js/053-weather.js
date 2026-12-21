@@ -1,10 +1,26 @@
 // 接合・細分割後の共有頂点で処理し、根と幹の境に別の面を足さない。
+// サクラの落枝痕。枝が消えてから両側の巻き込みが進み、縦の浅い窪みが残る。
+// x, y は傷の半径を基準にした幹の周方向・軸方向。裾は幹に沿って長く逃がす。
+function cherryScar(x,y,roll,phase){
+  const u=(x+.09*y*Math.sin(phase)+.05*y*y)/(1-.19*roll);
+  const t=Math.hypot(u,y);
+  if(t>=1.6) return 0;
+  const smooth=THREE.MathUtils.smoothstep;
+  const rim=.86-.18*roll+.045*y;
+  const lip=Math.exp(-(((t-rim)/.26)**2));
+  const shoulder=(1-smooth(t,.58,1.58))*(1+.13*y);
+  const seam=1-smooth(t,.06,rim-.08);
+  return (.065*shoulder+.30*lip*(1+.12*u*Math.cos(phase))-.18*seam)*
+    (1-smooth(t,1.22,1.6));
+}
+
 function weatherWood(g,T,p,age){
   const {position:pos,normal}=g.attributes;
   const R=T.rad[0], smooth=THREE.MathUtils.smoothstep;
   const amount=age*Math.sqrt(Math.min(4,p.knobby)/2);
   if(!amount || R<0.07) return;
   const point=new THREE.Vector3(), delta=point.clone();
+  const cherry=p.species==='サクラ';
   const scars=[];
   for(const a of T.scars){
     const i=a.node,r=T.rad[i];
@@ -17,7 +33,9 @@ function weatherWood(g,T,p,age){
     const strength=smooth(a.life,3,23);
     const size=r*(0.29+0.40*strength);
     const center=new THREE.Vector3(T.px[i],T.py[i],T.pz[i]).addScaledVector(outward,r*1.03);
-    scars.push({center,axis,outward,side:axis.clone().cross(outward),size,
+    const roll=cherry ? smooth(p.age-a.year,1,20+12*strength) : 0;
+    const scale=cherry ? smooth(size,.023,.08)*(.28+.72*strength)*(.18+.82*roll) : 0;
+    scars.push({roll,scale,center,axis,outward,side:axis.clone().cross(outward),size,
       healing:smooth(p.age-a.year,1,36),year:a.year,weight:size*(1+strength)});
   }
   scars.sort((a,b)=>b.weight-a.weight);
@@ -26,7 +44,7 @@ function weatherWood(g,T,p,age){
   const changed=new Set();
   for(let i=0;i<pos.count;i++){
     point.fromBufferAttribute(pos,i);
-    let moved=false;
+    let moved=false, strongest=0, direction;
     for(const a of scars){
       const d=a.size;
       if(Math.abs(point.y-a.center.y)>2.4*d) continue;
@@ -36,6 +54,16 @@ function weatherWood(g,T,p,age){
       const face=normal.getX(i)*a.outward.x+normal.getY(i)*a.outward.y+normal.getZ(i)*a.outward.z;
       const mask=(1-smooth(depth,0.54,1))*smooth(face,0,0.5);
       const x=delta.dot(a.side)/d, y=delta.dot(a.axis)/(1.37*d);
+      if(cherry){
+        if(!a.scale || !mask || Math.abs(x)>1.8 || Math.abs(y)>1.6) continue;
+        const t=Math.hypot(x,y);
+        if(mask>.35 && t<.85 && t<(centers.get(a)?.distance??1))
+          centers.set(a,{distance:t,center:point.clone(),outward:a.outward,size:d,year:a.year});
+        // 近接した傷の変位を足し合わせない。凹みも縁も元の面から測る。
+        const rise=amount*d*mask*a.scale*cherryScar(x,y,a.roll,a.year);
+        if(Math.abs(rise)>Math.abs(strongest)){strongest=rise;direction=a.outward;}
+        continue;
+      }
       const t=Math.hypot(x+0.11*Math.sin(4*y+a.year),y);
       if(t>=1.65) continue;
       const lip=Math.exp(-((t-0.84)**2)/0.095);
@@ -45,6 +73,7 @@ function weatherWood(g,T,p,age){
       point.addScaledVector(a.outward,amount*d*mask*(0.23*lip-0.13*inner*(1-a.healing)));
       moved=true;
     }
+    if(direction){point.addScaledVector(direction,strongest);moved=true;}
     if(!moved) continue;
     pos.setXYZ(i,point.x,point.y,point.z);
     changed.add(i);

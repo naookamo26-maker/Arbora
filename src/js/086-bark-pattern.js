@@ -1,5 +1,5 @@
 /* ---------- 樹皮テクスチャ（樹種ごとの専用生成） ----------
-   画面に依存しない処理なので、枝のメッシュを作る Worker（131-mesh-worker.js）でも使う（052 の BARK2.build、050・055 の BARK2.tile）。
+   画面に依存しない処理なので、枝のメッシュを作る Worker（131-mesh-worker.js）でも使う（052 の BARK2.meshHeight、050・055 の BARK2.tile）。
    実物の樹皮の特徴（割れ目の向きと大きさ、剥がれ方、皮目、地衣類など）を樹種ごとに組み立てる。
    1枚は実寸で約 tile m 四方。横（u）が幹の周方向、縦（v）が幹の長さ方向。継ぎ目なく繰り返す。
    高さ・色・ラフネスを作り、法線とAOは高さから求める。 */
@@ -97,9 +97,7 @@ function BARK2_FACTORY(){
       o.h-=0.048*skin+0.035*lip;
       o.r=0.77+0.1*dot-0.09*skin;
     } },
-    // サクラ（ソメイヨシノ）：銀灰色〜灰紫色でつやのある地肌に、茶色くざらついた横長の皮目が横一列ずつ並ぶ。
-    //         皮目は盛り上がり、ふちが暗い（参考写真に合わせた）
-    // メッシュ用の旧高さを保持。表示とFBXは cherrySurface で生成。
+    // 地際の旧変位を保持するための高さ。上幹と材質は cherrySurface を使用。
     sakura: { tile: 0.4, ns: 2.2, f(u, v, o){
       const m = fbm(u, v, 3, 5, 4, 41), fine = fbm(u, v, 50, 50, 2, 6);
       // 皮目：横に長い楕円（長さ 1.5〜5cm、高さ 3〜5mm）。行ごとに少しずらして並べる
@@ -122,6 +120,7 @@ function BARK2_FACTORY(){
       o.h+=0.028*fbm(u,v,5,43,3,39);
       o.r=0.43+0.46*len+0.1*band;
     } },
+
     // マツ：縦長で不ぞろいな厚い板が、幅の不ぞろいな深く暗い割れ目で区切られる。板の表面は薄い層が何枚も重なって
     //       ぎざぎざに剥がれ、表は白っぽい灰色〜灰褐色、剥がれ跡に赤褐色がのぞく（参考写真に合わせた）
     matsu: { tile: 0.86, ns: 5.6, f(u, v, o){
@@ -259,6 +258,10 @@ function BARK2_FACTORY(){
       const peel=ss(-.17,.24,macro+.28*(a.id-.5))*.65;
       const under=ss(.10,.36,a.h);
       const line=(1-ss(.035,.12,fr(a.flow*3.6+.14*fibre+.8*a.id)))*a.plate*ss(.25,.66,a.flow);
+      o.h=.02+a.h*1.32+.29*b.h*peel+.062*line+.032*fibre+.025*grit;
+      const d=H[i]-fine[i],m=H[i]-mid[i];
+      H[i]=o.h+.13*d+.045*m;
+      if(!C) continue;
       const tone=cl(.29+.56*a.id+.47*macro+.18*grit+.11*fibre);
       lerp3(o.c,hex('#392b22'),hex('#aaa59a'),tone);
       lerp3(o.c,o.c,hex('#a07250'),(1-under)*.48+a.rim*.16);
@@ -271,13 +274,10 @@ function BARK2_FACTORY(){
       lerp3(o.c,o.c,hex('#b78254'),a.rim*(1-a.flow)*.40);
       lerp3(o.c,o.c,hex('#31251f'),(1-ss(.065,.15,a.h))*.70);
       lerp3(o.c,o.c,hex('#ad9b86'),ss(.02,.39,grit+.16*fibre)*.16);
-      o.h=.02+a.h*1.32+.29*b.h*peel+.062*line+.032*fibre+.025*grit;
       o.r=cl(.87+.075*grit+.07*(1-a.plate)-.07*a.lip);
       // 地上高や面の向きは共有UVから復元できないため、周期的な退色だけ焼く。
       const weather=ss(.19,.44,macro+.24*grit)*.14;
       lerp3(o.c,o.c,hex('#919681'),weather);
-      const d=H[i]-fine[i],m=H[i]-mid[i];
-      H[i]=o.h+.13*d+.045*m;
       RO[i]=.72*o.r+.28*cl(RO[i]);
       for(let c=0;c<3;c++){
         const k=4*i+c;
@@ -286,15 +286,55 @@ function BARK2_FACTORY(){
     }
   }
 
-  // メッシュ変位は従来の高さを固定。材質用の板・法線・AOは計算しない。
+  // UVの実寸と細分割の基準は、桜の全段階で共通。
   function speciesName(name){
     return name==='sakuraYoung'||name==='sakuraMid' ? 'sakura' : name;
   }
+  // 形状と材質のWorkerで同じ128²の周期格子を再現する。表示解像度や
+  // 外部の色・法線・粗さに依存させず、材質の再生成だけでは形を変えない。
+  const lowResolution=128;
+  function pineLow(full){
+    const R=lowResolution;
+    let source=full;
+    if(!source){
+      source=baseHeight('matsu',R);
+      finishPine(source,null,null,R);
+    }
+    // 0.86m タイルで約47mm幅の箱型フィルタを二度通す。
+    return boxBlur(source,R,3);
+  }
+  function resampleLow(low,R){
+    const n=lowResolution;
+    if(R===n) return low;
+    const out=new Float32Array(R*R);
+    for(let y=0;y<R;y++){
+      const v=(y+.5)*n/R-.5,j=Math.floor(v),fy=v-j;
+      const top=(j&(n-1))*n,bottom=((j+1)&(n-1))*n;
+      for(let x=0;x<R;x++){
+        const u=(x+.5)*n/R-.5,i=Math.floor(u),fx=u-i;
+        const l=i&(n-1),r=(i+1)&(n-1);
+        out[y*R+x]=mix(mix(low[top+l],low[top+r],fx),mix(low[bottom+l],low[bottom+r],fx),fy);
+      }
+    }
+    return out;
+  }
+  function cherryStage(name){
+    return name==='sakuraYoung' ? 0 : name==='sakuraMid' ? 1 : 2;
+  }
+  // タイル幅40cmで約34mmの窓を二度通す。細い皮目は主に法線へ残す。
+  function cherryLow(stage,full){
+    const R=lowResolution;
+    return boxBlur(full || baseHeight('sakura',R,cherrySurface(stage)),R,5);
+  }
   function meshHeight(name,R){
-    name=speciesName(name);
+    if(name==='sakuraLegacy') return baseHeight('sakura',R);
+    if(speciesName(name)==='sakura') return resampleLow(cherryLow(cherryStage(name)),R);
+    return name==='matsu' ? resampleLow(pineLow(),R) : baseHeight(name,R);
+  }
+  function baseHeight(name,R,surface=SP[name]){
     const H=new Float32Array(R*R),o={c:[0,0,0]};
     for(let y=0,i=0;y<R;y++) for(let x=0;x<R;x++,i++){
-      SP[name].f((x+.5)/R,(y+.5)/R,o);
+      surface.f((x+.5)/R,(y+.5)/R,o);
       H[i]=o.h;
     }
     return H;
@@ -371,7 +411,7 @@ function BARK2_FACTORY(){
   }
 
   function build(name, R){
-    const stage=name==='sakuraYoung' ? 0 : name==='sakuraMid' ? 1 : 2;
+    const stage=cherryStage(name);
     name=speciesName(name);
     const S=name==='sakura' ? cherrySurface(stage) : SP[name];
     const H = new Float32Array(R * R), C = new Uint8ClampedArray(R * R * 4), RO = new Float32Array(R * R);
@@ -382,21 +422,27 @@ function BARK2_FACTORY(){
       C[i*4] = Math.pow(cl(o.c[0]), 1) * 255; C[i*4+1] = cl(o.c[1]) * 255; C[i*4+2] = cl(o.c[2]) * 255; C[i*4+3] = 255;
     } }
     const pine=name==='matsu';
+    let detail=H;
     if(pine) finishPine(H,C,RO,R);
+    if(pine || name==='sakura'){
+      const full=R===lowResolution ? H : null;
+      detail=resampleLow(pine ? pineLow(full) : cherryLow(stage,full),R);
+      for(let i=0;i<H.length;i++) detail[i]=H[i]-detail[i];
+    }
     const k = S.ns * R * 0.005 * (pine ? 1 : R / 1024) * 2, N = new Uint8ClampedArray(R * R * 4);
     for (let y = 0; y < R; y++) { const yu = ((y - 1 + R) % R) * R, yd = ((y + 1) % R) * R;
-      for (let x = 0; x < R; x++) { const nx = -(H[y*R + (x+1) % R] - H[y*R + (x-1+R) % R]) * k, ny = (H[yd + x] - H[yu + x]) * k, m = 1 / Math.hypot(nx, ny, 1), j = (y*R + x) * 4;
+      for (let x = 0; x < R; x++) { const nx = -(detail[y*R + (x+1) % R] - detail[y*R + (x-1+R) % R]) * k, ny = (detail[yd + x] - detail[yu + x]) * k, m = 1 / Math.hypot(nx, ny, 1), j = (y*R + x) * 4;
         N[j] = (nx*m*0.5 + 0.5) * 255; N[j+1] = (ny*m*0.5 + 0.5) * 255; N[j+2] = (m*0.5 + 0.5) * 255; N[j+3] = 255; } }
-    const B = pine ? boxBlur(H,R,Math.max(1,Math.round(9*R/1024)),1) : boxBlur(H, R, Math.max(2, Math.round(R / 128))), O = new Uint8ClampedArray(R * R * 4);
-    for (let i = 0; i < R * R; i++) { O[i*4] = Math.max(pine ? .25 : 0,1-Math.max(0,B[i]-H[i])*(pine?4.5:4)) * 255; O[i*4+1] = cl(RO[i]) * 255; O[i*4+2] = 0; O[i*4+3] = 255; }
+    const B = pine ? boxBlur(detail,R,Math.max(1,Math.round(9*R/1024)),1) : boxBlur(detail, R, Math.max(2, Math.round(R / 128))), O = new Uint8ClampedArray(R * R * 4);
+    for (let i = 0; i < R * R; i++) { O[i*4] = Math.max(pine ? .25 : 0,1-Math.max(0,B[i]-detail[i])*(pine?4.5:4)) * 255; O[i*4+1] = cl(RO[i]) * 255; O[i*4+2] = 0; O[i*4+3] = 255; }
     // 未使用の青チャンネルに、大きな溝と細部の高低差を格納する。
     if(name==='sakura' || name==='matsu'){
-      const broad=boxBlur(H,R,Math.max(3,Math.round(R/40)));
+      const broad=boxBlur(detail,R,Math.max(3,Math.round(R/40)));
       const gain=name==='sakura'?5.5:1.6;
       for(let i=0;i<H.length;i++)
-        O[4*i+2]=255*cl(0.5+gain*(H[i]-0.65*B[i]-0.35*broad[i]));
+        O[4*i+2]=255*cl(0.5+gain*(detail[i]-0.65*B[i]-0.35*broad[i]));
     }
-    return { C, N, O, R, tile: S.tile, height: H };
+    return { C, N, O, R, tile: S.tile, height: H, normalHeight: detail };
   }
   // 同一解像度のRGBA8画像を樹皮用に変換。単独マップは赤を使用。
   // 標準ORMの青は金属度なので無視し、内部の青には高さだけを格納する。

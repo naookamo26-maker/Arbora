@@ -86,3 +86,18 @@ for(const seed of [7,12,27,42]){
   assert.ok(sunk);
 }
 console.log('マツの外根の再入・肩と分岐位置の維持 OK');
+
+// 桜の成熟側根が親根を横切るとき、方位と子孫接合を補正し、若木には適用しない。
+const guide=new Function('THREE',code+'\nreturn guideCherryForks;')(THREE);
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const rootFixture=()=>{const parent={id:0,parent:-1,pts:[0,1,2,3,4].map(x=>V(x,0,0)),rs:Array(5).fill(.2)};const child={id:1,parent:0,surfaceFork:1,forkRow:0,pts:[V(0,0,0),V(.3,0,.25),V(.6,0,.35),V(.9,0,.02),V(1.2,-.02,-.12)],rs:Array(5).fill(.1)};const grandchild={id:2,parent:1,pts:[child.pts[3].clone(),V(.95,-.2,.15),V(1,-.3,.2)],rs:Array(3).fill(.05)};return [parent,child,grandchild];};
+const young=rootFixture(),before=rootFixture();guide(young,0);assert.deepEqual(young,before);const old=rootFixture(),mature=rootFixture();guide(mature,1);assert.deepEqual(old[0],mature[0]);assert.deepEqual(old[1].rs,mature[1].rs);assert.deepEqual(old[2].rs,mature[2].rs);assert.ok(mature[1].pts.slice(1).every(v=>v.z>=0));assert.ok(mature[1].pts.at(-1).distanceTo(old[1].pts.at(-1))>.1);assert.ok(mature[2].pts[0].distanceTo(mature[1].pts[3])<1e-10);for(let i=1;i<old[1].pts.length;i++){const step=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);assert.ok(Math.abs(step(old[1].pts[i],old[1].pts[i-1])-step(mature[1].pts[i],mature[1].pts[i-1]))<1e-10)}
+console.log('サクラの成熟側根の折り返し・子孫接続・若木維持 OK');
+
+// 埋没後に再露出した断面のみを補正し、分岐行がない地下子根も親根に追従する。
+{
+  const settle=new Function('THREE',code+'\nreturn settleCherryTips;')(THREE);
+  const rt={id:1,parent:0,depth:1,y0:0,pts:[V(0,0,0),V(.1,0,0),V(.2,-.03,0),V(.3,-.03,0),V(.4,0,0),V(.5,-.03,0)],rs:Array(6).fill(.03)};const S={f:(x,y,z)=>y},state=new Map(),seg=4,offset=0,make=(pts,tops)=>({pos:pts.flatMap((p,i)=>Array.from({length:5},(_,j)=>[p.x+(j%2)*.005,tops[i]-(j===0?0:.01),p.z]).flat())});const pts=rt.pts.map(p=>p.clone()),A=make(pts,[.02,.02,-.015,-.015,.012,-.015]);const before=A.pos.slice();assert.ok(settle(state,rt,S,A,pts,rt.rs,0,seg,offset,1));assert.deepEqual(A.pos.slice(0,15),before.slice(0,15));assert.ok(pts[4].y<rt.pts[4].y);assert.ok(A.pos[3*(4*5)+1]<0);
+const child={id:2,parent:1,depth:2,pts:[rt.pts[4].clone(),V(.42,-.04,.01),V(.44,-.08,.02)],rs:[.015,.012,.01]},cp=child.pts.map(p=>p.clone()),B=make(cp,[.002,-.01,-.03]);assert.ok(settle(state,child,S,B,cp,child.rs,0,seg,offset,1));assert.ok(cp[0].distanceTo(pts[4])<1e-10);console.log('サクラの再露出抑制・初期断面維持・地下子根追従 OK');
+
+}
