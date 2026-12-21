@@ -82,9 +82,9 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   node('RootNode',id(0));group();close();
   node('References');
 
-  // 葉・花のインスタンスが無ければ、モデル・ジオメトリ・マテリアルは1組だけ。
-  const sets=canopy?.count?2:1, textures=options.textures||{};
-  const maps=Object.entries(textures).filter(([key,m])=>m && (key==='Bark' || sets>1))
+  // 木部と、存在する葉・花・苔の各モデル・ジオメトリ・マテリアル。
+  const hasCanopy=!!canopy?.count,hasMoss=!!options.moss?.geometry?.index?.count,sets=1+Number(hasCanopy)+Number(hasMoss), textures=options.textures||{};
+  const maps=Object.entries(textures).filter(([key,m])=>m && (key==='Bark' || key==='Leaves'&&hasCanopy || key==='Moss'&&hasMoss))
     .reduce((n,[,m])=>n+Object.values(m).filter(Boolean).length,0);
   close=begin('Definitions');node('Version',100);node('Count',1+sets*3+maps*2);
   for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',sets],
@@ -203,6 +203,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     await mesh(title,canopy,canopy.count,green);
 
   }
+  if(hasMoss){const mat=material('Moss','#ffffff',textures.Moss);progress('Moss');await mesh('Moss',options.moss,1,mat);}
   objects();
   close=begin('Connections');
   for(const [child,parent] of links) node('C','OO',id(child),id(parent));
@@ -271,10 +272,10 @@ async function fbxTextures(mat,tint){
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
       const textures={Bark:await fbxTextures(barkMat,barkTint()),
-        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor))};
+        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor)),Moss:mossMesh?await fbxTextures(mossMat,new THREE.Color(0xffffff)):null};
       progress('幹・枝・根');
       const data=await treeFBX(trunk,P.leaves?leaves:null,{
-        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures
+        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:mossMesh
       },progress);
       const a=document.createElement('a'),url=URL.createObjectURL(data);
       a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();

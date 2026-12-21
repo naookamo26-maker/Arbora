@@ -16,6 +16,7 @@ async function rebuild(){
   try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
   const t0 = performance.now();
   const Q = derive(P);
+  const mossSpec={enabled:BARK2_OF[P.species]==="matsu" && P.roots && P.rootSurface==="ground" && P.age>15,age:P.age,seed:P.seed};
   const next = generate(Q);
   next.rig = windRigOf(next);   // 風の骨（幹と主枝）
   const t1 = performance.now();
@@ -36,12 +37,16 @@ async function rebuild(){
   }
   const geo = await meshBuilder.build(next, Q);
   if (run !== buildRun) { geo.dispose(); return null; }
+  let mossGeometry=null;
+  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}mossGeometry=buildOpaqueMoss(geo,a.height,mossSpec.age,mossSpec.seed);}catch(e){console.warn("Moss generation skipped",e)}}
+  if(run!==buildRun){geo.dispose();mossGeometry?.dispose();return null;}
   const t2 = performance.now();
   tree = next;
   treePreview.clear();
   shadowDirty = true;
   TC.contacts(tree.contacts);
   if(ground.material.userData.soilRadius) ground.material.userData.soilRadius.value=Math.max(0.35,tree.rad[0]*5.2);
+  clearMoss();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   clearLeafChunks();
   if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
@@ -50,6 +55,7 @@ async function rebuild(){
   windAttach(trunk, tree.rig);
   trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);
   scene.add(trunk);
+  attachMoss(mossGeometry,trunk);
   let lc = 0;
   if (P.leaves) {
     const ms = leafMatrices(tree, Q);
@@ -78,6 +84,7 @@ async function rebuild(){
     const tn = trunk.geometry.attributes.normal;
     for (let i = 0; i < tp.count; i++) ta[i] = aoAt(tp.getX(i) + tn.getX(i) * 0.15, tp.getY(i) + tn.getY(i) * 0.15, tp.getZ(i) + tn.getZ(i) * 0.15);
     trunk.geometry.setAttribute('aAO', new THREE.Float32BufferAttribute(ta, 1));
+    if(mossMesh){const g=mossMesh.geometry,p=g.attributes.position,n=g.attributes.normal,a=new Float32Array(p.count);for(let i=0;i<p.count;i++)a[i]=aoAt(p.getX(i)+n.getX(i)*.15,p.getY(i)+n.getY(i)*.15,p.getZ(i)+n.getZ(i)*.15);g.setAttribute("aAO",new THREE.Float32BufferAttribute(a,1));}
     if (leaves) { const a = leaves.geometry.attributes.aAO; ms.forEach((m, i) => a.setX(i, aoAt(m.elements[12], m.elements[13], m.elements[14]))); a.needsUpdate = true; colorLeaves(); }
   }
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
@@ -90,7 +97,7 @@ async function rebuild(){
   const crownWidth=Math.max(span(tree.px),span(tree.pz));
   // 樹木のみ。葉と花はインスタンス数を掛け、影・地面・人型は含めない。
   const triangles=g=>(g.index?.count ?? g.attributes.position.count)/3;
-  const tris=triangles(trunk.geometry);
+  const woodTris=triangles(trunk.geometry),mossTris=mossMesh?triangles(mossMesh.geometry):0,tris=woodTris+mossTris;
   const allCanopyTris=leaves ? triangles(leaves.geometry)*leaves.count : 0;
   const genTime=Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '・枝 ' + Math.round(t2 - t1) + (meshBuilder.inWorker ? '' : '・同じスレッド') + '）';
   const marks=geo.userData.woundViews||[];
@@ -98,7 +105,7 @@ async function rebuild(){
   showTreeStats = () => {
     const shown = P.leaves, canopyTris = shown ? allCanopyTris : 0;
     measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m　△ '+(tris+canopyTris).toLocaleString('ja-JP');
-    const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', tris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', shown ? lc : 0], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', genTime], ['別スレッド', meshWorkerInfo.status]];
+    const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', woodTris],['苔の三角形',mossTris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', shown ? lc : 0], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', genTime], ['別スレッド', meshWorkerInfo.status]];
     if(tree.wounds){
       rows.push(['枯れ枝',tree.wounds.filter(w=>w.dry).length+' 本'],['剪定跡',marks.filter(w=>w.pruned).length+' か所'],
         ['空洞',marks.filter(w=>w.depth>.3*w.size).length+' か所'],['傷の周囲の萌芽',tree.wounds.filter(w=>w.bud).length+' 本']);

@@ -150,6 +150,15 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.Sha
 }));
 sky.renderOrder = -1; scene.add(sky);
 // 4m四方の草と枯れ葉を一度だけ描く。細い葉はミップマップで遠景に馴染ませる。
+function forestFloorTile(){
+ const n=1024,c=document.createElement('canvas');c.width=c.height=n;
+ const g=c.getContext('2d'),r=rng(3892),tones=['#3d342b','#544638','#806c53','#988367','#655442'];
+ const wrap=(x,y,w,draw)=>{for(const u of [0,x<w?n:x>n-w?-n:null])for(const v of [0,y<w?n:y>n-w?-n:null])if(u!==null&&v!==null)draw(x+u,y+v)};
+ g.fillStyle='#675746';g.fillRect(0,0,n,n);
+ for(let i=0;i<26000;i++){const x=r()*n,y=r()*n,b=.25+4.1*r()**3;g.globalAlpha=.10+r()*.38;g.fillStyle=tones[Math.floor(r()*tones.length)];wrap(x,y,b*1.5,(u,v)=>{g.beginPath();g.ellipse(u,v,b*1.5,b,.45,0,6.283);g.fill()})}
+ for(let i=0;i<105;i++){const x=r()*n,y=r()*n,b=.8+5.6*r()**2,a=r()*6.283;g.globalAlpha=.19+r()*.29;wrap(x,y,b+2,(u,v)=>{g.fillStyle='#423b32';g.beginPath();g.ellipse(u,v+.65,b*1.14,b*.65,a,0,6.283);g.fill();g.fillStyle='#91877a';g.beginPath();for(let j=0;j<7;j++){const t=a+j*6.283/7,d=b*(.73+.23*Math.cos(j*17.7+a));g.lineTo(u-.3+Math.cos(t)*d,v-.55+Math.sin(t)*d*.65)}g.closePath();g.fill()})}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;
+}
 const ground = (() => {
   const canvas=document.createElement('canvas'), size=768;
   canvas.width=canvas.height=size;
@@ -188,12 +197,20 @@ const ground = (() => {
   const uv=g.attributes.uv;
   for(let i=0;i<uv.count;i++) uv.setXY(i,(uv.getX(i)-0.5)*750,(uv.getY(i)-0.5)*750);
   const material=new THREE.MeshStandardMaterial({map,bumpMap:map,bumpScale:0.006,roughness:1});
-  const radius={value:1};
+  const radius={value:1},floor={value:forestFloorTile()},quality={value:1};
+  material.userData.floorQuality=quality;
+  material.userData.soilTile={texture:floor.value,fallback:floor.value.image,image:null};
+  const soilImage=new Image();
+  soilImage.onload=()=>{
+    if(soilImage.naturalWidth!==1024 || soilImage.naturalHeight!==1024)return;
+    material.userData.soilTile.image=soilImage;floor.value.image=soilImage;floor.value.needsUpdate=true;
+  };
+  soilImage.src=window.__GROUNDTEX__ || 'ground/neutral-soil.jpg';
   material.userData.soilRadius=radius;
   material.onBeforeCompile=sh=>{
-    sh.uniforms.soilRadius=radius;
+    sh.uniforms.soilRadius=radius;sh.uniforms.forestFloor=floor;sh.uniforms.floorQuality=quality;
     sh.fragmentShader=`
-      uniform float soilRadius;
+      uniform float soilRadius;uniform float floorQuality;uniform sampler2D forestFloor;
       float grassHash(vec2 p){
         vec3 v=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
         v+=dot(v,v.yzx+33.33);
@@ -217,8 +234,17 @@ const ground = (() => {
       float edge=length(p)/soilRadius+0.52*(grassPatch-0.85);
       float cover=smoothstep(0.43,1.28,edge);
       vec3 soil=vec3(0.135,0.084,0.049)*(0.44+0.58*grassPatch+1.15*grain.r);
-      diffuseColor.rgb=mix(soil,grass,cover);
-      diffuseColor.rgb*=0.57+0.43*smoothstep(0.08,0.88,edge);
+      vec3 oldFloor=mix(soil,grass,cover)*(0.57+0.43*smoothstep(0.08,0.88,edge));
+      // Soil, litter and grass transition by uneven patches rather than a clear ring.
+      float organic=grassNoise(p*.66+24.7)*.62+grassNoise(p*2.25-13.1)*.27+grassNoise(p*8.9)*.11;
+      float soilEdge=length(p)/max(.35,soilRadius)+(organic-.49)*2.0;
+      float meadowCover=smoothstep(.46,1.48,soilEdge+(meadow-.53)*.48);
+      vec3 forest=texture2D(forestFloor,p*.53+vec2(.21,.53)).rgb;
+      float damp=grassNoise(p*1.13+14.4)*.61+grassNoise(p*4.7)*.39;
+      forest*=mix(vec3(.62,.65,.69),vec3(1.20,1.15,1.06),smoothstep(.19,.83,damp));
+      vec3 meadowColor=mix(vec3(dot(grass,vec3(.2126,.7152,.0722))),grass,.67)*vec3(.91,.89,.84);
+      float contact=mix(.67,1.0,smoothstep(.10,.68,length(p)/max(.35,soilRadius)));
+      diffuseColor.rgb=mix(oldFloor,mix(forest,meadowColor,meadowCover)*contact,floorQuality);
     `).replace('#include <aomap_fragment>',`#include <aomap_fragment>
        reflectedLight.indirectDiffuse*=0.51;`)
       .replace('#include <opaque_fragment>',`

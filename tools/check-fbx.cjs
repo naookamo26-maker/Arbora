@@ -43,4 +43,13 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  for(const slot of ['DiffuseColor','NormalMap','ShininessExponent','AmbientOcclusion']) assert.ok(count(slot)>=2,slot);
  if(process.argv[2])fs.writeFileSync(process.argv[2],data);
  console.log(data.length);
+ const moss=new THREE.Mesh(new THREE.BoxGeometry(.1,.2,.1));
+ const mossFBX=Buffer.from(await (await treeFBX(wood,null,{
+   moss,barkColor:'#765443',leafColor:'#238321',textures:{Bark:maps,Leaves:{BaseColor:png},Moss:{BaseColor:png,Normal:png}}
+ })).arrayBuffer());
+ assert.ok(mossFBX.includes(Buffer.from('Moss\0\x01Model')));
+ assert.ok(mossFBX.includes(Buffer.from('Arbora_Moss_BaseColor.png')));
+ assert.ok(!mossFBX.includes(Buffer.from('Arbora_Leaves_BaseColor.png')));
+ assert.equal(mossFBX.toString('latin1').split(png.toString('latin1')).length-1,6);
+ console.log('Moss FBX with no canopy OK');
 })();
