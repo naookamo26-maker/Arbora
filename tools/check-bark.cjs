@@ -4,6 +4,28 @@ const bark=new Function(src.slice(src.indexOf('function BARK2_FACTORY'),src.inde
 for(const name of ['keyaki','sakura','matsu','sugi']){
   const R=process.argv[2]?512:128;
   const {C,N,O,height}=bark.build(name,R);
+  const mesh=bark.meshHeight(name,R);
+  if(name==='matsu'){
+    assert.equal(bark.tile(name),.86);
+    assert.ok(mesh.some((h,i)=>Math.abs(h-height[i])>.1));
+    assert.ok(height.every(Number.isFinite));
+  }else if(name==='sakura'){
+    // 97dda2c の変位を固定し、表示の樹齢差が形状に入らないことを確認。
+    const reference=bark.meshHeight(name,128);
+    assert.equal(reference.reduce((s,v)=>Math.imul(31,s)+Math.round(v*1e5)|0,0),-1718881990);
+    let roughness=0;
+    for(const age of [25,35,50]){
+      const key=bark.materialName(name,age);
+      assert.ok(bark.has(key));
+      assert.equal(bark.tile(key),.4);
+      assert.deepEqual(bark.meshHeight(key,128),reference);
+      const maps=bark.build(key,128);
+      assert.ok(maps.height.every(Number.isFinite));
+      const sum=maps.O.reduce((s,v,i)=>i%4===1?s+v:s,0);
+      assert.ok(sum>roughness);
+      roughness=sum;
+    }
+  }else assert.deepEqual(mesh,height);
   // CanvasTexture は上が +V。高さが上へ増すほど接線空間の法線Yは負。
   for(let y=1;y<R-1;y++) for(let x=1;x<R-1;x++){
     const i=y*R+x;
