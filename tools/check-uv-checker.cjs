@@ -2,10 +2,10 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),THREE=require('
 const read=f=>fs.readFileSync(__dirname+'/../src/js/'+f,'utf8');
 const s=read('100-materials.js'), barkMat=new THREE.MeshStandardMaterial(), trunk={material:barkMat};
 const WIRE=new Map([[barkMat,{}]]);
-let redraw=0;
-const {uvChecker,updateChecker,displayedWoodMaterial}=new Function('THREE','barkMat','trunk','WIRE','renderer','windPatch','invalidate',
+let redraw=0,mossSync=0;
+const {uvChecker,updateChecker,displayedWoodMaterial}=new Function('THREE','barkMat','trunk','WIRE','renderer','windPatch','invalidate','syncMossMaterial',
   s.slice(s.indexOf('const uvChecker ='),s.indexOf('const wirePlain ='))+'\nreturn {uvChecker,updateChecker,displayedWoodMaterial}')
-  (THREE,barkMat,trunk,WIRE,{capabilities:{getMaxAnisotropy:()=>4}},m=>m,()=>redraw++);
+  (THREE,barkMat,trunk,WIRE,{capabilities:{getMaxAnisotropy:()=>4}},m=>m,()=>redraw++,()=>mossSync++);
 assert.equal(displayedWoodMaterial(),barkMat);
 for(const cells of [3,6,12,0,3,0]){
   uvChecker.cells=cells; updateChecker();
@@ -20,7 +20,7 @@ for(const cells of [3,6,12,0,3,0]){
   assert.ok(ink(.5,.8)&&ink(.35,.55)&&!ink(.35,.25)&&!ink(.5,.9));
   assert.equal(barkMat.map,null);
 }
-assert.equal(redraw,6);
+assert.equal(redraw,6);assert.equal(mossSync,6);
 assert.ok(read('171-fbx.js').includes('fbxTextures(barkMat,barkTint())'));
 assert.ok(read('130-rebuild.js').includes('SkinnedMesh(geo, displayedWoodMaterial(geo))'));
 const geo=new THREE.BufferGeometry(), atlasUV=new Float32Array([.2,.1,.7,.8]), repeat=new Float32Array([0,0,2,3]);

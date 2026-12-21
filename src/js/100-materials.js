@@ -101,6 +101,7 @@ function setMatColors(){
   barkMat.color.copy(P.textures ? barkTint() : new THREE.Color(PLAIN_COLOR));
   leafMat.color.set(P.textures ? 0xffffff : PLAIN_COLOR);
   U.uPlain.value = P.textures ? 0 : 1;
+  syncMossMaterial();
 }
 function barkTint(){
   return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
@@ -213,6 +214,7 @@ function displayedWoodMaterial(geo){
 }
 function updateChecker(){
   if(trunk) trunk.material=displayedWoodMaterial(trunk.geometry);
+  syncMossMaterial();
   invalidate();
 }
 const wirePlain = wireFade(new THREE.MeshBasicMaterial(wireOpt));
