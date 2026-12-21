@@ -18,12 +18,14 @@ const treeProject = (() => {
     trunkThick:[.3,3], trunkBend:[0,3], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
     rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.05,.6]
   };
-  const flags = ['veteran','breakage','blossom','roots','leaves'];
+  const mossDefaults={mossEnabled:true,mossHeight:1.8,mossDensity:100};
+  Object.assign(limits,{mossHeight:[.2,4],mossDensity:[0,150]});
+  const flags = ['veteran','breakage','blossom','roots','leaves','mossEnabled'];
   const keys = ['species',...Object.keys(limits),...flags];
   function save(){
     return JSON.stringify({
       format:'Arbora', version:1, units:'m', axes:'XYZ-Y-up', origin:'root',
-      base:Object.fromEntries(keys.map(k=>[k,P[k]])),
+      base:Object.fromEntries(keys.filter(k=>!(k in mossDefaults)||P[k]!==mossDefaults[k]).map(k=>[k,P[k]])),
       edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
@@ -58,12 +60,12 @@ const treeProject = (() => {
       check('trunkCurve' in d || 'crown' in d);
       const species=d.species??P.species;
       check(layers.has(species));
-      base={...P,veteran:false,pruneYear:0,groundRelief:0,...(species===P.species?{}:speciesDefaults(species)),...d};
+      base={...P,...mossDefaults,veteran:false,pruneYear:0,groundRelief:0,...(species===P.species?{}:speciesDefaults(species)),...d};
       edit={...empty()};
       for(const k of Object.keys(edit)) if(k in d) edit[k]=d[k];
     } else {
       check(d.format==='Arbora' && d.version===1 && d.units==='m' && d.axes==='XYZ-Y-up' && d.origin==='root');
-      base=d.base;
+      base=d.base && {...mossDefaults,...d.base};
       const t=d.edits?.trunk, c=d.edits?.crown;
       check(t?.rootLocked===true && c);
       edit={rootEdits:d.edits.roots??[],trunkProfile:t.profile??null,trunkPins:t.pins??[],trunkLocal:t.local??null,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
@@ -108,7 +110,7 @@ const treeProject = (() => {
   }
   // 戻す・やり直すと自動保存（145-history.js）用：全樹種の編集と、樹形の値をまとめた文字列
   function snapshot(){
-    return JSON.stringify({base:Object.fromEntries(keys.map(k=>[k,P[k]])),layers:Object.fromEntries(layers)});
+    return JSON.stringify({base:Object.fromEntries(keys.filter(k=>!(k in mossDefaults)||P[k]!==mossDefaults[k]).map(k=>[k,P[k]])),layers:Object.fromEntries(layers)});
   }
   function load(text){
     const d=JSON.parse(text);
@@ -117,7 +119,7 @@ const treeProject = (() => {
     if(!("pruneYear" in d.base)) d.base.pruneYear=0;
     if(!("groundRelief" in d.base)) d.base.groundRelief=0;
     for(const [k,v] of Object.entries(d.layers)) if(layers.has(k)) layers.set(k,{...empty(),...v});
-    Object.assign(P,Object.fromEntries(keys.filter(k=>k in d.base).map(k=>[k,d.base[k]])));
+    Object.assign(P,mossDefaults,Object.fromEntries(keys.filter(k=>k in d.base).map(k=>[k,d.base[k]])));
   }
   return {save,restore,snapshot,load,clear(){ layers.set(P.species,empty()); }};
 })();

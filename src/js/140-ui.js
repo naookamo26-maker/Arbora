@@ -154,6 +154,10 @@ outlineUI.append($('sketch'));
 const rootsUI=UI.mode('roots','根','根張りと地表への露出を決め、主根を1本ずつ調整します。');
 K.toggle(rootsUI,P,'roots',{label:'根を表示',onChange:()=>{rootEditor.close();syncOptions();re();}});
 const rootCtls=[slider(rootsUI,'rootThick',0.2,3,'根張り'),slider(rootsUI,'rootExpose',0,3,'根の露出')];
+const mossUI=K.section(rootsUI,'苔');
+K.toggle(mossUI,P,'mossEnabled',{label:'苔を生成',onChange:re});
+K.slider(mossUI,P,'mossHeight',{min:.2,max:4,step:.1,label:'苔が届く高さ（m）',def:()=>1.8,onChange:re});
+K.slider(mossUI,P,'mossDensity',{min:0,max:150,step:5,label:'苔の密度（%）',def:()=>100,onChange:re});
 const rootEditUI=K.section(rootsUI,'主根の編集');
 const rootBtn=K.button(rootEditUI,'主根を編集',()=>{ TC.close(); SK.close(); UI.reveal('roots',rootEditUI); rootEditor.open(); },{main:true});
 

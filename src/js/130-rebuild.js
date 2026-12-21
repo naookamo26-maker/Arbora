@@ -16,7 +16,7 @@ async function rebuild(){
   try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
   const t0 = performance.now();
   const Q = derive(P);
-  const mossSpec={enabled:BARK2_OF[P.species]==="matsu" && P.roots && P.rootSurface==="ground" && P.age>15,age:P.age,seed:P.seed};
+  const mossSpec={enabled:P.mossEnabled && P.mossDensity>0 && P.age>15,name:BARK2_OF[P.species],height:P.mossHeight,density:P.mossDensity/100,age:P.age,seed:P.seed};
   const next = generate(Q);
   next.rig = windRigOf(next);   // 風の骨（幹と主枝）
   const t1 = performance.now();
@@ -38,7 +38,7 @@ async function rebuild(){
   const geo = await meshBuilder.build(next, Q);
   if (run !== buildRun) { geo.dispose(); return null; }
   let mossGeometry=null;
-  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}mossGeometry=buildOpaqueMoss(geo,a.height,mossSpec.age,mossSpec.seed);}catch(e){console.warn("Moss generation skipped",e)}}
+  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}const {name,age,seed,height,density}=mossSpec;const field=mossBarkField(name,age,a);mossGeometry=buildOpaqueMoss(geo,field,age,seed,4*height/1.8,{height,density,uvScale:name==="matsu"?8.6:10*BARK2.tile(name),fullAge:name==="matsu"?60:50});}catch(e){console.warn("Moss generation skipped",e)}}
   if(run!==buildRun){geo.dispose();mossGeometry?.dispose();return null;}
   const t2 = performance.now();
   tree = next;

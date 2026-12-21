@@ -13,6 +13,11 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
  assert.ok(a.index.count>0);assert.equal(a.index.count,b.index.count);assert.equal(young.index.count,0);
  for(const [k,v] of Object.entries(a.attributes)){assert.deepEqual(v.array,b.attributes[k].array);assert.ok(v.array.every(Number.isFinite),k);}
  const sw=a.attributes.skinWeight;for(let i=0;i<sw.count;i++)assert.ok(Math.abs(sw.getX(i)+sw.getY(i)+sw.getZ(i)+sw.getW(i)-1)<1e-5);
+ const low=build(source,hh,60,7,1.25,{height:.7,density:.68});
+ const off=build(source,hh,60,7,4,{height:1.8,density:0});
+ assert.ok(low.index.count>0&&low.index.count<a.index.count,'density and height restrict moss');
+ low.computeBoundingBox();assert.ok(low.boundingBox.max.y<=.707,'maximum height');
+ assert.equal(off.index.count,0,'zero density');low.dispose();off.dispose();
  assert.deepEqual(a.index.array,b.index.array);assert.equal(before,Buffer.from(source.attributes.position.array.buffer).toString('base64'));
  for(const i of a.index.array)assert.ok(i<a.attributes.position.count);
  a.computeBoundingBox();assert.ok(a.boundingBox.max.y<=3.1);
