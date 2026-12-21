@@ -70,7 +70,7 @@ const startMeshWorker = (() => {
 })();
 const meshBuilder = (() => {
   let worker = null, failed = !MESH_WORKER, seq = 0, job = null;
-  const local = (t, Q) => woodRenderUV(buildBranches(t, Q));
+  const local = (t, Q) => woodDisplayGeometry(buildBranches(t, Q));
   // このスレッドで作る。骨格の表示を先に描かせてから始める
   const runLocal = j => requestAnimationFrame(() => setTimeout(() => { try { j.resolve(local(j.t, j.Q)); } catch (e) { j.reject(e); } }, 0));
   function fail(){
