@@ -40,16 +40,17 @@ function woodRenderUV(g){
 
 // 樹皮の古さ（0：若い樹皮、1：古い樹皮）。枝ができてからの年数と太さの両方で決める。
 // [年数の下限, 上限, 半径の下限, 上限]。0.5 を境に樹皮の画像を替える
-const BARK_AGING = { 'サクラ':[17,42,.035,.13], 'マツ':[7,26,.022,.085], 'ケヤキ':[22,58,.05,.19], 'スギ':[5,20,.018,.07] };
+const BARK_AGING = { 'サクラ':[20,50,.17,.34], 'マツ':[7,26,.022,.085], 'ケヤキ':[22,58,.05,.19], 'スギ':[5,20,.018,.07] };
 function barkMaturity(species,years,radius){
   const a=BARK_AGING[species];
   if(!a) return 1;
   const s=THREE.MathUtils.smoothstep;
   return Math.sqrt(s(years,a[0],a[1])*s(radius,a[2],a[3]));
 }
-// 枝の付け根では親の樹皮が枝へ続き、離れるにつれて枝自身の古さへ移る。along：親の表面からの距離、r：付け根の半径
-function barkCarry(parent,own,along,r){
-  return parent>own ? THREE.MathUtils.lerp(parent,own,THREE.MathUtils.smoothstep(along,0,Math.max(.25,Math.min(2.2,16*r)))) : own;
+// 枝の付け根では親の樹皮が枝へ続き、離れるにつれて枝自身の古さへ移る。桜は幹の板が枝へ長く続かず、股のすぐ上で皮目に替わる。along：親の表面からの距離、r：付け根の半径
+function barkCarry(parent,own,along,r,species){
+  const reach=species==='サクラ' ? Math.min(1,5*r) : Math.min(2.2,16*r);
+  return parent>own ? THREE.MathUtils.lerp(parent,own,THREE.MathUtils.smoothstep(along,0,Math.max(.25,reach))) : own;
 }
 function barkNodeGrades(T,p){
   const out=new Float32Array(T.n), root=new Int32Array(T.n), from=new Float32Array(T.n);
@@ -59,7 +60,7 @@ function barkNodeGrades(T,p){
     const step=Math.hypot(T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]), first=T.cont[q]!==i;
     root[i]=first ? i : root[q];
     from[i]=first ? Math.max(0,step-T.rad[q]) : from[q]+step;
-    out[i]=root[i] ? barkCarry(out[T.par[root[i]]],own,from[i],T.rad[root[i]]) : own;
+    out[i]=root[i] ? barkCarry(out[T.par[root[i]]],own,from[i],T.rad[root[i]],p.species) : own;
   }
   return out;
 }

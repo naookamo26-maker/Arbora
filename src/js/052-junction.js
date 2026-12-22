@@ -898,7 +898,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   for(const [v,d] of collars) point(v).add(d).toArray(pos,3*v);
   unfoldForks(pos,idx,start,blend,forks,upper);
-  if(trunk.barkName==='matsu') filletForks(pos,idx,start,blend,forks,upper);
+  if(trunk.barkName==='matsu' || trunk.cherryShoulder) filletForks(pos,idx,start,blend,forks,upper);
   if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
   const soil=grids.find(g=>g.ring)?.ground;
   // 接地線を固定し、幹の共有輪と地下には影響させない。
@@ -912,6 +912,15 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   profile.clear();
   if(soil && !soil.rock) supportRootForks(grids,pos,blend,soil);
   if(soil && !soil.rock && collar && trunk.pineMaturity) liftPineRoots(trunk,soil,pos,idx,start,blend,grids);
+  if(collar && trunk.cherryShoulder){
+    const flutes=fluteTrunk(trunk,grids,pos,adj.keys());
+    // 稜の曲線は残し、頂点ごとのむらだけを軽くならす。
+    if(flutes){
+      const local=new Float32Array(pos.length/3);
+      for(const [v,w] of flutes) if(!outer.has(v)) local[v]=w;
+      for(let pass=0;pass<2;pass++) relax(pos,.3,local);
+    }
+  }
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -934,7 +943,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
   relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile,
-    soil && !soil.rock && collar && trunk.pineMaturity>.05 ? soil : null);
+    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.cherryShoulder>.05) ? soil : null,trunk.cherryShoulder ? .3 : 1.5);
   // 裾の法線と周辺の平均法線との差だけを強調。樹皮の再計算後にも反映する。
   const accent=new Map();
   if(relief.size){
