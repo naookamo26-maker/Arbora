@@ -60,7 +60,7 @@ async function rebuild(){
   if (P.leaves) {
     const ms = leafMatrices(tree, Q);
     let across = 0; for (let i = 0; i < tree.n; i++) across = Math.max(across, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
-    const ranges = groupLeaves(ms, across * 2);
+    const ranges = groupLeaves(ms, across * 2, speciesLeafGeo().userData.lods[0].count / 3);
     lc = ms.length;
     if (lc) {
       const lg = speciesLeafGeo().clone(), LA = new Float32Array(lc * 3), LB = new Float32Array(lc * 3), LP = new Float32Array(lc * 2), PR = rng(P.seed * 7 + 1);

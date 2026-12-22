@@ -23,10 +23,17 @@ for(const [species,blossom] of [['サクラ',true],['サクラ',false],['ケヤ�
 // 実寸：花は直径3.5〜4.8cm。花弁1枚の中心から先までは花の半径
 {
   const g=sprigLod(speciesLeafGeo({species:'サクラ',blossom:true}),0),p=g.attributes.position,uv=g.attributes.uv;
-  let max=0;const petal=x=>x>1/3&&x<2/3;
-  for(let i=0;i<p.count;i+=3) if([0,1,2].every(k=>petal(uv.getX(i+k)))){
-    a.fromBufferAttribute(p,i);for(const k of [1,2]){max=Math.max(max,a.distanceTo(b.fromBufferAttribute(p,i+k)));}
+  let max=0,petals=0;const petal=x=>x>1/3&&x<2/3;
+  // 花弁1枚は三角形12枚が続く。根元（画像の下端）から一番遠い頂点までを測る
+  for(let i=0;i<p.count;){
+    if(!petal(uv.getX(i))){i+=3;continue;}
+    const ids=Array.from({length:36},(_,k)=>i+k);
+    assert.ok(ids.every(k=>petal(uv.getX(k))),'花弁1枚の三角形は12枚');
+    a.fromBufferAttribute(p,ids.reduce((m,k)=>uv.getY(k)<uv.getY(m)?k:m));
+    for(const k of ids)max=Math.max(max,a.distanceTo(b.fromBufferAttribute(p,k)));
+    petals++;i+=36;
   }
+  assert.equal(petals%5,0);
   assert.ok(max*.1*2>.035&&max*.1*2<.048,'花の直径 '+max*.2);
   console.log('花の最大直径',(max*20).toFixed(1)+'cm');
 }

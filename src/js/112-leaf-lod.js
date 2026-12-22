@@ -10,13 +10,26 @@ let leafChunks = [];
 const leafView = { level: -1 };   // -1：距離で自動。2〜4：書き出しと同じ段に固定（環境 → 表示）
 const LOD_PX = [26, 9, 3, 0.9];   // 葉・花がこの画素数より大きく見えるときに 0・1・2・3 段目を使う
 const LOD_SHADOW = 2;
+const CHUNK_TRIS = 3.6e5;         // 1区画を手元の形で描いたときの三角形数の上限（区画に入れる小枝は最大600）
 const lodBudget = () => isMobile() ? 0.9e6 : 1.4e6;
 // 葉の行列を区画の順に並べ替える。戻り値は区画ごとの [始まり, 数]
-function groupLeaves(ms, width){
+function groupLeaves(ms, width, near){   // near：小枝1つの、手元の形の三角形数
+  const max = Math.min(600, Math.floor(CHUNK_TRIS / near));
   const cell = Math.max(1.6, width / 7), key = m => { const e = m.elements; return Math.floor(e[12] / cell) + ',' + Math.floor(e[13] / cell) + ',' + Math.floor(e[14] / cell); };
   const cells = new Map(); for (const m of ms) { const k = key(m); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(m); }
   const ranges = []; let o = 0;
-  for (const list of cells.values()) for (let i = 0; i < list.length; i += 600) { const n = Math.min(600, list.length - i); for (let j = 0; j < n; j++) ms[o + j] = list[i + j]; ranges.push([o, n]); o += n; }
+  // 数の多い区画は長い辺の真ん中で分ける。1区画が大きいと、手元の細かい形がそれだけで三角形の上限を使い切る
+  const put = list => {
+    if (list.length > max) {
+      const size = [12, 13, 14].map(a => { let lo = Infinity, hi = -Infinity; for (const m of list) { const v = m.elements[a]; if (v < lo) lo = v; if (v > hi) hi = v; } return hi - lo; });
+      const a = 12 + size.indexOf(Math.max(...size)), half = list.length >> 1;
+      list.sort((p, q) => p.elements[a] - q.elements[a]);
+      put(list.slice(0, half)); put(list.slice(half)); return;
+    }
+    for (let j = 0; j < list.length; j++) ms[o + j] = list[j];
+    ranges.push([o, list.length]); o += list.length;
+  };
+  for (const list of cells.values()) put(list);
   return ranges;
 }
 function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geometry.dispose(); m.dispose(); } leafChunks = []; }

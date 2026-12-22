@@ -109,9 +109,22 @@ function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge }){
 /* ---------- 桜の花 ----------
    長さ約27cmの小枝に、4〜5輪の花束が5か所。花は直径約4cm、花柄は約2.5cm（ソメイヨシノの実寸）。
    画像は小枝と花柄・花弁・雄しべを横に並べた1枚（アルファなし）。花弁の輪郭と先の切れ込みはメッシュで表す */
-const PETAL_RING=[[-0.624,0.43,0.07],[-0.553,0.79,0.17],[-0.191,1,0.25],[0,0.885,0.225],[0.191,1,0.25],[0.553,0.79,0.17],[0.624,0.43,0.07]];
-const PETAL_RING_UV=[[.06,.54],[.12,.79],[.34,.96],[.5,.87],[.66,.96],[.88,.79],[.94,.54]];
 const petalUV=(u,v)=>[(1+(.04+.92*u))/3,.035+.93*v], TWIG_UV=[.08,.5], STEM_UV=[.25,.5];
+// 手元の花弁1枚（三角形12枚）。[横, 根元から先, 高さ]。縁を中央より高くして浅い椀形にし、輪郭も丸くつなぐ
+const PETAL=(()=>{
+  const half=[[.27,.42,.15],[.385,.68,.30],[.315,.90,.40],[.135,1,.39]];
+  const pts=[[0,0,0],[0,.38,.04],[0,.70,.12],[0,.93,.29],...half,...half.map(([u,v,h])=>[-u,v,h])];   // 根元・中央2点・切れ込み・右の縁・左の縁
+  const right=[[0,1,4],[1,5,4],[1,2,5],[2,6,5],[2,7,6],[2,3,7]], tris=[...right,...right.map(([a,b,c])=>[a,c>3?c+4:c,b>3?b+4:b])];
+  // 花弁の中の法線は、隣り合う面の平均でなめらかにつなぐ
+  const P3=pts.map(([u,v,h])=>V3(v,h,u)), nor=pts.map(()=>V3());
+  for(const t of tris){
+    const [a,b,c]=t.map(i=>P3[i]), n=V3().subVectors(b,a).cross(V3().subVectors(c,a));
+    if(n.y<0){ t.reverse(); n.negate(); }
+    for(const i of t) nor[i].add(n);
+  }
+  nor.forEach(n=>n.normalize());
+  return {P3,nor,tris,uv:pts.map(([u,v])=>petalUV(.5+1.05*u,.055+.92*v))};
+})();
 // 花1輪。行列の y 軸が花の正面、大きさが花の半径
 function drawFlower(S, L, m){
   const at=(a,r,h)=>V3(r*Math.cos(a),h,r*Math.sin(a)).applyMatrix4(m);
@@ -127,10 +140,8 @@ function drawFlower(S, L, m){
       S.tri(c,at(a+.52,.98,.21),at(a-.52,.98,.21),petalUV(.5,.055),petalUV(.85,.85),petalUV(.15,.85));
       continue;
     }
-    const ring=PETAL_RING.map(([d,r,h])=>at(a+d,r,h)), N=V3().setFromMatrixColumn(m,1).normalize();
-    // 花弁の中では法線をなめらかにつなぎ、縁ほど外へ向ける
-    const n=PETAL_RING.map(([d,r])=>at(a+d,r,0).sub(c).normalize().multiplyScalar(-.3).add(N).normalize());
-    for(let i=1;i<ring.length;i++) S.tri(c,ring[i],ring[i-1],petalUV(.5,.055),petalUV(...PETAL_RING_UV[i]),petalUV(...PETAL_RING_UV[i-1]),[N,n[i],n[i-1]]);
+    const turn=new THREE.Matrix4().makeRotationY(-a).premultiply(m), P=PETAL.P3.map(p=>p.clone().applyMatrix4(turn)), n=PETAL.nor.map(v=>v.clone().transformDirection(turn));
+    for(const t of PETAL.tris) S.tri(...t.map(i=>P[i]),...t.map(i=>PETAL.uv[i]),t.map(i=>n[i]));
     const s=a+.63;
     S.tri(at(s,.03,.04),at(s+.13,.38,.44),at(s-.13,.38,.44),[2.5/3,0],[2.6/3,1],[2.4/3,1]);
   }
