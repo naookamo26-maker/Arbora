@@ -179,6 +179,10 @@ function simYear(st, p){
     const l = Math.hypot(out[0], out[1], out[2]); if (l > 1e-4) { const k = Math.min(1, l / p.gradSat) / l; out[0] *= k; out[1] *= k; out[2] *= k; } else out[0] = out[1] = out[2] = 0;
   };
   const len = p.inter(y);
+  // ケヤキの老木：伸びる長さが年々短くなっても、小枝の入れ替わりは続く。50年を過ぎたら側芽の芽吹きと伸びに下限を設け、
+  // 太く育った枝は整理しない（どちらも無いと、100年で枝先が50年の3割に減り、片側の枝が丸ごと消える）
+  const old = p.fountain > 0 && !p.crown ? THREE.MathUtils.smoothstep(y, 48, 62) : 0;
+  const grown = old ? 400 - 250 * old : Infinity;
 
   // --- 2. 芽の日当たりを根元へ足し合わせる ---
   const Qb = new Float32Array(n), Ql = new Float32Array(n), Ql2 = new Float32Array(n), Qn = new Float32Array(n), nb = new Float32Array(n), cnt = new Int32Array(n),
@@ -264,7 +268,7 @@ function simYear(st, p){
     const kept = [];
     for (const i of sc) {
       // すでに大きく育った枝は落とさない（太い枝が急に消えて樹冠が欠けるのを防ぐ）。整理は枝がまだ小さいうちに行う
-      const small = cnt[i] < 0.3 * cnt[sc[0]];
+      const small = cnt[i] < 0.3 * cnt[sc[0]] && cnt[i] < grown;
       if (small && !retained.has(i) && (kept.length >= p.scaf || kept.some(k => Math.abs(T.py[k] - T.py[i]) < p.scafGap))) T.dead[i] = y; else kept.push(i);
     }
     // 主枝から出る2段目の太い枝も同じように整理する。分岐はふつう片方が太い続きの枝、もう片方が細い側枝になり、
@@ -278,7 +282,7 @@ function simYear(st, p){
       sub.sort((a, b) => cnt[b] - cnt[a]);
       const k2 = [];
       for (const c of sub) {
-        const small = cnt[c] < 0.3 * cnt[sub[0]];
+        const small = cnt[c] < 0.3 * cnt[sub[0]] && cnt[c] < grown;
         if (small && !retained.has(c) && cnt[c] > 6 && (k2.length >= p.scaf2 * 1.8 || k2.some(q => dist(q, c) < p.scafGap * 0.5))) T.dead[c] = y; else if (cnt[c] > 6) k2.push(c);
       }
     }
@@ -407,7 +411,8 @@ function simYear(st, p){
   };
   const cg = [0, 0, 0], tcv = [0, 0, 0, 0];
   const grow = (from, d0, v, ord, newAxis) => {
-    const k = Math.min(Math.floor(p.maxShoot(y) + R()), Math.floor(v + R()));   // 端数は確率で切り上げ（勢いを無駄にしない）
+    const reach = Math.max(p.maxShoot(y), old * (newAxis ? 0.3 : ord > 1 ? 0.1 : 0));
+    const k = Math.min(Math.floor(reach + R()), Math.floor(v + R()));   // 端数は確率で切り上げ（勢いを無駄にしない）
     if (k < 1) return false;
     let j = from, ux = d0[0], uy = d0[1], uz = d0[2], stop = false;
     for (let s = 0; s < k; s++) {

@@ -470,6 +470,7 @@ function growRoots(T, p, FL){
       }
     }
   }
+  if(FL.rootTuck && !S.rock) tuckRootTips(roots,R0,FL.rootTuck);
   shapeRoots(roots,p,R0,S);
   // 根の編集後の方向で受け持ちを決める。地表の経路・分岐数は維持。
   if(FL.load && !S.rock) for(const rt of mains){
@@ -545,6 +546,47 @@ function guideCherryForks(roots,maturity){
       const corrected=raw+maturity*wrap(heading-raw);
       pts[i].x=pts[i-1].x+step*Math.cos(corrected);
       pts[i].z=pts[i-1].z+step*Math.sin(corrected);
+    }
+  }
+}
+
+// ケヤキの根は、先へ向かって細くなりながら土へ浅く潜る。地表に出ている区間の後ろ側で断面を絞り、背の線を
+// なだらかに地面の下まで導く（太いまま急に潜ると、丸い端が地面に載って見える）。平面上の経路と分岐は変えない。
+function tuckRootTips(roots,R0,strength){
+  if(!strength) return;
+  const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, crest=.84;
+  const drop=new Map();   // 根ごとの、各行を下げた量。子の根を同じだけ下げる
+  const before=new Map(roots.map(r=>[r.id,r.pts.map(v=>v.clone())]));
+  for(const root of roots){
+    const {pts,rs}=root, moved=new Float64Array(pts.length);
+    drop.set(root.id,moved);
+    const line=before.get(root.parent);
+    if(line){
+      const row=root.forkRow ?? line.findIndex(v=>v.distanceToSquared(root.pts[0])<1e-9);
+      const shift=row>=0 ? drop.get(root.parent)[row] : 0;
+      if(shift) for(let i=0;i<pts.length;i++){ pts[i].y-=shift; moved[i]=shift; }
+    }
+    if(!root.y0 && !root.surfaceFork) continue;
+    const along=[0];
+    for(let i=1;i<pts.length;i++) along.push(along[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
+    let first=root.y0 ? pts.findIndex(v=>Math.hypot(v.x,v.z)>1.9*R0) : 1, end=-1;
+    if(first<0) continue;
+    for(let i=first;i<pts.length;i++) if(pts[i].y+crest*rs[i]>0) end=i;
+      else if(i>end+3) break;
+    if(end<first) continue;
+    // 太い根ほど長くかけて細くする。
+    const from=lerp(along[first],along[end],root.y0 ? .22 : .1);
+    const to=Math.max(along[end]+2.2*rs[first],from+7*rs[first]);
+    const at=along.findIndex(d=>d>=from);
+    if(at<0) continue;
+    const top=Math.max(.35*rs[at],pts[at].y+crest*rs[at]);
+    for(let i=at;i<pts.length;i++){
+      const t=Math.min(1,(along[i]-from)/(to-from));
+      const thin=lerp(1,1-.66*smooth(t,0,1),strength);
+      rs[i]*=thin;
+      const back=top*(1-t)**1.25-.03*t, deep=pts[i].y;
+      const y=t<1 ? lerp(deep,back-crest*rs[i],strength*smooth(t,0,.3)) : Math.min(deep,-crest*rs[i]-.03);
+      moved[i]+=deep-y; pts[i].y=y;
     }
   }
 }

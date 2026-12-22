@@ -6,7 +6,8 @@
 
 1枚は実寸 0.8m 四方で、上下左右がつながる。横が幹の周方向、縦が成長方向（画像の上が枝先側）。
 なめらかな灰色の地に、横に長い小さな皮目が並ぶ。外側の薄い片が不規則にはがれ、下の層が見える。
-はがれたばかりの所は橙褐色で、時間がたつほど灰色へ戻る。色・法線・遮蔽・粗さを同じ高さから作る。
+はがれる所は何か所かに寄り、間には広いなめらかな面が残る。はがれたばかりの所は橙褐色で、時間がたつほど灰色へ戻り、
+縁の段も目立たなくなる。灰白色の地衣類が薄く付く。色・法線・遮蔽・粗さを同じ高さから作る。
 若い樹皮は、この画像をもとに 099-young-bark.js がアプリの中で作る。
 """
 import pathlib, sys
@@ -41,8 +42,9 @@ def noise(u, v, fu, fv, seed):
     return (out * 1.6).astype(np.float32)
 
 
-def flakes(u, v, spacing, aspect, patch, seed):
-    """不規則な片。境目までの距離（m）と、一番近い片・2番目の片の、はがれやすさ（0〜1。順位でそろえる）と乱数を返す"""
+def flakes(u, v, spacing, aspect, patch, seed, loose=.75):
+    """不規則な片。境目までの距離（m）と、一番近い片・2番目の片の、はがれやすさ（0〜1。順位でそろえる）と乱数を返す。
+    loose が小さいほど、はがれる片が一か所にまとまる"""
     rng = np.random.default_rng(seed)
     columns, rows = round(METRES / spacing), round(METRES / spacing / aspect)
     x, y = np.meshgrid(np.arange(columns), np.arange(rows))
@@ -50,7 +52,7 @@ def flakes(u, v, spacing, aspect, patch, seed):
     py = ((y + rng.random(x.shape)) / rows % 1).ravel()
     dice = rng.random((px.size, 3)).astype(np.float32)
     # 近くの片は、まとまってはがれる
-    score = .75 * dice[:, 0] + noise(px, py, *patch, seed + 1)
+    score = loose * dice[:, 0] + noise(px, py, *patch, seed + 1)
     shed = (np.argsort(np.argsort(score)) / score.size).astype(np.float32)
     tree = cKDTree(np.c_[px * METRES, py * METRES / aspect], boxsize=[METRES, METRES / aspect])
     where = np.c_[(u % 1).ravel(), (v % 1).ravel()] * (1 - 1e-7) * [METRES, METRES / aspect]
@@ -77,41 +79,62 @@ def lenticels(count, seed):
     return out
 
 
+def lichen(u, v, count, seed):
+    """灰白色の地衣類。大小の丸い斑が寄り集まり、縁は細かくほつれる。濃さ（0〜1）を返す"""
+    rng, out = np.random.default_rng(seed), np.zeros((R, R), np.float32)
+    pixel, cx, cy = METRES / R, 0, 0
+    fray = noise(u, v, 60, 60, seed + 1) + .7 * noise(u, v, 150, 150, seed + 2)
+    for k in range(count):
+        if k % 7 == 0:
+            cx, cy = rng.random(2)                                         # 群れの中心
+        a = (.0035 + .017 * rng.random() ** 3) / pixel
+        x0, y0 = int((cx + .035 * rng.normal()) * R), int((cy + .05 * rng.normal()) * R)
+        w = int(a * 1.6) + 2
+        x, y = np.meshgrid(np.arange(-w, w + 1), np.arange(-w, w + 1))
+        at = np.ix_((y0 + y[:, 0]) % R, (x0 + x[0]) % R)
+        d = np.hypot(x, y * .9) / a + .30 * fray[at]
+        out[at] = np.maximum(out[at], (1 - step(.72, 1.0, d)) * (.55 + .45 * step(.2, .8, d)) * (.5 + .5 * rng.random()))
+    return out
+
+
 def main():
     axis = (np.arange(R, dtype=np.float32) + .5) / R
     u, v = np.meshgrid(axis, axis)
     n = lambda fu, fv, seed: noise(u, v, fu, fv, seed)
     wu = u + .021 * n(9, 7, 1) + .0080 * n(30, 24, 2) + .0030 * n(84, 70, 3) + .0010 * n(220, 200, 4)
     wv = v + .024 * n(8, 7, 5) + .0090 * n(30, 24, 6) + .0032 * n(90, 74, 7) + .0010 * n(220, 200, 8)
-    edge, mine, other, dice = flakes(wu, wv, .047, 1.6, (6, 4), 11)       # 外側の片
+    edge, mine, other, dice = flakes(wu, wv, .040, 1.7, (3, 2), 11, .16)       # 外側の片
     seam, below, beside, bits = flakes(wu + .3, wv + .4, .030, 1.3, (8, 6), 31)   # 下の層の小さな片
     big, mid = n(3, 2, 21), n(13, 10, 22)
     wrinkle = (n(16, 170, 23) + .6 * n(40, 300, 24)) * (.35 + .9 * step(-.4, .5, n(9, 7, 30))) + .5 * n(60, 110, 32)
     grit = n(118, 118, 25) + .7 * n(256, 256, 26)
 
-    peeled, peer = mine > .66, other > .66                                 # 外側の片がはがれた所
-    deep, deeper = peeled & (below > .52), beside > .52                    # 下の層もはがれた所
+    peeled, peer = mine > .765, other > .765                               # 外側の片がはがれた所
+    deep, deeper = peeled & (below > .62), beside > .62                    # 下の層もはがれた所
+    heal = np.where(peeled, .35 + .65 * dice[..., 0], 1)                   # 古いはがれ跡ほど、縁の段が低い
     curl = np.where(~peeled & peer, np.exp(-edge / .008), 0)               # 残った片の縁は少し反る
     rim = np.where(~peeled & peer, np.exp(-edge / .0018), 0) + np.where(peeled & ~deep & deeper, .5 * np.exp(-seam / .0016), 0)
     crack = np.where(~peeled & ~peer, (1 - step(.0002, .0016, edge)) * step(.0, .5, n(7, 6, 27)), 0)
-    shade = np.where(peeled & ~peer, 1 - step(0, .0040, edge), 0)          # 片の下の影
+    shade = np.where(peeled & ~peer, heal * (1 - step(0, .0030, edge)), 0)  # 片の下の影
     shade = np.maximum(shade, np.where(deep & ~deeper, .6 * (1 - step(0, .0024, seam)), 0))
     groove = np.maximum(shade, .6 * crack)
+    crust = lichen(u, v, 150, 51) * (1 - groove) * np.where(peeled, .15, 1)
     dots = lenticels(4600, 41) * (1 - groove) * np.where(deep, .15, np.where(peeled, .6, 1))
 
     # 高さ（m）
-    height = np.where(peeled, -.0042 - .0022 * dice[..., 2], 0) - .0022 * deep - .0016 * crack
+    height = np.where(peeled, heal * (-.0036 - .0022 * dice[..., 2]), 0) - .0022 * deep - .0016 * crack
     height = height + curl * .0026 * (.3 + 1.1 * dice[..., 2]) + .0015 * dots
-    height += np.where(deep, .5, 1) * (.00040 * wrinkle + .00022 * grit) + .0011 * n(24, 24, 28)
+    height += np.where(deep, .5, 1) * (.00040 * wrinkle + .00022 * grit) + .0011 * n(24, 24, 28) + .0006 * crust * (1 + .8 * grit)
 
     # 色（sRGB 0〜1）
     t = np.clip(.50 + .16 * (dice[..., 2] - .5) + .20 * big + .20 * mid + .14 * wrinkle + .12 * grit, 0, 1)[..., None]
-    color = np.array([.375, .354, .323], np.float32) + np.array([.225, .214, .200], np.float32) * t
+    color = np.array([.392, .374, .345], np.float32) + np.array([.225, .214, .200], np.float32) * t
     age = step(.35, 1, bits[..., 2])                                       # はがれてからの時間
     fresh = np.where(deep, .84 - .52 * age, np.where(peeled, .40 - .30 * age, 0)) * np.clip(.88 + .3 * mid + .1 * grit, 0, 1.15)
     warm = .5 + .5 * mid + .2 * grit
     layers = [(fresh, np.stack([.505 + .07 * warm, .360 + .06 * warm, .248 + .05 * warm], -1)),
-              (.85 * dots, (.590, .455, .330)), (.34 * rim * (1 - groove), (.62, .57, .51)), (.74 * groove, (.150, .115, .090)),
+              (.85 * dots, (.590, .455, .330)), (.62 * crust, (.640, .655, .590)),
+              (.40 * rim * (1 - groove), (.60, .56, .50)), (.50 * groove, (.190, .155, .125)),
               (.10 * step(0, .8, -big - .5 * n(6, 3, 29)), (.17, .17, .15))]
     for amount, tone in layers:
         color = color + (np.asarray(tone, np.float32) - color) * amount[..., None]
