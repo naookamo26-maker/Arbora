@@ -226,7 +226,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
     let k=1;
     while(k<g.last && Math.hypot(g.pts[k].x,g.pts[k].z)<1.9*R) k++;
     const a=Math.atan2(g.pts[k].z,g.pts[k].x), size=smooth(g.rs[k]/R,.12,.5);
-    ribs.push({a,power:.72+.28*size,width:.19+.09*size,top:3.1+1.6*vary(a)+.7*size});
+    ribs.push({a,power:.72+.28*size,width:.19+.09*size,top:4+2.6*vary(a)+size});
   }
   if(ribs.length<3) return null;
   ribs.sort((p,q)=>p.a-q.a);
@@ -237,7 +237,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
       ribs.push({a:wrap(a),power:.5+.25*vary(a),width:.16,top:2.3+1.8*vary(a+1)});
     }
   }
-  const axis=trunk.pts.filter(q=>q.y>=0 && q.y<7*R);
+  const axis=trunk.pts.filter(q=>q.y>=0 && q.y<10*R);
   if(axis.length<2) return null;
   const center=y=>{
     let i=1;
@@ -248,7 +248,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
   const moved=new Map();
   for(const v of vertices){
     const y=pos[3*v+1], h=y/R;
-    if(h<=.02 || h>=5.2) continue;
+    if(h<=.02 || h>=7.6) continue;
     const [cx,cz]=center(y), x=pos[3*v]-cx, z=pos[3*v+2]-cz, d=Math.hypot(x,z);
     const near=1-smooth(d/R,2,3.1);
     if(!near || d<.3*R) continue;
@@ -263,7 +263,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
       crest=Math.max(crest,power*fade*Math.exp(-.5*(arc/w)**2));
     }
     // 谷は根元で最も深く、筋の消える高さで元の断面へ戻る。
-    const reach=smooth(h,.02,.38)*(1-smooth(h,1.7,5));
+    const reach=smooth(h,.02,.38)*(1-.55*smooth(h,1.7,3.4))*(1-smooth(h,3.6,7.6));
     const depth=.54*reach*(1-crest)**1.35-.13*reach*crest;
     const shift=-strength*near*depth*Math.min(d,1.6*R);
     if(Math.abs(shift)<1e-5) continue;

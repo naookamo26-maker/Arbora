@@ -493,11 +493,13 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         kn = { off: 0.025 * a, m: 0.08 * a * sw, e2: 0.06 * a * (0.6 + 0.4 * vnoise1(KN.sd + 3, u * 0.7)), p2: Math.PI * vnoise1(KN.sd + 11, u * 0.5),
           e3: 0.045 * a * vnoise1(KN.sd + 5, u * 1.3), p3: Math.PI * vnoise1(KN.sd + 13, u * 0.6) };
         // 古いサクラの幹の筋と、枝の痕に似た局所的なふくらみ。
-        if(cherryAge && (s===0 || T.order?.[s]===1)){
-          kn.age=cherryAge*fade*THREE.MathUtils.smoothstep(rs[i],0.055,0.23)*KNb/(1+0.37*Math.max(0,KNb-1.4));
+        if(cherryAge && (s===0 || T.rad[s]>.05)){
+          kn.age=cherryAge*fade*THREE.MathUtils.smoothstep(rs[i],0.03,s===0?0.23:0.13)*KNb/(1+0.37*Math.max(0,KNb-1.4));
           // 太い木部にゆったりした肥大とくびれを重ね、分岐の接合面では弱める。
-          const swell=Math.sin(KN.al*3.6+KN.sd+.55*Math.sin(KN.al*1.8));
-          kn.girth=(swell>0 ? .07 : .10)*Math.min(1,kn.age)*swell;
+          // 間隔は枝の太さに合わせる（太さの約9倍ごと）。同じ間隔の波にせず、周期の違う2つを重ねる。
+          const beat=s===0 ? 3.6 : .7/Math.max(.05,KN.base||rs[i]), t=KN.al*beat;
+          const swell=s===0 ? Math.sin(t+KN.sd+.55*Math.sin(KN.al*1.8)) : .62*Math.sin(t+KN.sd)+.38*Math.sin(1.73*t+2*KN.sd);
+          kn.girth=(s===0 ? (swell>0 ? .07 : .10) : (swell>0 ? .17 : .15))*Math.min(1,kn.age)*swell;
           kn.angle=KN.sd+KN.al*1.45;
           kn.scar=Math.pow(Math.max(0,Math.cos(KN.al*5.4+KN.sd)),5);
         }
@@ -548,7 +550,9 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
           rr = smin(rr * (1 + smin(0.2, smax(-0.03, v + kn.off, 0.04), 0.06)), cap, 0.04 * cap); }
         if(kn?.age){
           const side=Math.max(0,Math.cos(th-kn.angle));
-          rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+0.135*kn.scar*side**6);
+          // 主枝には、枝に沿ってゆるくねじれる筋と、重みを支える下側の張りを付ける。
+          const cord=s===0 ? 0 : .05*Math.cos(2*(th-kn.angle*.21))+.034*Math.cos(5*th-kn.angle*.9)+.085*Math.max(0,-ny)**2*Math.exp(-KN.al/(9*KN.base));
+          rr*=1+kn.age*(0.036*Math.cos(3*(th-kn.angle*0.38))+cord+0.135*kn.scar*side**6);
         }
         if(ageWood || (s===0 && !pineAge && pts[i].y>0)){
           const angle=Math.atan2(nz,nx);
