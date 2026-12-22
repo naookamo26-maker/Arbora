@@ -49,13 +49,16 @@ function mossyBarks(map,normal){
  const near=tileBlur(lum,size,2,2),wide=tileBlur(lum,size,30,30),field=near.map((v,i)=>wide[i]-v+.35*(moss[4*i+1]-90));
  const sorted=Float32Array.from({length:4096},(_,i)=>field[Math.floor(i*n/4096)]).sort(),soft=(sorted[3480]-sorted[615])*.3;
  const texture=(data,srgb)=>{const c=canvas();c.getContext('2d',{willReadFrequently:true}).putImageData(new ImageData(data,size,size),0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t};
- const list=MOSS_COVER.map(cover=>{
+ // 松は割れが深いので、一番厚い所でも板の背を残し、緑を暗めにして割れの陰になじませる
+ const pine=P.species==='マツ', tone=pine?[.68,.76,.74]:[.80,.91,.90];
+ const list=MOSS_COVER.map(thick=>{
+  const cover=pine?thick*.76:thick;
   const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
   for(let i=0;i<n;i++){
    const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
    for(let k=0;k<3;k++){
     const damp=bark[4*i+k]+(lum[i]*[.66,.60,.34][k]-bark[4*i+k])*stain;
-    const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*[.80,.91,.90][k];
+    const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*tone[k];
     d[4*i+k]=damp+(green-damp)*t;
     N[4*i+k]=(barkN?barkN[4*i+k]:[128,128,255][k])*(1-.7*t)+mossN[4*i+k]*.7*t;
    }
@@ -89,7 +92,7 @@ function syncMossMaterial(){
   if(m.map===map&&m.normalMap===normal)return;
   m.map=map;m.normalMap=normal;m.normalScale.copy(barkMat.normalScale);m.needsUpdate=true;
  });
- for(const m of MOSS_MATS)m.color.set(textured?0xffffff:PLAIN_COLOR);
+ for(const m of MOSS_MATS)m.color.set(!textured?PLAIN_COLOR:m===mossBladeMat&&P.species==='マツ'?0xc4c8bc:0xffffff);
  if(mossMesh)mossMesh.visible=!uvChecker.cells;
 }
 // 根元で一番広く使われている樹皮の段階。苔の下に見える樹皮を、周りの樹皮とそろえる

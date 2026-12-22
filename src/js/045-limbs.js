@@ -487,6 +487,119 @@ function steerPineLimbs({n,px,py,pz,dx,dy,dz,par,cont,kids,rad}){
   }
 }
 
+// 横枝が輪のように巻いて幹の側へ戻るのを防ぐ。枝の出だしの向きを基準に、逆向きへ戻る節だけを横へ逃がす。
+// 太めの側枝が親の枝の来た方へ引き返して輪に見える所は、側枝ごと向きを変えて親の進む側へ開く。
+// うねりと上下の起伏、節の長さは残す。
+function uncurlPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad}){
+  const ox=Float64Array.from(px),oy=Float64Array.from(py),oz=Float64Array.from(pz);
+  const step=new THREE.Vector3(), along=new THREE.Vector3(), lead=new Array(n), turns=new Array(n), dir=new THREE.Vector3();
+  for(let i=1;i<n;i++) if(cont[par[i]]!==i){
+    const q=par[i], path=[q];
+    let length=0;
+    for(let j=i,k=q;j>=0;k=j,j=cont[j]){ length+=Math.hypot(ox[j]-ox[k],oy[j]-oy[k],oz[j]-oz[k]); path.push(j); }
+    if(length<.8) continue;
+    // 出だしの3割（最大1.2m）までの弦を、枝の進む向きとする
+    let run=0,k=1;
+    for(;k<path.length-1 && run<Math.min(1.2,.3*length);k++) run+=Math.hypot(ox[path[k]]-ox[path[k-1]],oy[path[k]]-oy[path[k-1]],oz[path[k]]-oz[path[k-1]]);
+    const e=path[k], ref=new THREE.Vector3(ox[e]-ox[q],.6*(oy[e]-oy[q]),oz[e]-oz[q]);
+    if(ref.lengthSq()<1e-8) continue;
+    ref.normalize();
+    for(let m=2;m<path.length;m++) lead[path[m]]=ref;
+    const g=par[q];
+    if(g<0 || rad[i]<.025) continue;
+    // 親の枝が付け根までに来た向き（約40cmの弦）
+    let b=g;
+    for(let run=0,k=q;b>0 && cont[par[b]]===b && run<.4;k=b,b=par[b]) run+=Math.hypot(ox[k]-ox[b],oy[k]-oy[b],oz[k]-oz[b]);
+    dir.set(ox[q]-ox[b],oy[q]-oy[b],oz[q]-oz[b]);
+    if(dir.lengthSq()<1e-8) continue;
+    dir.normalize();
+    const back=ref.dot(dir);
+    if(back<-.12 && dir.y<.75){
+      const goal=ref.clone().addScaledVector(dir,.2-back).normalize();
+      turns[i]=new THREE.Quaternion().setFromUnitVectors(ref,goal);
+    }
+  }
+  for(let i=1;i<n;i++){
+    const q=par[i], ref=lead[i];
+    step.set(ox[i]-ox[q],oy[i]-oy[q],oz[i]-oz[q]);
+    const len=step.length();
+    // 回転は先の枝すべてに引き継ぐ
+    const own=turns[i], turn=own ? (turns[q]?.clone().multiply(own) ?? own) : turns[q];
+    turns[i]=turn;
+    if(ref && len>1e-7){
+      const d=step.dot(ref)/len, low=.22;
+      if(d<low){
+        // 進む成分を low 以上に持ち上げ、残りの向きは保つ。真後ろを向いた節は基準の向きへ寄る
+        step.divideScalar(len).addScaledVector(along.copy(ref),low+.45*(low-d)-d).normalize();
+        dx[i]=step.x;dy[i]=step.y;dz[i]=step.z;
+        step.multiplyScalar(len);
+      }
+    }
+    if(turn){
+      step.applyQuaternion(turn);
+      dir.set(dx[i],dy[i],dz[i]).applyQuaternion(turn);
+      dx[i]=dir.x;dy[i]=dir.y;dz[i]=dir.z;
+    }
+    px[i]=px[q]+step.x;py[i]=py[q]+step.y;pz[i]=pz[q]+step.z;
+  }
+}
+
+// 枝から側枝へ移りながら少しずつ巻いて、全体で輪になる所をほどく。根元側へ約2.5m戻った点からの向きを
+// 基準に、そこへ引き返す節だけを横へ逃がす。分岐をまたいで見るので、1本ごとの向きでは拾えない輪も直る。
+function openPineLoops({n,px,py,pz,par,dx,dy,dz,rad}){
+  const ox=Float64Array.from(px),oy=Float64Array.from(py),oz=Float64Array.from(pz);
+  const step=new THREE.Vector3(), ref=new THREE.Vector3();
+  for(let i=1;i<n;i++){
+    const q=par[i];
+    step.set(ox[i]-ox[q],oy[i]-oy[q],oz[i]-oz[q]);
+    const len=step.length();
+    if(len>1e-7 && rad[i]<.16){
+      let b=q, run=0;
+      while(b>0 && run<2.5){ const g=par[b]; run+=Math.hypot(px[b]-px[g],py[b]-py[g],pz[b]-pz[g]); b=g; }
+      ref.set(px[q]-px[b],py[q]-py[b],pz[q]-pz[b]);
+      if(run>.8 && ref.lengthSq()>1e-6){
+        ref.normalize();
+        const d=step.dot(ref)/len, low=.12;
+        if(d<low){
+          step.divideScalar(len).addScaledVector(ref,low+.35*(low-d)-d).normalize();
+          dx[i]=step.x;dy[i]=step.y;dz[i]=step.z;
+          step.multiplyScalar(len);
+        }
+      }
+    }
+    px[i]=px[q]+step.x;py[i]=py[q]+step.y;pz[i]=pz[q]+step.z;
+  }
+}
+
+// 松の枝棚。枝先の小枝のまとまり（広がり約1m以内）を、付け根の高さを底にして平たく広げる。
+// 高さは約4割に詰め、横へ少し広げ、底より下へ垂れた小枝は底の近くへ戻す。樹頂の房は丸みを残す。
+function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age){
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,14,40);
+  if(!amount) return;
+  const reach=new Float64Array(n), base=new Int32Array(n).fill(-1), REACH=1.15;
+  let top=0;
+  for(let i=n-1;i>0;i--){
+    reach[par[i]]=Math.max(reach[par[i]],reach[i]+Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]));
+    top=Math.max(top,py[i]);
+  }
+  const X=Float64Array.from(px),Y=Float64Array.from(py),Z=Float64Array.from(pz);
+  for(let i=1;i<n;i++){
+    const q=par[i];
+    base[i]=reach[q]<=REACH ? base[q] : reach[i]<=REACH ? q : -1;
+    const b=base[i];
+    if(b<0){ px[i]=px[q]+X[i]-X[q]; py[i]=py[q]+Y[i]-Y[q]; pz[i]=pz[q]+Z[i]-Z[q]; continue; }
+    const w=amount*(1-.65*smooth(Y[i]/top,.86,.98))*(1-smooth(rad[i],.03,.06));
+    const y=Y[i]-Y[b], flat=y>0 ? .42 : .30;
+    px[i]=px[b]+(X[i]-X[b])*(1+.18*w);
+    pz[i]=pz[b]+(Z[i]-Z[b])*(1+.18*w);
+    py[i]=py[b]+y*(1+(flat-1)*w);
+  }
+  for(let i=1;i<n;i++) if(base[i]>=0){
+    const q=par[i], x=px[i]-px[q],y=py[i]-py[q],z=pz[i]-pz[q],l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
 // 太い枝や幹が1つの節だけで急に折れると、同じ太さの管を継いだように見える。
 // 曲がりの半径が枝の半径の約11倍（最大0.9m。幹や太い主枝は6倍）より小さい所を、前後の節と一緒に少しずつ寄せて丸める。
 // 折れの向きと枝の行き先は残し、側枝は付け根と同じだけ動かす。付け根・先端・細い枝は変えない。

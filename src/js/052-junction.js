@@ -585,9 +585,10 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     function plateRow(i){
       const r=g.rs[i], profile=pinePlateProfile(g.barkAges?.[i],r);
       if(i>0) along+=g.pts[i].distanceTo(g.pts[i-1]);
-      const zone=g===trunk ? 1-smooth(g.pts[i].y,Math.min(3*R,forkHeight-2*R),Math.min(9*R,forkHeight))
-        : g.root ? .68*smooth(along,.12,.62) : .30*smooth(along,4*g.radius,7*g.radius);
-      const depth=profile.depth*zone*smooth(r,.075,.21);
+      // 枝の股の周りだけ弱め、上の幹・主枝・根にも割れのくぼみを続ける。
+      const zone=g===trunk ? 1-.45*smooth(g.pts[i].y,Math.min(3*R,forkHeight-2*R),Math.min(9*R,forkHeight))*(1-smooth(g.pts[i].y,forkHeight+2*R,forkHeight+4*R))
+        : g.root ? .95*smooth(along,.08,.42) : .85*smooth(along,2.5*g.radius,5*g.radius);
+      const depth=profile.depth*zone*smooth(r,.05,.15)*(g===trunk ? 1 : 1.5);
       if(!depth) return;
       for(let j=0;j<g.seg;j++){
         const v=g.at(i,j), w=mask.get(v);
@@ -965,7 +966,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     if(mask.has(idx[i])||mask.has(idx[i+1])||mask.has(idx[i+2])) active.push(i);
   }
   if(!active.length) return shadeCollar();
-  const limit=pos.length/3+42000;
+  // 松は上の幹・主枝・根の割れにも頂点を配る。
+  const limit=pos.length/3+(plates ? 56000 : 42000);
   // 松は縦の割れをまたぐ辺だけを細かく分け、板の面の三角形は増やさない。
   const ridged=plates && (trunk.pineMaturity||0)>.3 ? barkHeightSampler(trunk.barkName) : null;
   function crossesFissure(a,b,span){
@@ -1051,14 +1053,14 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       const broad=scales.get(v);
       const room=broad ? smooth(broad[1],.012,.065) : 0;
       const gain=w*(.72+.28*(trunk.pineMaturity||0))+depth*22;
-      const cap=Math.min(.010+.026*room,(.34+.86*room)*limitAt[v]);
+      const cap=Math.min(.015+.021*room,(.45+.75*room)*limitAt[v]);
       plates.set(v,THREE.MathUtils.clamp(strength*h*gain,-cap,cap));
     }
     for(let pass=0;pass<3;pass++) for(const i of active) for(let j=0;j<3;j++){
       const a=idx[i+j], b=idx[i+(j+1)%3];
       const ha=plates.get(a)||0, hb=plates.get(b)||0;
       if(ha===hb) continue;
-      const limit=(scales.has(a)&&scales.has(b) ? .95 : .36)*A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
+      const limit=(scales.has(a)&&scales.has(b) ? .95 : .55)*A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
       // それぞれをゼロ方向にだけ寄せ、マスク外には広げない。
       if(ha>hb+limit){
         if(ha>0) plates.set(a,Math.max(0,hb+limit));
