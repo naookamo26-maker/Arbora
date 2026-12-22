@@ -73,24 +73,30 @@ const editHistory = (() => {
     paint();
     if (touched) store.save(payload());
   }
+  // 幹・主根の編集パネルの「戻す」「やり直す」も同じ履歴を使う
   function go(from, to, label){
-    if (!from.length) return;
+    if (!from.length || TC.dragging || rootEditor.dragging) return;
+    const { species, seed } = P;
     to.push(cur); cur = from.pop();
     stopGrowth(false);
-    rootEditor.close(); SK.close(); TC.close();   // 編集パネルの中の履歴とずれないように閉じる
     treeProject.load(cur);
+    // 同じ木の中で戻すあいだは編集パネルを開いたままにする
+    if (P.species !== species || P.seed !== seed) { rootEditor.close(); SK.close(); TC.close(); }
     lastSeed = P.seed;
     refresh();
+    TC.synced(); SK.synced();
     schedule(false);   // record では同じ文字列なので積まない
     $('msg').textContent = label;
     store.save(payload());
   }
+  // 編集を始めるための下準備（幹のカーブの作成など、木の形が変わらないもの）は、1手に数えず今の状態に含める
+  function amend(){ if (cur !== null) cur = treeProject.snapshot(); }
   const back = () => go(undo, redo, '1つ前に戻しました'), forward = () => go(redo, undo, 'やり直しました');
 
   /* ---------- 画面 ---------- */
   function paint(){
-    $('undo').disabled = !undo.length;
-    $('redo').disabled = !redo.length;
+    for (const b of document.querySelectorAll('[data-hist=undo]')) b.disabled = !undo.length;
+    for (const b of document.querySelectorAll('[data-hist=redo]')) b.disabled = !redo.length;
     // 最近のシード（今のシードは除く）
     const box = $('seedhist');
     if (!box) return;
@@ -102,12 +108,15 @@ const editHistory = (() => {
       return b;
     }));
   }
-  $('undo').onclick = back;
-  $('redo').onclick = forward;
+  for (const id of ['undo', 'tcundo']) $(id).onclick = back;
+  for (const id of ['redo', 'tcredo']) $(id).onclick = forward;
   addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const t = e.target;
-    if (t && (t.isContentEditable || (t.tagName === 'INPUT' && t.type !== 'range' && t.type !== 'checkbox') || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+    // 文字の入力中はブラウザの「元に戻す」に任せる。数値欄は、確定済み（木に反映した値のまま）なら木を戻す
+    const typing = t && (t.isContentEditable || t.tagName === 'TEXTAREA' ||
+      (t.tagName === 'INPUT' && !['range', 'checkbox'].includes(t.type) && !(t.type === 'number' && t.value === t.dataset.committed)));
+    if (typing) return;
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); back(); }
     else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); forward(); }
@@ -159,7 +168,7 @@ const editHistory = (() => {
   // 「最初からやり直す」：保存を消して、樹種の初期値に戻す
   async function reset(){
     if (!await UIKit.ask('自動保存を消して、最初の状態に戻しますか？（戻す・やり直すの履歴も消えます）', { ok: '消して戻す', danger: true })) return;
-    store.clear();
+    store.clear(); SK.discard();
     undo.length = redo.length = 0; cur = null; touched = false;
     for (const k of Object.keys(seeds)) delete seeds[k];
     for (const k of Object.keys(SPECIES)) { P.species = k; treeProject.clear(); }
@@ -167,6 +176,6 @@ const editHistory = (() => {
     Object.assign(P, speciesDefaults(P.species));
     applyTreeChange(true);
   }
-  return { record, start, reset, back, forward, changeSeed, seedSlid, get storage(){ return store.kind; },
+  return { record, amend, start, reset, back, forward, changeSeed, seedSlid, get storage(){ return store.kind; },
     takeNote(){ const n = note; note = ''; return n; } };
 })();

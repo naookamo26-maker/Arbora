@@ -41,7 +41,7 @@ const UIKit = (() => {
       if (v === obj[key]) return update();
       obj[key] = v; update(); onChange?.(v);
     };
-    function update() { range.value = obj[key]; num.value = fmt(obj[key]); paint(); }
+    function update() { range.value = obj[key]; num.value = num.dataset.committed = fmt(obj[key]); paint(); }
     range.oninput = () => { num.value = fmt(range.value); onDrag?.(+range.value); };
     range.onchange = () => { const before = obj[key]; set(range.value); onDrag?.(null, obj[key] !== before); };
     num.onchange = () => set(num.value);

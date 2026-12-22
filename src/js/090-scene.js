@@ -12,7 +12,14 @@ function applyTheme(){ scene.background = HORIZON; } // フォグは使わない
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 4000);
 camera.position.set(9, 6, 12);
 const controls = new OrbitControls(camera, canvas);
-controls.enableDamping = true; controls.target.set(0, 4, 0); controls.maxPolarAngle = Math.PI * 0.97; controls.maxDistance = 120;   // 下から見上げられるようにする（地面に潜ってもよい）
+controls.target.set(0, 4, 0); controls.maxPolarAngle = Math.PI * 0.97; controls.maxDistance = 120;   // 下から見上げられるようにする（地面に潜ってもよい）
+// マウスは Maya と同じ割り当て（左：回転、中：移動、右：ズーム。Alt を押しても同じ）。Shift＋左でも移動。慣性は付けない
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
+// マウスではカーソルの位置へズームする。タッチは画面の中心のまま
+controls.zoomToCursor = true;
+canvas.addEventListener('pointerdown', e => { controls.zoomToCursor = e.pointerType !== 'touch'; }, true);
+canvas.addEventListener('wheel', () => { controls.zoomToCursor = true; }, { capture: true, passive: true });
+canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // 中ボタンの自動スクロールを止める
 const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6f8f45, 0.15); scene.add(hemi);
 // 環境光：HDRI（実際に撮影した空の明るさの画像）から、空と地面から回り込む光を作る。
 // 軽さを優先し、画素ごとに環境マップを読むのではなく、球面調和（9個の係数）にまとめたライトプローブだけを使う。
