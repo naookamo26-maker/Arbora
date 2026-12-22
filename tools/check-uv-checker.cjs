@@ -1,7 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),THREE=require('three');
 const read=f=>fs.readFileSync(__dirname+'/../src/js/'+f,'utf8');
 const s=read('100-materials.js'), barkMat=new THREE.MeshStandardMaterial(), trunk={material:barkMat};
-const barkYoungMat=new THREE.MeshStandardMaterial(), BARK_MATS=[barkMat,barkYoungMat];
+const BARK_MATS=[barkMat,...[1,2,3].map(()=>new THREE.MeshStandardMaterial())];
 const WIRE=new Map([[barkMat,{}]]);
 let redraw=0,mossSync=0;
 const {uvChecker,updateChecker,displayedWoodMaterial}=new Function('THREE','BARK_MATS','barkMat','trunk','WIRE','renderer','windPatch','invalidate','syncMossMaterial',
@@ -22,7 +22,7 @@ for(const cells of [3,6,12,0,3,0]){
   assert.equal(barkMat.map,null);
 }
 assert.equal(redraw,6);assert.equal(mossSync,6);
-assert.ok(read('171-fbx.js').includes('fbxTextures(barkMat,barkTint())'));
+assert.ok(read('171-fbx.js').includes('BARK_MATS,barkTint()'));
 assert.ok(read('130-rebuild.js').includes('SkinnedMesh(geo, displayedWoodMaterial(geo))'));
 const geo=new THREE.BufferGeometry(), atlasUV=new Float32Array([.2,.1,.7,.8]), repeat=new Float32Array([0,0,2,3]);
 geo.setAttribute('uv',new THREE.BufferAttribute(atlasUV,2));

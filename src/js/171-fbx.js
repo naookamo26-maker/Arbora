@@ -4,6 +4,7 @@
 // Documents・References・Definitions・Takes、空ノードの終端レコードを省かないこと。
 // options.textures = {Bark:{BaseColor,Normal,Roughness,AO}, Leaves:{…}} の PNG（Uint8Array）は
 // 一般的な PBR の1枚ずつの構成で Video の Content に埋め込み、Texture をマテリアルのプロパティへつなぐ。
+const FBX_BARKS=['Bark','BarkMature','BarkSmooth','BarkYoung'], FBX_MOSS=['MossTrace','MossLight','MossMid','MossFull','MossBlades'];
 async function treeFBX(wood,canopy,options,progress=()=>{}){
   const encoder=new TextEncoder(), bytes=s=>encoder.encode(s);
   const u32=n=>new Uint8Array(new Uint32Array([n]).buffer);
@@ -83,11 +84,11 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   node('References');
 
   // 木部と、存在する葉・花・苔の各モデル・ジオメトリ・マテリアル。
-  // 木部は老木・若木の樹皮、苔は厚い苔・苔の薄く付いた樹皮の2つまで、使う分だけマテリアルを作る。
+  // 木部は樹皮の4段階、苔は濃さの4段階と毛。使う分だけマテリアルを作る。
   const slots=g=>g.groups?.length ? [...new Set(g.groups.map(x=>x.materialIndex))].sort() : [0];
-  const barkNames=slots(wood.geometry).map(i=>['Bark','BarkYoung'][i]);
+  const barkNames=slots(wood.geometry).map(i=>FBX_BARKS[i]);
   const hasCanopy=!!canopy?.count,hasMoss=!!options.moss?.geometry?.index?.count,sets=1+Number(hasCanopy)+Number(hasMoss), textures=options.textures||{};
-  const mossNames=hasMoss?slots(options.moss.geometry).map(i=>['Moss','MossThin'][i]):[];
+  const mossNames=hasMoss?slots(options.moss.geometry).map(i=>FBX_MOSS[i]):[];
   const maps=Object.entries(textures).filter(([key,m])=>m && (barkNames.includes(key) || key==='Leaves'&&hasCanopy || mossNames.includes(key)))
     .reduce((n,[,m])=>n+Object.values(m).filter(Boolean).length,0);
   close=begin('Definitions');node('Version',100);
@@ -322,10 +323,9 @@ async function fbxTextures(mat,tint){
       const name='Arbora_'+P.seed+suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):'')+'.fbx', parts=exportParts(choice);
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
-      const young=parts.wood.geometry.groups.some(g=>g.materialIndex===1), white=new THREE.Color(0xffffff);
-      const textures={Bark:await fbxTextures(barkMat,barkTint()),BarkYoung:young?await fbxTextures(barkYoungMat,barkTint()):null,
-        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor)),
-        Moss:parts.moss?await fbxTextures(mossMat,white):null,MossThin:parts.moss?await fbxTextures(mossThinMat,white):null};
+      const white=new THREE.Color(0xffffff), textures={Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor))};
+      for(const [geometry,names,mats,tint] of [[parts.wood.geometry,FBX_BARKS,BARK_MATS,barkTint()],[parts.moss?.geometry,FBX_MOSS,MOSS_MATS,white]])
+        for(const k of new Set(geometry ? geometry.groups.length ? geometry.groups.map(g=>g.materialIndex) : [0] : [])) textures[names[k]]=await fbxTextures(mats[k],tint);
       progress('幹・枝・根');
       const data=await treeFBX(parts.wood,parts.canopy,{
         barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts.moss

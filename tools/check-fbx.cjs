@@ -45,19 +45,19 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  console.log(data.length);
  const moss=new THREE.Mesh(new THREE.BoxGeometry(.1,.2,.1));moss.geometry.clearGroups();
  const mossFBX=Buffer.from(await (await treeFBX(wood,null,{
-   moss,barkColor:'#765443',leafColor:'#238321',textures:{Bark:maps,Leaves:{BaseColor:png},Moss:{BaseColor:png,Normal:png}}
+   moss,barkColor:'#765443',leafColor:'#238321',textures:{Bark:maps,Leaves:{BaseColor:png},MossTrace:{BaseColor:png,Normal:png}}
  })).arrayBuffer());
  assert.ok(mossFBX.includes(Buffer.from('Moss\0\x01Model')));
- assert.ok(mossFBX.includes(Buffer.from('Arbora_Moss_BaseColor.png')));
+ assert.ok(mossFBX.includes(Buffer.from('Arbora_MossTrace_BaseColor.png')));
  assert.ok(!mossFBX.includes(Buffer.from('Arbora_Leaves_BaseColor.png')));
  assert.equal(mossFBX.toString('latin1').split(png.toString('latin1')).length-1,6);
  console.log('Moss FBX with no canopy OK');
- // 老木・若木の樹皮と、厚い苔・薄い苔：1つの形に2つのマテリアルを面ごとに割り当てる
+ // 樹皮と苔の段階：1つの形に2つのマテリアルを面ごとに割り当てる
  for(const g of [wood.geometry,moss.geometry]){g.addGroup(0,12,0);g.addGroup(12,24,1);}
  const two=Buffer.from(await (await treeFBX(wood,null,{moss,barkColor:'#765443',leafColor:'#238321',
-   textures:{Bark:maps,BarkYoung:maps,Moss:{BaseColor:png},MossThin:{BaseColor:png}}})).arrayBuffer());
+   textures:{Bark:maps,BarkMature:maps,MossTrace:{BaseColor:png},MossLight:{BaseColor:png}}})).arrayBuffer());
  const text=two.toString('latin1'), found=[];
- for(const name of ['Bark','BarkYoung','Moss','MossThin'])assert.equal(text.split(name+'\0\x01Material').length-1,1,name);
+ for(const name of ['Bark','BarkMature','MossTrace','MossLight'])assert.equal(text.split(name+'\0\x01Material').length-1,1,name);
  assert.equal(text.split('ByPolygon').length-1-(text.split('ByPolygonVertex').length-1),2);
  const {inflateSync}=require('node:zlib');
  for(let o=two.indexOf('Materials');o>=0;o=two.indexOf('Materials',o+1)){
@@ -67,6 +67,6 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  }
  assert.deepEqual(found,['000011111111','000011111111']);
  // Material の数の宣言と、形ごとに2つずつのつながり
- assert.equal(text.split('BarkYoung_').length>1,true);
+ assert.equal(text.split('BarkMature_').length>1,true);
  console.log('Two materials per mesh OK');
 })();

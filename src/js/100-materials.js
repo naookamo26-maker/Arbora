@@ -1,7 +1,7 @@
 const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false));
 // 若い枝・若木の樹皮。古い樹皮と同じUVと同じ仕組みで、画像だけが違う（099-young-bark.js）。面の分け方は 085-bark-joint.js
-const barkYoungMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false));
-const BARK_MATS = [barkMat, barkYoungMat];
+// 樹皮の材質。先頭が老木、後ろほど若い（085-bark-joint.js の groupBarkStages の段階）
+const BARK_MATS = [barkMat, ...[1, 2, 3].map(() => jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false)))];
 const leafMat = windPatch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), true, true);
 const MAT = { key: '' };
 // 樹皮は大きい（1024px）ので別スレッド（Worker）で作り、できたら貼り替える。その間も操作は止まらない
@@ -60,7 +60,7 @@ function imageBarkGet(name){
         }
         ctxO.putImageData(dst,0,0);
       }
-      return {map,normal,orm,young:youngBark(name,{map,normal,orm})};
+      return {map,normal,orm,younger:youngBark(name,{map,normal,orm})};
     })().catch(e=>{
       console.warn('Image bark unavailable; using plain material:',name,e);
       imageBarkFallback.add(name);
@@ -94,7 +94,7 @@ function applyTextures(){
   const key = [P.textures, P.species, bark2Name(), blooming, photo].join('|');
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
-  for (const [mat, kind, rough, ns] of [[barkMat, 'bark', 0.9, 1], [barkYoungMat, 'bark', 0.9, 1], [leafMat, 'leaf', 0.7, 0.5]]) {
+  for (const [mat, kind, rough, ns] of [...BARK_MATS.map(m => [m, 'bark', 0.9, 1]), [leafMat, 'leaf', 0.7, 0.5]]) {
     for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!surfaceTextures.has(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
     if(P.textures && kind==='leaf' && blooming){
@@ -104,7 +104,7 @@ function applyTextures(){
     }
     if (P.textures && kind === 'bark' && bark2Name()) {
       // 樹種ごとの専用の樹皮（1024px、実寸に合わせて貼る）。一度作った樹種は使い回す
-      const set = bark2Get(bark2Name()), B = mat === barkYoungMat ? set?.young : set;
+      const set = bark2Get(bark2Name()), k = BARK_MATS.indexOf(mat), B = k ? set?.younger?.[k - 1] : set;
       if (B) {
         const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = bark2Name()==='sakuraAtlas' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
         mat.map=tex(B.map,true);
@@ -149,7 +149,7 @@ const WIRE = new Map([
   [barkMat, wireFade(windPatch(new THREE.MeshBasicMaterial(wireOpt), false))],
   [leafMat, wireFade(windPatch(new THREE.MeshBasicMaterial({ ...wireOpt, side: THREE.DoubleSide }), true))],
 ]);
-WIRE.set(barkYoungMat, WIRE.get(barkMat));
+for (const m of BARK_MATS) WIRE.set(m, WIRE.get(barkMat));
 // 表示専用。保存データとFBX用のbarkMatには触れない。
 const uvChecker = {cells:0, material:null};
 function checkerTexture(){

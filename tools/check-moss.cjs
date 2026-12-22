@@ -20,12 +20,15 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
  assert.equal(off.index.count,0,'zero density');low.dispose();off.dispose();
  assert.deepEqual(a.index.array,b.index.array);assert.equal(before,Buffer.from(source.attributes.position.array.buffer).toString('base64'));
  for(const i of a.index.array)assert.ok(i<a.attributes.position.count);
- // 厚い苔と薄い苔の2つの組。薄い苔は厚い苔より広がり、樹皮と同じUVを使う
- const [thick,thin]=a.groups;assert.deepEqual(a.groups.map(g=>g.materialIndex),[0,1]);
- assert.equal(thick.start,0);assert.equal(thin.start,thick.count);assert.equal(thin.start+thin.count,a.index.count);
+ // 濃さの4段階と毛。段階は面を1回ずつ覆い、薄い苔ほど上まで届き、UVは樹皮と同じ範囲に収まる
+ let next=0;assert.deepEqual(a.groups.map(g=>g.materialIndex),[0,1,2,3,4]);
+ for(const g of a.groups){assert.equal(g.start,next);next+=g.count;}assert.equal(next,a.index.count);
  const top=g=>{let y=0;for(let i=g.start;i<g.start+g.count;i++)y=Math.max(y,a.attributes.position.getY(a.index.array[i]));return y};
- assert.ok(top(thin)>top(thick),'薄い苔が厚い苔の外側まで続く');
- for(let i=thin.start;i<thin.start+thin.count;i++){const v=a.index.array[i];assert.ok(a.attributes.uv.getX(v)>=-1e-6&&a.attributes.uv.getX(v)<=1+1e-6);}
+ assert.ok(top(a.groups[0])>top(a.groups[3]),'薄い苔が濃い苔の外側まで続く');
+ for(const v of a.index.array)assert.ok(a.attributes.uv.getX(v)>=-1e-6&&a.attributes.uv.getX(v)<=1+1e-6);
+ // 隣り合う段階の境目は同じ位置を共有し、段差や隙間を作らない
+ const spots=g=>new Set(Array.from(a.index.array.subarray(g.start,g.start+g.count),v=>[0,1,2].map(k=>a.attributes.position.array[3*v+k].toFixed(6)).join()));
+ for(let k=1;k<4;k++){const l=spots(a.groups[k-1]);let same=0;for(const p of spots(a.groups[k]))same+=l.has(p);assert.ok(same>50,'段階の境目 '+same);}
  // 表面から浮いた塊にしない（毛先まで含めて2cm以内）
  let far=0;for(let i=0;i<a.attributes.position.count;i++){const p=a.attributes.position,y=p.getY(i);far=Math.max(far,Math.hypot(p.getX(i),p.getZ(i))-(.50-.13*y/3))}
  assert.ok(far<.02,'苔の厚み '+far);

@@ -30,6 +30,7 @@ function tileBlur(src, size, rx, ry){
   }
   return a;
 }
+// 戻り値は若さの段階ごとの画像の組（少し若い、かなり若い、若い）
 function youngBark(name, { map, normal, orm }){
   const Y = YOUNG_BARK[name], size = map.width, n = size * size;
   if (!Y) return null;
@@ -56,7 +57,7 @@ function youngBark(name, { map, normal, orm }){
     mean /= n;
     const low = tileBlur(src, size, 28, 28);
     for (let i = 0; i < n; i++) {
-      const base = Y.tone[c] + (low[i] - mean) * Y.broad + (src[i] - low[i]) * Y.fine;
+      const base = Y.tone[c] + (mean - Y.tone[c]) * .22 + (low[i] - mean) * Y.broad + (src[i] - low[i]) * Y.fine;
       C[4*i+c] = clamp(Y.lenticel ? base + (Y.lenticel.color[c] - base) * .72 * lent[i] : base);
     }
   }
@@ -79,5 +80,25 @@ function youngBark(name, { map, normal, orm }){
     d[4*i+2] = 0; d[4*i+3] = 255;
   }
   out.orm = write(O);
-  return out;
+  return [...blendBark({ map, normal, orm: orm || null }, out, [.34, .67]), out];
+}
+// 老木の樹皮が板ごとに残り、間から若い樹皮が見える中間の画像。残る場所は明るさの小さな山で決め、縁をぼかす
+function blendBark(old, young, amounts){
+  const size = old.map.width, n = size * size, data = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, size, size);
+  const color = data(old.map).data, lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) lum[i] = .2126 * color[4*i] + .7152 * color[4*i+1] + .0722 * color[4*i+2];
+  const near = tileBlur(lum, size, 4, 4), wide = tileBlur(lum, size, 40, 40), field = near.map((v, i) => v - wide[i]);
+  const sorted = Float32Array.from({ length: 4096 }, (_, i) => field[Math.floor(i * n / 4096)]).sort(), soft = (sorted[3480] - sorted[615]) * .5;
+  const mix = (a, b, amount) => {
+    const A = data(a), d = A.data, y = data(b).data, edge = sorted[Math.floor(amount * 4095)];
+    for (let i = 0; i < n; i++) {
+      const w = .3 * amount + .7 * (1 - THREE.MathUtils.smoothstep(field[i], edge - soft, edge + soft));
+      for (let c = 0; c < 3; c++) d[4*i+c] += (y[4*i+c] - d[4*i+c]) * w;
+    }
+    const t = document.createElement('canvas'); t.width = t.height = size; t.getContext('2d').putImageData(A, 0, 0);
+    return t;
+  };
+  return amounts.map(amount => ({
+    map: mix(old.map, young.map, amount), normal: old.normal && mix(old.normal, young.normal, amount), orm: old.orm ? mix(old.orm, young.orm, amount) : young.orm,
+  }));
 }

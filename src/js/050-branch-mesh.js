@@ -102,7 +102,7 @@ function roundThinTurns(pts, rs, PA, PB, nodeOf, first, clear){
 function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
   const barkScore=barkAtlas && p.species==='サクラ' && BARK2.atlas ? [] : null;
-  const barkGrade=barkStages ? [] : null;   // 樹皮の古さ（085-bark-joint.js）
+  const barkGrade=barkStages ? [] : null, nodeGrade=barkStages && barkNodeGrades(T,p);   // 樹皮の古さ（085-bark-joint.js）
   const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
   let trunkGrid;
@@ -688,10 +688,9 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       }
     }
     if(barkGrade){
-      const years=barkRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age);
+      const grades=barkRingAges(pts,arc,nodeOf,nodeGrade,nodeGrade[s ? T.par[s] : 0]);
       for(let i=0;i<pts.length;i++){
-        const grade=barkMaturity(p.species,years[i],rs[i]);
-        for(let j=0;j<S1;j++) barkGrade.push(grade);
+        for(let j=0;j<S1;j++) barkGrade.push(grades[i]);
       }
     }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。

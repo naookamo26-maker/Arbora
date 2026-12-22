@@ -47,8 +47,26 @@ function barkMaturity(species,years,radius){
   const s=THREE.MathUtils.smoothstep;
   return Math.sqrt(s(years,a[0],a[1])*s(radius,a[2],a[3]));
 }
-// 面を古い樹皮・若い樹皮の順に並べ替え、2つの材質に分ける。UVと頂点は共有したままなので、頂点も切れ目も増えない。
-// 境目は太さの線でそろわないよう、場所ごとのむらで前後させる
+// 枝の付け根では親の樹皮が枝へ続き、離れるにつれて枝自身の古さへ移る。along：親の表面からの距離、r：付け根の半径
+function barkCarry(parent,own,along,r){
+  return parent>own ? THREE.MathUtils.lerp(parent,own,THREE.MathUtils.smoothstep(along,0,Math.max(.25,Math.min(2.2,16*r)))) : own;
+}
+function barkNodeGrades(T,p){
+  const out=new Float32Array(T.n), root=new Int32Array(T.n), from=new Float32Array(T.n);
+  for(let i=0;i<T.n;i++){
+    const own=barkMaturity(p.species,T.young?.[i]??p.age,T.rad[i]), q=T.par[i];
+    if(!i){ out[0]=own; continue; }
+    const step=Math.hypot(T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]), first=T.cont[q]!==i;
+    root[i]=first ? i : root[q];
+    from[i]=first ? Math.max(0,step-T.rad[q]) : from[q]+step;
+    out[i]=root[i] ? barkCarry(out[T.par[root[i]]],own,from[i],T.rad[root[i]]) : own;
+  }
+  return out;
+}
+// 面を古い順に4段階へ並べ替え、段階ごとの材質に分ける。UVと頂点は共有したままなので、頂点も切れ目も増えない。
+// 隣り合う段階の差は小さく、境目も場所ごとのむらで前後させるので、切り替わりの線は見えない
+const BARK_STAGES=[.76,.5,.24];
+const barkStage=grade=>{let k=0;while(k<BARK_STAGES.length && grade<=BARK_STAGES[k]) k++;return k;};
 function groupBarkStages(g){
   const grade=g.userData.barkGrade;
   if(!grade) return g;
@@ -58,18 +76,17 @@ function groupBarkStages(g){
   const at=v=>grade[v<base ? v : seams[v-base]];
   const wave=(x,y,z)=>Math.sin(x*9.1+1.7*Math.sin(y*7.3+z*3.1))*Math.sin(y*11.7+1.3*Math.sin(z*8.9+x*2.3))+
     .6*Math.sin(z*23.3+x*17.9)*Math.sin(y*27.1-z*5.3);
-  const out=new ids.constructor(ids.length), young=[];
-  let n=0;
+  const stages=[[],[],[],[]];
   for(let i=0;i<ids.length;i+=3){
     const a=ids[i],b=ids[i+1],c=ids[i+2], mean=(at(a)+at(b)+at(c))/3;
-    const old=mean>.95 || mean>.05 && mean+.16*wave(
-      (pos[3*a]+pos[3*b]+pos[3*c])/3,(pos[3*a+1]+pos[3*b+1]+pos[3*c+1])/3,(pos[3*a+2]+pos[3*b+2]+pos[3*c+2])/3)>.5;
-    if(old){ out[n++]=a; out[n++]=b; out[n++]=c; } else young.push(a,b,c);
+    const vary=mean>.05 && mean<.95 ? .1*wave(
+      (pos[3*a]+pos[3*b]+pos[3*c])/3,(pos[3*a+1]+pos[3*b+1]+pos[3*c+1])/3,(pos[3*a+2]+pos[3*b+2]+pos[3*c+2])/3) : 0;
+    stages[barkStage(mean+vary)].push(a,b,c);
   }
-  out.set(young,n);
+  const out=new ids.constructor(ids.length);
+  let n=0;
+  stages.forEach((faces,k)=>{ if(faces.length){ out.set(faces,n); g.addGroup(n,faces.length,k); n+=faces.length; } });
   g.setIndex(new THREE.BufferAttribute(out,1));
-  if(n) g.addGroup(0,n,0);
-  if(young.length) g.addGroup(n,young.length,1);
   return g;
 }
 
