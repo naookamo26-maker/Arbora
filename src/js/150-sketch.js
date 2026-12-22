@@ -5,6 +5,9 @@ const SK = (() => {
   const mask = document.createElement('canvas'); mask.width = CW; mask.height = CH; const mx = mask.getContext('2d');
   const ROWS = 64;
   let fr = null, erase = false, stroke = null;
+  // 描きかけ（まだ「この輪郭で育てる」を押していない下絵）は、パネルを閉じても樹種ごとに残す
+  const drafts = new Map();
+  let owner = null, dirty = false;
   // 画面上の座標（px）と木の座標（m）の対応。幹は横方向の中央、地面は下端から少し上
   const frame = () => {
     let top = 1, half = 1;
@@ -83,24 +86,53 @@ const SK = (() => {
       mx.globalCompositeOperation = erase ? 'destination-out' : 'source-over'; mx.fillStyle = tint();
       mx.beginPath(); mx.moveTo(stroke[0][0], stroke[0][1]); for (const q of stroke) mx.lineTo(q[0], q[1]); mx.closePath(); mx.fill();
       mx.globalCompositeOperation = 'source-over';
+      dirty = true;
     }
     stroke = null; draw();
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   const setMode = v => { erase = v; $('skdraw').setAttribute('aria-pressed', String(!v)); $('skerase').setAttribute('aria-pressed', String(v)); };
   $('skdraw').onclick = () => setMode(false); $('skerase').onclick = () => setMode(true);
-  $('skclear').onclick = () => { mx.clearRect(0, 0, CW, CH); draw(); };
-  $('sknow').onclick = () => { traceNow(); draw(); $('skmsg').textContent = '今の木の外形を下絵にしました。描き足したり消したりして整えてください'; };
+  $('skclear').onclick = () => { mx.clearRect(0, 0, CW, CH); dirty = true; draw(); };
+  $('sknow').onclick = () => { traceNow(); dirty = true; draw(); $('skmsg').textContent = '今の木の外形を下絵にしました。描き足したり消したりして整えてください'; };
   $('skapply').onclick = () => {
     const C = toCrown(); if (!C) { $('skmsg').textContent = 'まだ何も描かれていません'; return; }
+    dirty = false; drafts.delete(owner);
     P.crown = C; P.useCrown = true; crownCtl.show(true); refresh(); schedule(true);
     $('skmsg').textContent = '輪郭に合わせて育て直しました（樹齢 ' + P.age + ' 年でこの大きさになるように合わせています）';
-    setTimeout(() => { if (P.crown !== C || !$("sketch").classList.contains("on")) return; fr = frame(); fromCrown(P.crown); draw(); }, 400);
+    setTimeout(() => { if (dirty || P.crown !== C || !$("sketch").classList.contains("on")) return; fr = frame(); fromCrown(P.crown); draw(); }, 400);
   };
   $('skoff').onclick = () => { P.useCrown = false; refresh(); schedule(true); $('skmsg').textContent = '輪郭を使わずに育てています。描いた輪郭は残っています'; };
   $('skclose').onclick = () => close();
-  function open(){ TC.close(); fr = frame(); mx.clearRect(0, 0, CW, CH); if (P.crown) fromCrown(P.crown); $('sketch').classList.add('on'); $('skmsg').textContent = ''; draw(); }
-  function close(){ $('sketch').classList.remove('on'); }
-  return { open, close };
+  const isOpen = () => $('sketch').classList.contains('on');
+  function fromTree(){ fr = frame(); mx.clearRect(0, 0, CW, CH); if (P.crown) fromCrown(P.crown); draw(); }
+  function open(){
+    if (isOpen()) return;
+    TC.close();
+    owner = P.species;
+    const d = drafts.get(owner);
+    dirty = !!d;
+    if (d) { fr = d.fr; mx.clearRect(0, 0, CW, CH); mx.drawImage(d.mask, 0, 0); draw(); } else fromTree();
+    $('sketch').classList.add('on');
+    $('skmsg').textContent = d ? '描きかけの続きです。「この輪郭で育てる」で木に反映します' : '';
+  }
+  function close(){
+    if (!isOpen()) return;
+    $('sketch').classList.remove('on');
+    stroke = null;
+    if (!dirty) { drafts.delete(owner); return; }
+    const copy = document.createElement('canvas'); copy.width = CW; copy.height = CH;
+    copy.getContext('2d').drawImage(mask, 0, 0);
+    drafts.set(owner, { fr, mask: copy });
+    $('msg').textContent = '描きかけの輪郭を残しました。「輪郭を描く」で続きから描けます';
+  }
+  // 描きかけを捨てる（樹種を省くとすべて）
+  function discard(species){
+    if (species === undefined) drafts.clear(); else drafts.delete(species);
+    if (species === undefined || species === owner) dirty = false;
+  }
+  // 戻す・やり直すのあと：描きかけでなければ、反映済みの輪郭を描き直す
+  function synced(){ if (isOpen() && !dirty) fromTree(); }
+  return { open, close, discard, synced };
 })();
 

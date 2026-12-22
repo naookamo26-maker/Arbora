@@ -20,11 +20,11 @@
   <div class="group pc-only" role="group" aria-label="ファイル">
     <button id="open" title="保存した木（JSON）を開く">開く</button>
     <button id="save" title="今の木の設定と編集をJSONで保存">保存</button>
-    <button id="fbx" title="静止メッシュ・UV・法線・頂点カラー・テクスチャ">書き出し（FBX）</button>
+    <button id="fbx" title="静止メッシュ・UV・法線・テクスチャ">書き出し（FBX）</button>
   </div>
   <div class="group" role="group" aria-label="履歴">
-    <button id="undo" class="icon" disabled title="戻す（Ctrl+Z）" aria-label="戻す">↶</button>
-    <button id="redo" class="icon" disabled title="やり直す（Ctrl+Shift+Z）" aria-label="やり直す">↷</button>
+    <button id="undo" data-hist="undo" class="icon" disabled title="戻す（Ctrl+Z）" aria-label="戻す">↶</button>
+    <button id="redo" data-hist="redo" class="icon" disabled title="やり直す（Ctrl+Shift+Z）" aria-label="やり直す">↷</button>
   </div>
   <div class="group" role="group" aria-label="木">
     <button class="main" id="regen" disabled title="同じ樹種・樹齢で別のシードを試す">別のシード</button>
@@ -75,7 +75,7 @@
   <div class="row tchead"><output id="tccount"></output><button class="main" id="tcclose">編集を終了</button></div>
   <p>点を選んでドラッグします。水色は選択中、紫は固定中です。視点は画面上の「正面・側面・上面」で切り替えます。</p>
   <div class="row"><select id="tcaction" aria-label="点の操作"><option value="move">移動</option><option value="multi">複数選択</option><option value="pin">固定・解除</option></select><select id="tclayer" aria-label="編集対象"><option value="base">全体</option><option value="local">局所</option></select></div>
-  <div class="row"><button id="tcundo">戻す</button><button id="tcredo">やり直す</button><button id="tcflatten">局所を解除</button></div>
+  <div class="row"><button id="tcundo" data-hist="undo">戻す</button><button id="tcredo" data-hist="redo">やり直す</button><button id="tcflatten">局所を解除</button></div>
   <label>影響半径 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
   <div class="row bendrow">曲がり<button id="tcsoften">緩める</button><button id="tcsharpen">強める</button></div>
   <div class="row bendrow">太さ<output id="tcsize"></output><button id="tcthin">−10%</button><button id="tcthick">＋10%</button></div>
@@ -93,8 +93,8 @@
   <h3>流れ</h3>
   <ol>
     <li>「生成」で樹種と樹齢を決め、「別のシード」か「候補」（シード違いを並べて選ぶ）で気に入る個体を探します。</li>
-    <li>「幹」「樹冠」「根」で形を整えます。編集はシードごとに保存されます。</li>
-    <li>上の ↶ ↷（Ctrl+Z／Ctrl+Shift+Z）で、値の変更と編集をまとめて戻す・やり直すことができます。作業は自動で保存され、開き直すと続きから始まります。</li>
+    <li>「幹」「樹冠」「根」で形を整えます。幹と樹冠の編集は樹種ごと、主根の編集はシードごとに残ります。</li>
+    <li>上の ↶ ↷（Ctrl+Z／Ctrl+Shift+Z）で、値の変更と編集をまとめて戻す・やり直すことができます。<span id="autosavehelp"></span></li>
     <li>PCでは「保存」で設定と編集をJSONに残し、「書き出し（FBX）」でモデルを書き出します。</li>
   </ol>
   <h3>視点の操作</h3>

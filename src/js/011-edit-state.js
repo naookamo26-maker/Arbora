@@ -119,7 +119,8 @@ const treeProject = (() => {
     if(!("pruneYear" in d.base)) d.base.pruneYear=0;
     if(!("groundRelief" in d.base)) d.base.groundRelief=0;
     for(const [k,v] of Object.entries(d.layers)) if(layers.has(k)) layers.set(k,{...empty(),...v});
-    Object.assign(P,mossDefaults,Object.fromEntries(keys.filter(k=>k in d.base).map(k=>[k,d.base[k]])));
+    // 保存していない値（根の本数・葉と樹皮の色など）は樹種の標準で決まる。前の樹種の値を残さない
+    Object.assign(P,speciesDefaults(d.base.species),mossDefaults,Object.fromEntries(keys.filter(k=>k in d.base).map(k=>[k,d.base[k]])));
   }
   return {save,restore,snapshot,load,clear(){ layers.set(P.species,empty()); }};
 })();

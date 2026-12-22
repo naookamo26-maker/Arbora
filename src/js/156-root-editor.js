@@ -10,14 +10,8 @@ const rootEditor=(()=>{
   const selected=()=>P.rootEdits.find(e=>e.seed===P.seed && e.slot===slot);
   const hint=UIKit.el('p');
   panel.append(hint);
-  const undo=[],redo=[];
-  function history(from,to){
-    if(!from.length || drag)return;
-    to.push(P.rootEdits);P.rootEdits=from.pop();tcShow();schedule(false);
-  }
   function commit(values){
     if(values && !selected() && P.rootEdits.length>=256){sync();UIKit.tell('根の編集の保存上限に達しました');return;}
-    undo.push(P.rootEdits);if(undo.length>60)undo.shift();redo.length=0;
     const edit={seed:P.seed,slot,...defaults,...selected(),...values};
     if(!edit.burial)delete edit.burial;
     P.rootEdits=P.rootEdits.filter(e=>e!==selected());
@@ -40,12 +34,13 @@ const rootEditor=(()=>{
     camera.position.set(0,top?d:d*.38,top ? .001 : d);
     controls.update();
   }
-  const actions={undo:()=>history(undo,redo),redo:()=>history(redo,undo),top:()=>aim(true),side:()=>aim(false),reset(){
+  const actions={undo:()=>editHistory.back(),redo:()=>editHistory.forward(),top:()=>aim(true),side:()=>aim(false),reset(){
     if(selected())commit(null);
   },close};
   for(const [key,label] of Object.entries({top:'上から見る',side:'斜めから見る',undo:'戻す',redo:'やり直す',reset:'この主根を戻す',close:'編集を終了'})){
     if(key==='undo' || key==='close') UIKit.breakRow(panel);
-    UIKit.button(panel,label,actions[key],{main:key==='close'});
+    const b=UIKit.button(panel,label,actions[key],{main:key==='close'});
+    if(key==='undo' || key==='redo') b.el.dataset.hist=key;
   }
   const dot=new THREE.SphereGeometry(1,12,8);
   const colors=[0xffaa21,0x00eaff,0xff2742].map(color=>new THREE.MeshBasicMaterial({color,depthTest:false,transparent:true,toneMapped:false}));
@@ -146,7 +141,7 @@ const rootEditor=(()=>{
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,finish,true);
   function open(){
     if(view || !tree?.mainRoots?.length)return;
-    TC.close();SK.close();undo.length=redo.length=0;
+    TC.close();SK.close();
     view={pos:camera.position.clone(),target:controls.target.clone()};
     choice.options(tree.mainRoots.map(r=>String(r.id+1)));
     panel.classList.add('on');sync();aim(false);
@@ -156,5 +151,5 @@ const rootEditor=(()=>{
     stopDrag();camera.position.copy(view.pos);controls.target.copy(view.target);controls.update();
     view=null;markers.clear();handles=[];panel.classList.remove('on');
   }
-  return {open,close,sync};
+  return {open,close,sync,get dragging(){ return !!drag; }};
 })();
