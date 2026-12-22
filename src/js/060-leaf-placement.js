@@ -40,8 +40,11 @@ function leafMatrices(tree, p){
   const liveCount=T.liveNodeCount??T.n;
   const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && (isLeafNode0(i) || isSpur(i));
   if (T.young) {
-    const need = (p.needle ? 0.2 : 0.6) * thin;
-    for (; keep < 8; keep *= 1.25) { let l = 0; for (let i = 1; i < T.n; i++) if (T.rad[i] < 0.03 && isLeafNode(i)) l += len[i]; if (l >= need) break; }
+    // 老いた松は小枝が減り、同じ割合では小さな玉が離れて付くだけになる。樹冠の広さに対して小枝が少ないほど、枝に沿って長く付ける
+    let wide = 1; if (pine) for (let i = 1; i < T.n; i++) wide = Math.max(wide, Math.hypot(T.px[i], T.pz[i]));
+    const sparse = pine ? 1 - THREE.MathUtils.smoothstep(thin / (Math.PI * wide * wide), 0.5, 2) : 0;
+    const need = (p.needle ? 0.2 + 0.42 * sparse : 0.6) * thin;
+    for (; keep < (pine ? 30 : 8); keep *= 1.25) { let l = 0; for (let i = 1; i < T.n; i++) if (T.rad[i] < 0.03 && isLeafNode(i)) l += len[i]; if (l >= need) break; }
   }
   // 満開の桜は古い短枝にも毎年花が付く。直径7cmまでの枝は年数によらずすべて花の対象にし、花のない枝を残さない
   allThin = blooming;
@@ -136,10 +139,12 @@ function leafMatrices(tree, p){
       if(pine){
         // 針葉を支える新梢は枝の上面から光へ立ち上がる。
         // 同じ節の芽も周囲へ扇状に開かせ、葉群の下に空間を残す。
-        ax.multiplyScalar(0.28).addScaledVector(t,0.18);
-        ax.x+=0.49*Math.cos(th);
-        ax.z+=0.49*Math.sin(th);
-        ax.y=Math.abs(ax.y)*0.6+0.72-0.3*p.leafDroop;
+        // 棚の縁へ寝かせて広げ、樹頂だけは立てる。
+        const rise=apex(i);
+        ax.multiplyScalar(0.28).addScaledVector(t,0.30);
+        ax.x+=0.62*Math.cos(th);
+        ax.z+=0.62*Math.sin(th);
+        ax.y=Math.abs(ax.y)*0.4+0.30+0.45*rise-0.3*p.leafDroop;
       }else{
         ax.y -= p.leafDroop * (broad ? 0.5 : 1);
         if(p.needle) ax.y*=0.35;

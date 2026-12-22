@@ -55,8 +55,8 @@ function imageBarkGet(name){
         };
         for(let i=0;i<a.length;i+=4){
           const k=i/4, l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], fresh=S((a[i]-a[i+2])/(l+1),.55,.95), s=.50-.24*S(l,45,110)+.14*fresh;
-          const c=crackAt(k%1024,Math.floor(k/1024)), shade=c*(1-.45*S(l,95,165)), dark=.72*(1-.62*shade);
-          for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*dark*[1,1,.97-.12*shade][c]));
+          const c=crackAt(k%1024,Math.floor(k/1024)), shade=c*(1-.45*S(l,95,165)), dark=.80*(1-.55*shade), lift=9*(1-S(l,20,90));   // lift：日陰の幹で割れと板の差がつぶれないだけの明るさを残す
+          for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*dark*[1,1,.97-.12*shade][c]+lift));
         }
         ctx.putImageData(p,0,0);
         orm=document.createElement('canvas');orm.width=orm.height=1024;
@@ -74,7 +74,7 @@ function imageBarkGet(name){
           let x=(N[i]/127.5-1)*(1-.45*c), y=(N[i+1]/127.5-1)*(1-.45*c);
           const l=Math.hypot(x,y), m=Math.min(1,.72/Math.max(l,1e-6));x*=m;y*=m;
           N[i]=(x+1)*127.5;N[i+1]=(y+1)*127.5;N[i+2]=(Math.sqrt(1-x*x-y*y)+1)*127.5;
-          O[i]*=1-.35*c;O[i+1]=Math.max(O[i+1],170+70*c);
+          O[i]*=1-.22*c;O[i+1]=Math.max(O[i+1],170+70*c);
         }
         ctxN.putImageData(np,0,0);ctxO.putImageData(dst,0,0);
       }
@@ -105,7 +105,7 @@ function barkTint(){
   return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
 }
 /* 松の枝先の画像。針葉・軸・冬芽は1つの材質なので、1枚に並べて塗り分ける（桜の花の画像と同じ考え方。透過は使わない）。
-   左の4分の3が針葉で、色味の違う3列。基部は葉鞘の淡い茶、先はわずかに黄ばむ。右端は下半分が若い軸の赤茶、上半分が冬芽の白。
+   左の4分の3が針葉で、色味の違う3列。基部は葉鞘の淡い茶、先はわずかに黄ばむ。右端は下から若い軸の赤茶、枯れた古い針葉の茶、冬芽の白。
    ここに葉の色まで入れておき、小枝ごとの色ムラ（112 の colorLeaves）はこの画像への倍率として掛ける */
 const pineLeafMaps=new Map();
 function pineLeafMap(){
@@ -120,8 +120,9 @@ function pineLeafMap(){
     g.fillStyle=f;g.fillRect(k*size/4,0,size/4,size);
   });
   for(let i=0;i<150;i++){g.fillStyle=R()<.5?'rgba(255,255,230,.05)':'rgba(0,20,0,.06)';g.fillRect(Math.floor(.75*size*R()),0,1+Math.floor(2*R()),size*.93);}
-  g.fillStyle='#d9d0c0';g.fillRect(.75*size,0,size/4,size/2);
-  g.fillStyle='#5d4738';g.fillRect(.75*size,size/2,size/4,size/2);
+  g.fillStyle='#d9d0c0';g.fillRect(.75*size,0,size/4,size/3);
+  g.fillStyle='#7a6142';g.fillRect(.75*size,size/3,size/4,size/3);
+  g.fillStyle='#5d4738';g.fillRect(.75*size,size*2/3,size/4,size/3);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
   pineLeafMaps.set(P.leafColor,t);surfaceTextures.add(t);
   return t;

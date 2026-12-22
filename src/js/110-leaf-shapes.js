@@ -240,25 +240,28 @@ function cherryBlossoms(){
 }
 
 /* ---------- マツ ----------
-   クロマツの枝先。真ん中の新梢を数本の横の新梢が囲み、どれも先が上を向く。針葉は同じ基部から開く二葉が螺旋状に巡り、
+   クロマツの枝先。真ん中の新梢の左右に横の新梢が開いた平たい一枝で、どれも先が上（+z）へ反る。針葉は同じ基部から開く二葉が螺旋状に巡り、
    基部の組ほど大きく開き、先の組ほど前へ寄って、新梢の先に白い冬芽がのぞく（二葉の組が先頭に並ぶ）。針葉は約10cm。
-   UVは pineLeafMap（100-materials.js）：左の4分の3が針葉（v=0 が基部）、右端が軸と冬芽の色 */
-const PINE_STEM_UV=[.89,.25], PINE_BUD_UV=[.89,.75];
+   UVは pineLeafMap（100-materials.js）：左の4分の3が針葉（v=0 が基部）、右端が下から軸・枯れた針葉・冬芽の色 */
+const PINE_STEM_UV=[.89,.17], PINE_OLD_UV=[.89,.5], PINE_BUD_UV=[.89,.84];
 function pineShootGeo(){
-  const S=triSoup(),lods=[],R=rng(841),fork=V3(0,.62,0),shoots=[[fork,V3(.05,2.05,.05)]],pairs=[],SHOOTS=5,N=22;
+  const S=triSoup(),lods=[],R=rng(841),fork=V3(0,.62,.04),shoots=[[fork,V3(.05,2.0,.62)]],pairs=[],SHOOTS=5,N=22;
   for(let k=1;k<SHOOTS;k++){
-    const az=k*Math.PI/2+.5+.5*(R()-.5),far=k%2?1.0:1.38;
-    shoots.push([V3(0,.30+.10*k,0),V3(Math.cos(az)*far,1.26+.32*(k%2)+.22*R(),Math.sin(az)*far*.85)]);
+    const side=k%2?1:-1,out=k<3;   // 付け根側の2本は横へ、先側の2本は前へ開く
+    shoots.push([V3(0,.20+.13*k,.02*k),V3(side*(out?1.32:.82),(out?.92:1.62)+.2*R(),.50+.24*R())]);
   }
   for(let i=0;i<N;i++) for(const [a,b] of shoots){
     const t=i/(N-1),d=V3().subVectors(b,a).normalize(),x=V3().crossVectors(d,Math.abs(d.y)<.95?V3(0,1,0):V3(1,0,0)).normalize(),z=V3().crossVectors(d,x);
-    pairs.push({o:V3().lerpVectors(a,b,.22+.76*t),d,x,z,az:i*2.39996+R()*.5,pitch:1.22-.80*t**1.4+.2*(R()-.5),len:(.80+.28*R())*(1-.18*t),tone:Math.floor(3*R())*.25});
+    // 棚の下側へ向く針葉は寝かせ、葉の層の下に空間を残す
+    const az=i*2.39996+R()*.5,down=Math.max(0,-(x.z*Math.cos(az)+z.z*Math.sin(az)));
+    pairs.push({o:V3().lerpVectors(a,b,.22+.76*t),d,x,z,az,pitch:(1.22-.80*t**1.4+.2*(R()-.5))*(1-.35*down),len:(.80+.28*R())*(1-.18*t),tone:Math.floor(3*R())*.25,old:i<4 && (i+pairs.length)%3===0});   // old：付け根に残る、枯れて茶色くなった古い針葉
   }
   const needle=(q,da,w,k=1,ends=true)=>{   // ends：葉鞘と葉先の色まで使う（遠目の段では緑だけにして、樹冠の色をにごらせない）
     const a=q.az+da,out=q.x.clone().multiplyScalar(Math.cos(a)).addScaledVector(q.z,Math.sin(a)),side=q.x.clone().multiplyScalar(-Math.sin(a)).addScaledVector(q.z,Math.cos(a));
     if(k===1) side.y=0;   // 二葉の基部は同じ高さでそろえる
     const tip=q.o.clone().addScaledVector(out,Math.sin(q.pitch)*q.len).addScaledVector(q.d,Math.cos(q.pitch)*q.len);
-    S.tri(q.o.clone().addScaledVector(side,-w),q.o.clone().addScaledVector(side,w),tip,[q.tone+.04,ends?.01:.2],[q.tone+.21,ends?.01:.2],[q.tone+.125,ends?.99:.8]);
+    if(q.old) S.tri(q.o.clone().addScaledVector(side,-w),q.o.clone().addScaledVector(side,w),tip,PINE_OLD_UV,PINE_OLD_UV,PINE_OLD_UV);
+    else S.tri(q.o.clone().addScaledVector(side,-w),q.o.clone().addScaledVector(side,w),tip,[q.tone+.04,ends?.01:.2],[q.tone+.21,ends?.01:.2],[q.tone+.125,ends?.99:.8]);
   };
   // 冬芽：先のとがった紡錘形。手元では周りに小さな芽が2つ付く
   const bud=(o,d,len,r,round)=>{
@@ -278,8 +281,8 @@ function pineShootGeo(){
     if(L<3) shoots.forEach(([a,b],k)=>{
       const d=V3().subVectors(b,a).normalize();
       addStem(S,a,b,.024,L===0?3:0,PINE_STEM_UV);
-      if(L<2 || k%2===0) bud(b,d,k?.14:.19,k?.024:.032,L===0);
-      if(L===0 && k%2===0) for(const s of [-1,1]) bud(b.clone().addScaledVector(d,-.03),d.clone().add(V3(s*.6,.1,.35*s)).normalize(),.085,.02,false);
+      if(k===0 || L<2 && k===3) bud(b,d,k?.14:.19,k?.024:.032,L===0);
+      if(L===0 && k===0) for(const s of [-1,1]) bud(b.clone().addScaledVector(d,-.03),d.clone().add(V3(s*.6,.1,.35*s)).normalize(),.085,.02,false);
     });
     lods.push({start,count:S.pos.length/3-start});
   }
