@@ -641,6 +641,8 @@ function buildBranches(T, p, {barkAtlas=true}={}){
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
       trunkGrid = {pts, rs, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
+      if(p.species==='サクラ' && p.age>26 && barkAges && p.barkRelief!==0)
+        trunkGrid.peel={seed:p.seed,age:p.age};
       if(p.species==='サクラ') trunkGrid.cherryHeight=BARK2.materialName('sakura',p.age);
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
@@ -678,10 +680,20 @@ function buildBranches(T, p, {barkAtlas=true}={}){
   const g = new THREE.BufferGeometry();
   const channels=[[swa,3],[swb,3],[uvs,2],[uv2,3]];
   if(barkScore) channels.push([barkScore,1]);
+  const tint=trunkGrid?.peel ? new Array(pos.length/3).fill(0) : null;
+  if(tint){trunkGrid.peel.tint=tint; channels.push([tint,1]);}
   channels.push([skI,4],[skW,4]);
   if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, channels);
   if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],...channels]);
   if(barkScore) g.userData.barkScore=Float32Array.from(barkScore);
+  if(tint && g.userData.junctions?.peel?.added){
+    // 内皮の色だけを標準材質の頂点色へ。無地表示とベース画像には影響させない。
+    const color=new Float32Array(tint.length*3);
+    for(let i=0;i<tint.length;i++){
+      color[3*i]=1+.28*tint[i]; color[3*i+1]=1-.13*tint[i]; color[3*i+2]=1-.32*tint[i];
+    }
+    g.setAttribute('color',new THREE.BufferAttribute(color,3));
+  }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('aA', new THREE.Float32BufferAttribute(swa, 3));

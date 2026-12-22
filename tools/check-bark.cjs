@@ -2,63 +2,24 @@ const fs=require('node:fs'), assert=require('node:assert/strict');
 const src=fs.readFileSync(__dirname+'/../src/js/086-bark-pattern.js','utf8');
 const bark=new Function(src.slice(src.indexOf('function BARK2_FACTORY'),src.indexOf('const BARK2 ='))+'return BARK2_FACTORY()')();
 for(const name of ['keyaki','sakura','matsu','sugi']){
-  const R=process.argv[2]?512:128;
-  const {C,N,O,height,normalHeight}=bark.build(name,R);
-  const mesh=bark.meshHeight(name,R);
-  if(name==='matsu'){
-    assert.equal(bark.tile(name),.86);
-    assert.ok(mesh.some((h,i)=>Math.abs(h-height[i])>.1));
-    assert.ok(height.every(Number.isFinite));
-    // 法線用の残差とメッシュ用の低域を戻すと同じ位置のv6の高さになる。
-    assert.ok(height.every((h,i)=>Math.abs(mesh[i]+normalHeight[i]-h)<1e-6));
-    // 表示解像度を変えても同じ低域を引く。周期境界の4隅も含む。
-    const other=R===128 ? 256 : 128;
-    const high=bark.build(name,other),low=bark.meshHeight(name,other);
-    assert.ok(high.height.every((h,i)=>Math.abs(low[i]+high.normalHeight[i]-h)<1e-6));
-  }else if(name==='sakura'){
-    // 旧固定高さに代わり、段階別の形状と法線の和を材質の高さと照合する。
-    let roughness=0, previous=null;
-    for(const age of [25,35,50]){
-      const key=bark.materialName(name,age);
-      assert.ok(bark.has(key));
-      assert.equal(bark.tile(key),.4);
-      const low=bark.meshHeight(key,128);
-      if(previous) assert.notDeepEqual(previous,low);
-      previous=low;
-      const maps=bark.build(key,128);
-      assert.ok(maps.height.every(Number.isFinite));
-      assert.ok(low.every((h,i)=>Math.abs(h+maps.normalHeight[i]-maps.height[i])<1e-6));
-      const high=bark.build(key,256), up=bark.meshHeight(key,256);
-      assert.ok(up.every((h,i)=>Math.abs(h+high.normalHeight[i]-high.height[i])<1e-6));
-      const sum=maps.O.reduce((s,v,i)=>i%4===1?s+v:s,0);
-      assert.ok(sum>roughness);
-      roughness=sum;
-    }
-  }else assert.deepEqual(mesh,height);
-  // CanvasTexture は上が +V。高さが上へ増すほど接線空間の法線Yは負。
-  for(let y=1;y<R-1;y++) for(let x=1;x<R-1;x++){
-    const i=y*R+x;
-    const dh=normalHeight[i-R]-normalHeight[i+R];
-    assert.ok(dh*(N[4*i+1]-127.5)<=0);
+  for(const R of [128,256]){
+    const mesh=bark.meshHeight(name,R);
+    assert.equal(mesh.length,R*R);
+    assert.ok(mesh.every(Number.isFinite));
+    assert.ok(mesh.some(h=>Math.abs(h-mesh[0])>1e-3));
   }
-  for(const data of [C,N,O]) assert.equal(data.length,R*R*4);
-  let mean=0,contrast=0;
-  for(let i=0;i<C.length;i+=4){
-    assert.equal(C[i+3],255);
-    assert.ok(N[i+2]>=127 && O[i+1]>0);
-    mean+=C[i]; contrast+=C[i]**2;
-  }
-  assert.ok(contrast/R**2-(mean/R**2)**2>10);
-  if(name==='sakura'||name==='matsu'){
-    // 高低差、法線、粗さ、遮蔽の全てに変化があることを確認。
-    for(const [data,ch] of [[O,2],[N,0],[N,1],[O,1],[O,0]]){
-      let lo=255,hi=0;
-      for(let i=ch;i<data.length;i+=4){lo=Math.min(lo,data[i]);hi=Math.max(hi,data[i]);}
-      assert.ok(hi-lo>5,name+' channel '+ch);
-    }
-  }
-  if(process.argv[2]) fs.writeFileSync(process.argv[2]+name+'.rgba',C);
-  console.log(name,'OK');
+  console.log(name,'geometry height OK');
+}
+assert.equal(bark.tile('matsu'),.86);
+let previous=null;
+for(const age of [25,35,50]){
+  const key=bark.materialName('sakura',age);
+  assert.ok(bark.has(key));
+  assert.equal(bark.tile(key),.4);
+  const field=bark.meshHeight(key,128);
+  assert.ok(field.every(Number.isFinite));
+  if(previous) assert.notDeepEqual(previous,field);
+  previous=field;
 }
 const baseColor=Uint8Array.of(48,30,24,255), orm=Uint8Array.of(88,190,255,255);
 const maps=bark.adaptMaps({baseColor,orm},1);

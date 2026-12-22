@@ -1,15 +1,15 @@
 // 分岐の押し出しと辺の細分化で同じ属性補間を使う。
-function woodMidpoint(a,b,pos,nor,channels){
-  for(let j=0;j<3;j++) pos.push((pos[3*a+j]+pos[3*b+j])*0.5);
+function woodMidpoint(a,b,pos,nor,channels,t=.5){
+  for(let j=0;j<3;j++) pos.push(pos[3*a+j]*(1-t)+pos[3*b+j]*t);
   nor.push(0,0,0);
   for(const [attr,size] of channels){
     if(size===4) continue;
-    for(let j=0;j<size;j++) attr.push((attr[size*a+j]+attr[size*b+j])*0.5);
+    for(let j=0;j<size;j++) attr.push(attr[size*a+j]*(1-t)+attr[size*b+j]*t);
   }
   const bones=channels.at(-2)[0], weights=channels.at(-1)[0], mix=new Map();
   for(const u of [a,b]) for(let j=0;j<4;j++){
     const bone=bones[4*u+j], w=weights[4*u+j];
-    if(w) mix.set(bone,(mix.get(bone)||0)+w*0.5);
+    if(w) mix.set(bone,(mix.get(bone)||0)+w*(u===a?1-t:t));
   }
   const pairs=[...mix].sort((a,b)=>b[1]-a[1]).slice(0,4);
   const total=pairs.reduce((acc,p)=>acc+p[1],0)||1;
@@ -381,6 +381,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     V.crossVectors(N,U);
     charts.set(i,[u,v,u+B.dot(U),v+B.dot(V),u+C.dot(U),v+C.dot(V)]);
   }
+  if(trunk.peel?.result) stats.peel=trunk.peel.result;
   return stats;
 }
 function compactWood(idx, channels){
@@ -635,6 +636,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       if(plates) plateRow(i);
     }
   }
+  const peel=trunk.peel ? cherryPeelField(trunk,grids) : null;
   let count=pos.length/3;
   const mid=new Map();
   const key=(a,b)=>Math.min(a,b)*count+Math.max(a,b);
@@ -643,6 +645,10 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     if(mid.has(id)) return;
     const v=pos.length/3;
     mid.set(id,v);
+    if(peel && peel.knots.has(a) && peel.knots.has(b)){
+      const q=peel.knots.get(b);
+      peel.knots.set(v,peel.knots.get(a).map((x,j)=>(x+q[j])*.5));
+    }
     if(profile.has(a)||profile.has(b)) profile.set(v,((profile.get(a)||0)+(profile.get(b)||0))*.5);
     forkUV[v]=((forkUV[a]||0)+(forkUV[b]||0))*0.5;
     if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
@@ -1074,6 +1080,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   for(const v of mask.keys()) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);
   shadeCollar();
+  if(peel) trunk.peel.result=formCherryPeels(peel,pos,nor,idx,start,channels,charts,trunk.peel.tint);
 }
 // 細い面では短辺だけで安全な変位を決められない。元の面への投影面積を
 // 確認し、危険な面の共有頂点だけ減衰。隣の面も変わるので再確認する。
@@ -1496,4 +1503,162 @@ function fairRingSpacing(grids,pos,mid,count,blend){
       }
     }
   }
+}
+
+// サクラの老幹の片側が起きた外皮。根・枝と共有しない幹の列だけをたどる。
+// 断面の角度は平行移動フレームで補間し、UVの縫い目をまたいでも連続させる。
+function cherryPeelField(g,grids){
+  const {seed,age}=g.peel, random=rng(seed*163+731), smooth=THREE.MathUtils.smoothstep;
+  if(random()<.09) return null;
+  const knots=new Map(), count=5+Math.floor(random()*3), phase=random()*Math.PI*2;
+  const tracks=Array.from({length:count},(_,k)=>({
+    angle:phase+(k+.36*(random()-.5))*Math.PI*2/count,
+    begin:.38+.36*random(), end:1.13+.85*random(),
+    wave:random()*6.28, drift:(random()-.5)*.52, width:.65+.65*random(),
+    lift:.65+.35*random(), side:random()<.5?-1:1
+  }));
+  const forks=grids.filter(a=>!a.root && a.origin && !a.parentLimb);
+  for(let i=g.first;i<=g.last;i++){
+    const y=g.pts[i].y,r=g.rs[i];
+    if(y<.17 || y>2.25 || r<.12) continue;
+    for(let j=0;j<g.seg;j++){
+      const v=g.at(i,j), a=j*2*Math.PI/g.seg;
+      knots.set(v,[Math.cos(a),Math.sin(a),r,g.barkAges[i]]);
+    }
+  }
+  return {knots,tracks,forks,amount:smooth(age,26,52)*Math.min(1,g.barkStrength)};
+}
+
+// 一枚の面の全ての等値線を同時に処理。切断点は元の辺で共有し、
+// 既存の面を置換するため裏に元の樹皮や空隙は残らない。
+function formCherryPeels(field,pos,nor,idx,start,channels,charts,tint){
+  const smooth=THREE.MathUtils.smoothstep, mix=THREE.MathUtils.lerp;
+  const samples=new Map(), heights=new Map(), point=new THREE.Vector3();
+  const levels=[-.032,-.008,0,.004,.019,.032];
+  const end=idx.length, size=pos.length/3, cuts=new Map(), changed=new Set();
+  function profile(v,d,w){
+    const rise=smooth(d,-.107,0), inner=smooth(d,0,.004)*(1-smooth(d,.019,.032));
+    // 外皮の幅約10cmに対し、薄い端面と内皮は数mm〜数cm。
+    heights.set(v,w*(.019*rise*(.64+.36*smooth(d,-.018,0))*(1-smooth(d,0,.004))-.004*inner));
+    tint[v]=w*inner;
+  }
+  for(const [v,[x,z,r,age]] of field.knots){
+    point.fromArray(pos,3*v);
+    const y=point.y,angle=Math.atan2(z,x);
+    let best=Infinity, id, delta;
+    field.tracks.forEach((t,k)=>{
+      const a=angle-t.angle-t.drift*y-.067*Math.sin(5*y+t.wave)-.026*Math.sin(17*y+3*t.wave);
+      const dist=Math.atan2(Math.sin(a),Math.cos(a))*r;
+      if(Math.abs(dist)<best){best=Math.abs(dist);delta=dist*t.side;id=k;}
+    });
+    const t=field.tracks[id], f=t.wave+11*y;
+    let w=field.amount*smooth(age,18,40)*smooth(r,.135,.25)*
+      smooth(y,t.begin,t.begin+.19)*(1-smooth(y,t.end-.23,t.end))*
+      t.lift*(.72+.28*Math.sin(f+.7*Math.sin(3*f)));
+    if(w) for(const b of field.forks)
+      w*=smooth(point.distanceTo(b.origin),b.radius*1.35,b.radius*1.8+.06);
+    const width=t.width*(1+.37*Math.sin(f)+.18*Math.sin(3.7*f));
+    let d=(delta+.005*Math.sin(51*y+t.wave)+.003*Math.sin(83*y+f))/width;
+    // 端点のすぐ近くで切って針状の面を作らない。
+    for(const l of levels) if(Math.abs(d-l)<.00165) d=l;
+    samples.set(v,{id,d,w});
+    if(w && d>-.107 && d<.032) profile(v,d,w);
+  }
+  const key=(a,b)=>Math.min(a,b)*size+Math.max(a,b);
+  function insert(a,b,l){
+    const p=samples.get(a),q=samples.get(b), t=(l-p.d)/(q.d-p.d);
+    const v=pos.length/3;
+    woodMidpoint(a,b,pos,nor,channels,t);
+    point.fromArray(nor,3*a).lerp(new THREE.Vector3().fromArray(nor,3*b),t).normalize().toArray(nor,3*v);
+    profile(v,l,mix(p.w,q.w,t));
+    return {v,t,l};
+  }
+  for(let i=start;i<end;i+=3) for(let j=0;j<3;j++){
+    const a=idx[i+j], b=idx[i+(j+1)%3], p=samples.get(a),q=samples.get(b);
+    if(!p || !q || p.id!==q.id || !(p.w||q.w) || p.d>=q.d) continue;
+    const list=levels.filter(l=>l>p.d && l<q.d);
+    if(list.length) cuts.set(key(a,b),{a,b,list:list.map(l=>insert(a,b,l))});
+  }
+  // 各辺の切断点を元の面のUVで評価。UVの継ぎ目でも形状の頂点番号は共通。
+  const active=[];
+  for(let i=start;i<end;i+=3){
+    if(!samples.has(idx[i])&&!samples.has(idx[i+1])&&!samples.has(idx[i+2])) continue;
+    const ids=idx.slice(i,i+3), chart=charts.get(i);
+    const chain=[], sides=new Map(), coords=new Map(), lines=new Map();
+    for(let j=0;j<3;j++){
+      const a=ids[j],b=ids[(j+1)%3], edge=cuts.get(key(a,b));
+      chain.push(a); sides.set(a,(1<<j)|(1<<((j+2)%3)));
+      if(chart) coords.set(a,chart.slice(2*j,2*j+2));
+      if(!edge) continue;
+      for(const c of edge.a===a ? edge.list : edge.list.slice().reverse()){
+        chain.push(c.v); sides.set(c.v,1<<j);
+        if(chart){
+          const t=edge.a===a?c.t:1-c.t;
+          coords.set(c.v,[0,1].map(k=>mix(chart[2*j+k],chart[2*((j+1)%3)+k],t)));
+        }
+        if(!lines.has(c.l)) lines.set(c.l,[]);
+        lines.get(c.l).push(c.v);
+      }
+    }
+    if(!lines.size){
+      if(ids.some(v=>heights.has(v))) active.push(i);
+      continue;
+    }
+    let dest=i;
+    function face(a,b,c){
+      if(dest===i){idx[i]=a;idx[i+1]=b;idx[i+2]=c;}
+      else idx.push(a,b,c);
+      if(chart) charts.set(dest,[...coords.get(a),...coords.get(b),...coords.get(c)]);
+      active.push(dest);
+      dest=idx.length;
+    }
+    // 凸な三角形を等値線で帯状に分ける。境界では反対側の頂点へ扇状に接続。
+    const polys=[chain];
+    for(const [l,ends] of lines){
+      if(ends.length===1){
+        const other=ids.find((a,j)=>cuts.get(key(ids[(j+1)%3],ids[(j+2)%3]))?.list.some(c=>c.l===l));
+        ends.push(other);
+      }
+      const k=polys.findIndex(p=>p.includes(ends[0])&&p.includes(ends[1]));
+      if(k<0) continue;
+      const p=polys[k],a=p.indexOf(ends[0]),b=p.indexOf(ends[1]),lo=Math.min(a,b),hi=Math.max(a,b);
+      if(hi-lo<2 || hi-lo===p.length-1) continue;
+      polys.splice(k,1,p.slice(lo,hi+1),p.slice(hi).concat(p.slice(0,lo+1)));
+    }
+    for(const p of polys){
+      while(p.length>3){
+        let corner=0,area=-1;
+        for(let j=0;j<p.length;j++){
+          // 残りが元の同一辺上だけになる耳を除く。
+          let common=7;
+          for(let k=0;k<p.length;k++) if(k!==(j+1)%p.length) common&=sides.get(p[k]);
+          if(common) continue;
+          const a=new THREE.Vector3().fromArray(pos,3*p[j]), b=new THREE.Vector3().fromArray(pos,3*p[(j+1)%p.length]);
+          const s=b.sub(a).cross(point.fromArray(pos,3*p[(j+2)%p.length]).sub(a)).lengthSq();
+          if(s>area){corner=j;area=s;}
+        }
+        face(p[corner],p[(corner+1)%p.length],p[(corner+2)%p.length]);
+        p.splice((corner+1)%p.length,1);
+      }
+      face(...p);
+    }
+  }
+  guardBarkFaces(pos,nor,idx,active,heights);
+  for(const [v,h] of heights){
+    if(!h && v<size) continue;
+    for(let j=0;j<3;j++) pos[3*v+j]+=nor[3*v+j]*h;
+    changed.add(v);
+  }
+  const a=new THREE.Vector3(),b=a.clone(),c=a.clone();
+  for(const v of changed) nor.fill(0,3*v,3*v+3);
+  for(const i of active){
+    a.fromArray(pos,3*idx[i]); b.fromArray(pos,3*idx[i+1]); c.fromArray(pos,3*idx[i+2]);
+    b.sub(a).cross(c.sub(a));
+    // 広い幹面に薄い縁の法線が吸収されないよう面積の平方根で重み付け。
+    b.multiplyScalar(1/Math.sqrt(b.length()||1));
+    for(let j=0;j<3;j++) if(changed.has(idx[i+j]))
+      a.fromArray(nor,3*idx[i+j]).add(b).toArray(nor,3*idx[i+j]);
+  }
+  for(const v of changed) a.fromArray(nor,3*v).normalize().toArray(nor,3*v);
+  return {added:(idx.length-end)/3,vertices:pos.length/3-size};
 }

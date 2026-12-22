@@ -224,6 +224,8 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
 // Roughness と AO は three.js と同じく、それぞれのマップの G と R チャンネルを白黒にする。
 async function fbxTextures(mat,tint){
   if(!mat.map) return null;
+  await Promise.all([mat.map,mat.normalMap,mat.roughnessMap,mat.aoMap].filter(Boolean).map(t=>t.userData.ready));
+  if(!mat.map?.image?.width)return null;
   const pixels=t=>{
     const img=t.image, w=img.width, h=img.height, c=document.createElement('canvas');
     c.width=w;c.height=h;
@@ -250,9 +252,9 @@ async function fbxTextures(mat,tint){
     return png(r);
   };
   const out={BaseColor:await png(color)};
-  if(mat.normalMap) out.Normal=await png(pixels(mat.normalMap));
-  if(mat.roughnessMap) out.Roughness=await gray(mat.roughnessMap,1,mat.roughness);
-  if(mat.aoMap) out.AO=await gray(mat.aoMap,0);
+  if(mat.normalMap?.image?.width) out.Normal=await png(pixels(mat.normalMap));
+  if(mat.roughnessMap?.image?.width) out.Roughness=await gray(mat.roughnessMap,1,mat.roughness);
+  if(mat.aoMap?.image?.width) out.AO=await gray(mat.aoMap,0);
   return out;
 }
 
