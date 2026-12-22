@@ -55,3 +55,71 @@ function spreadZelkova(T,p){
     px[i]=px[q]+len*dx[i]; py[i]=py[q]+len*dy[i]; pz[i]=pz[q]+len*dz[i];
   }
 }
+
+// ケヤキの細枝に緩い曲がりを付ける。シミュレーションの枝はほぼ直線で、交差すると針金のように見える。
+// 場所だけで決まるなめらかな流れに沿ってずらすので、隣り合う枝はそろって曲がり、交差が増えず、年ごとに跳ねない。
+// 太い枝は動かさず、親の動いた分は先の枝へそのまま渡す。
+function curveTwigs(T,p){
+  const {n,px,py,pz,par,dx,dy,dz,rad}=T, smooth=THREE.MathUtils.smoothstep;
+  const s=p.seed*1.7, amount=smooth(p.age,4,14);
+  if(!amount) return;
+  const wave=(x,y,z,k)=>.125*Math.sin(2.3*x+1.4*y+s+k)*Math.cos(1.9*z-1.1*y+2.1*k)+.05*Math.sin(4.3*z+3.1*x-2.6*y+s*2.3+4*k);
+  const flow=i=>[wave(px[i],py[i],pz[i],0),.6*wave(pz[i],px[i],py[i],2.4),wave(py[i],pz[i],px[i],5.1)];
+  const field=Array.from({length:n},(_,i)=>flow(i)), move=new Float64Array(3*n);
+  for(let i=1;i<n;i++){
+    const q=par[i], w=amount*(1-smooth(rad[i],.018,.06));
+    for(let k=0;k<3;k++) move[3*i+k]=move[3*q+k]+w*(field[i][k]-field[q][k]);
+  }
+  for(let i=1;i<n;i++){ px[i]+=move[3*i]; py[i]+=move[3*i+1]; pz[i]+=move[3*i+2]; }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
+// ケヤキの老木の枝を、付け根から先まで伸びやかな弧にする。続きの枝が年ごとに入れ替わるため、老木では枝が
+// 1〜2mごとに左右へ折れて扇形が崩れる。1本の枝に沿って前後約2mの平均へ寄せ、付け根・先端・枝の行き先は残す。
+// 側枝は付け根と同じだけ動かす。guided：幹のカーブを指定した木では幹を動かさない。
+function combLimbs(T,amount,guided){
+  if(!amount) return;
+  const {n,px,py,pz,par,dx,dy,dz,cont,rad}=T, smooth=THREE.MathUtils.smoothstep, axes=[px,py,pz];
+  const moved=new Float64Array(3*n);
+  for(let start=1;start<n;start++){
+    if(cont[par[start]]===start && par[start]>0) continue;
+    const trunk=par[start]===0 && cont[0]===start;
+    if(trunk && guided) continue;
+    const nodes=[par[start]];
+    for(let i=start;i>=0;i=cont[i]) nodes.push(i);
+    const last=nodes.length-1;
+    if(last<3 || rad[start]<.012) continue;
+    const X=nodes.map(i=>axes.map(a=>a[i])), arc=[0];
+    for(let k=1;k<=last;k++) arc.push(arc[k-1]+Math.hypot(...X[k].map((v,j)=>v-X[k-1][j])));
+    for(let k=1;k<last;k++){
+      const i=nodes[k];
+      // 下幹は根張りと合わせてあるので動かさず、分かれ目の上から効かせる。
+      const w=amount*smooth(rad[i],.008,.025)*(trunk ? smooth(py[i],4.5,8) : 1);
+      if(!w) continue;
+      // 端に近い所ほど窓を狭め、付け根と先端の位置を保つ。
+      const reach=Math.min(2.4,arc[k],arc[last]-arc[k]);
+      if(reach<.2) continue;
+      let sum=0, c=[0,0,0];
+      for(let j=0;j<=last;j++){
+        const d=Math.abs(arc[j]-arc[k])/reach;
+        if(d>=1) continue;
+        const g=(1-d*d)**2*((arc[Math.min(last,j+1)]-arc[Math.max(0,j-1)])/2);
+        sum+=g; for(let a=0;a<3;a++) c[a]+=g*X[j][a];
+      }
+      for(let a=0;a<3;a++) moved[3*i+a]=w*(c[a]/sum-X[k][a]);
+    }
+  }
+  const carry=new Float64Array(3*n);
+  for(let i=1;i<n;i++){
+    const q=par[i], chain=cont[q]===i;
+    for(let j=0;j<3;j++) carry[3*i+j]=carry[3*q+j]+(chain ? 0 : moved[3*q+j]);
+  }
+  for(let i=1;i<n;i++) for(let j=0;j<3;j++) axes[j][i]+=carry[3*i+j]+moved[3*i+j];
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}

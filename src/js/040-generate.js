@@ -183,6 +183,12 @@ function generate(p, quick = false){
   if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
   // 桜は太い主枝だけを丸める。中枝以下の角ばった折れは桜らしさとして残す。
   if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.07,.14,false);
+  // ケヤキは幹の続きのような太い主枝だけを丸める。節ごとに折れたままだと、老木で腸詰めのように見える。
+  if(p.species==='ケヤキ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.05,.12,false);
+  if(p.species==='ケヤキ' && !p.crown){
+    combLimbs(tree,THREE.MathUtils.smoothstep(p.age,46,78),!!p.sim?.tc);
+    curveTwigs(tree,p);
+  }
   massTwigs(tree,p,src);
   sculptTree(tree,p);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
