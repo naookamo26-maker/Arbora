@@ -58,6 +58,47 @@ function barkRingAges(pts,arc,nodeOf,young,initial){
   ages.fill(ages[prev],prev+1);
   return ages;
 }
+// 細い枝の急な角（35°超）を円弧に置き換え、断面を約30°ごとに回す。
+// 1つの断面だけで曲げると、断面が前後の軸に対して斜めになり、曲がりの面内で枝が薄く潰れる。
+// 円弧は節から半径の0.9倍以内を通し、節に付く葉や子の枝を表面から離さない。110°を超える折り返しだけは、
+// 内側の面が重ならないよう円弧の半径（太さの1.2倍）を優先する。
+// 戻り値は、円弧の上の点 → その点での枝の向き
+const THIN_TURN = 35 * Math.PI / 180;
+function roundThinTurns(pts, rs, PA, PB, nodeOf, first, clear){
+  const tangents = new Map(), src = pts.slice(), R = rs.slice(), A = PA.slice(), B = PB.slice();
+  const nP = [], nR = [], nA = [], nB = [];
+  const mix = (a, b, t) => a.map((x, k) => x + (b[k] - x) * t);
+  let along = 0;
+  for (let i = 0; i < src.length; i++) {
+    if (i) along += src[i].distanceTo(src[i-1]);
+    const r = R[i];
+    let done = false;
+    if (i >= first && i < src.length - 2 && r > 0 && r < 0.06 && along > clear) {
+      const u = src[i].clone().sub(src[i-1]), v = src[i+1].clone().sub(src[i]), lu = u.length(), lv = v.length();
+      const angle = lu > 1e-6 && lv > 1e-6 ? u.angleTo(v) : 0;
+      const axis = u.clone().cross(v);
+      if (angle > THIN_TURN && axis.lengthSq() > 1e-12 * lu * lu * lv * lv) {
+        u.divideScalar(lu); v.divideScalar(lv); axis.normalize();
+        const half = angle / 2, want = Math.max(1.2 * r, 0.9 * r / (1 / Math.cos(half) - 1));
+        const cut = Math.min(want * Math.tan(half), 0.45 * lu, 0.45 * lv), bend = cut / Math.tan(half);
+        const start = src[i].clone().addScaledVector(u, -cut), inward = axis.clone().cross(u);
+        const n = bend < 0.9 * r ? 0 : Math.max(2, 2 * Math.ceil(angle / (Math.PI / 3)));   // 断面の間が狭く、円弧の内側が重なる所は変えない。偶数にして、中央の断面を元の節に対応させる
+        for (let k = 0; n && k <= n; k++) {
+          const th = angle * k / n, t = 2 * k / n - 1, side = t < 0 ? -1 : 1;   // t：-1〜1。0 が節
+          const f = Math.abs(t) * cut / (side < 0 ? lu : lv);
+          const point = start.clone().addScaledVector(inward, bend * (1 - Math.cos(th))).addScaledVector(u, bend * Math.sin(th));
+          tangents.set(point, u.clone().applyAxisAngle(axis, th));
+          nP.push(point); nR.push(r + (R[i+side] - r) * f); nA.push(mix(A[i], A[i+side], f)); nB.push(mix(B[i], B[i+side], f));
+          if (2 * k === n && nodeOf.has(src[i])) nodeOf.set(point, nodeOf.get(src[i]));
+        }
+        done = n > 0;
+      }
+    }
+    if (!done) { nP.push(src[i]); nR.push(r); nA.push(A[i]); nB.push(B[i]); }
+  }
+  if (tangents.size) for (const [dst, from] of [[pts, nP], [rs, nR], [PA, nA], [PB, nB]]) { dst.length = 0; for (const x of from) dst.push(x); }
+  return tangents;
+}
 function buildBranches(T, p, {barkAtlas=true}={}){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
   const barkScore=barkAtlas && p.species==='サクラ' && BARK2.atlas ? [] : null;
@@ -65,7 +106,7 @@ function buildBranches(T, p, {barkAtlas=true}={}){
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
   let trunkGrid;
   const joins = [], limbAt = new Map();
-  const FRM = new Array(T.n);
+  const FRM = new Array(T.n), turned = new Map();   // turned：角を丸めてずれた節の、新しい中心
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
   let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
@@ -95,7 +136,8 @@ function buildBranches(T, p, {barkAtlas=true}={}){
     const parent = T.par[s];
     if (parent >= 0 && T.cont[parent] === s) continue; // 親の続きは同じ鎖
     const pts = [], rs = [], nodeOf = new Map();
-    if (parent >= 0) { pts.push(V(parent)); rs.push(T.rad[s]); }
+    // 角を丸めた所から出る細い枝は、ずれた親の中心から始める（元の節に残すと、親から離れて浮く）
+    if (parent >= 0) { pts.push(T.rad[s] < 0.02 && turned.has(parent) ? turned.get(parent).clone() : V(parent)); rs.push(T.rad[s]); }
     let k = s;
     while (k >= 0) { const v = V(k); nodeOf.set(v, k); pts.push(v); rs.push(T.rad[k]); k = T.cont[k]; }
     if (pts.length < 2) continue;
@@ -336,9 +378,13 @@ function buildBranches(T, p, {barkAtlas=true}={}){
     // 軽量化(1)：細い小枝は区間を粗くする（節を1つおきに間引く。根元と先端は残す）
     const r0 = rs[0];
     if (!prune && !joined && !FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
-      const keep = pts.map((_, i) => i === 0 || i >= pts.length - 2 || i % 2 === 0);
+      // 急な角の節は残す。間引くと角が斜めに切り取られ、その節から出る枝や葉が宙に浮く
+      const keep = pts.map((v, i) => i === 0 || i >= pts.length - 2 || i % 2 === 0 ||
+        v.clone().sub(pts[i-1]).angleTo(pts[i+1].clone().sub(v)) > THIN_TURN);
       for (const arr of [pts, rs, PA, PB]) { const f = arr.filter((_, i) => keep[i]); arr.length = 0; arr.push(...f); }
     }
+    const turns = prune || FL ? null : roundThinTurns(pts, rs, PA, PB, nodeOf, Math.max(1, collarRings), J ? J.Lb : 0);
+    if (turns) for (const v of turns.keys()) if (nodeOf.has(v)) turned.set(nodeOf.get(v), v);
     // 軽量化(2)：断面の角数を太さで変える。細い枝は3〜4角形、太い枝ほど滑らかに
     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
     // 凸凹（こぶ・幹の筋）の強い太枝は辺を約4.5cmまで細かくし、上限も4倍まで上げる。粗い多角形の1〜2頂点にこぶが乗ると、
@@ -388,6 +434,8 @@ function buildBranches(T, p, {barkAtlas=true}={}){
           if (mU.lengthSq() > 1e-8) { mU.normalize(); mK = 1 / cs - 1; }
         }
       }
+      const turn = turns?.get(pts[i]);
+      if (turn) { tan.copy(turn); mK = 0; }   // 丸めた角は円弧の接線に垂直な断面にする
       // 巻き込みで断面が枝元側へ戻っても、断面の座標系を反転させない。
       if(prune){
         tan.copy(dirEnd);
