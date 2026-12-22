@@ -356,6 +356,16 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
       const i=nodes[k], j=nodes[k+1], most=rad[j]*(1+.34*(dist[k+1]-dist[k]))+.035*thickness*(dist[k+1]-dist[k]);
       if(rad[i]>most) rad[i]=Math.max(floor[i],rad[i]+(most-rad[i])*w*smooth(k,0,2));
     }
+    // 分かれ目のない長い区間でも、先へ向かって1mあたり1割ずつ細くする
+    for(let k=1;k<nodes.length;k++){
+      const i=nodes[k], most=rad[nodes[k-1]]*Math.exp(-.1*(dist[k]-dist[k-1]));
+      if(rad[i]>most) rad[i]=Math.max(Math.min(rad[i],floor[i]),rad[i]+(most-rad[i])*w);
+    }
+    // 支持に要る太さで削れずに残った円柱は、付け根の太さを超えない範囲で手前側を太らせて勾配を付ける
+    for(let k=nodes.length-2;k>0;k--){
+      const i=nodes[k], least=Math.min(base,rad[nodes[k+1]]*Math.exp(.07*w*(dist[k+1]-dist[k])));
+      if(rad[i]<least && rad[nodes[k+1]]>.03*thickness) rad[i]=least;
+    }
   }
   for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
 }

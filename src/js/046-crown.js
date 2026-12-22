@@ -123,3 +123,67 @@ function combLimbs(T,amount,guided){
     if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
   }
 }
+
+// 桜らしい枝ぶりへ整える。主枝は盃形に開いて外へ流れ、老木では外周の枝先が自重で緩く下がる。
+// 長さと太さは変えず、節ごとの向きだけを幹の分かれ目から見た外向きへ寄せる。
+// 判定に使う値は位置と太さの連続な関数だけにして、年をまたいでも枝が跳ねないようにする。
+function poiseCherry(T,p){
+  const smooth=THREE.MathUtils.smoothstep, clamp=THREE.MathUtils.clamp;
+  const mature=smooth(p.age,8,38), old=smooth(p.age,42,95);
+  if(!mature) return;
+  const {n,par,kids,cont,px,py,pz,dx,dy,dz,rad}=T;
+  // 分かれ目は、幹の軸がこの樹種の分岐の高さを通る点とする。
+  const level=p.sim.forkH*.85;
+  let top=0;
+  while(cont[top]>=0 && py[cont[top]]<level) top=cont[top];
+  const next=cont[top]>=0 ? cont[top] : top;
+  const t=next===top ? 0 : clamp((level-py[top])/Math.max(1e-6,py[next]-py[top]),0,1);
+  const fx=px[top]+(px[next]-px[top])*t, fz=pz[top]+(pz[next]-pz[top])*t, fy=Math.min(level,py[next]);
+  // 樹冠の広さと高さは、枝先の二乗平均で測る。1本の長い枝には引きずられない。
+  let wide=0, tall=0, count=0;
+  for(let i=1;i<n;i++) if(!kids[i].length){ wide+=(px[i]-fx)**2+(pz[i]-fz)**2; tall+=Math.max(0,py[i]-fy)**2; count++; }
+  if(count<12) return;
+  wide=Math.max(1,1.35*Math.sqrt(wide/count)); tall=Math.max(1,1.35*Math.sqrt(tall/count));
+  const X=px.slice(), Y=py.slice(), Z=pz.slice();
+  const hx=new Float64Array(n), hy=new Float64Array(n), hz=new Float64Array(n);
+  const e=new THREE.Vector3(), heading=new THREE.Vector3();
+  for(let i=1;i<n;i++){
+    const q=par[i];
+    e.set(X[i]-X[q],Y[i]-Y[q],Z[i]-Z[q]);
+    const len=e.length();
+    if(len<1e-6){ px[i]=px[q]; py[i]=py[q]; pz[i]=pz[q]; hx[i]=hx[q]; hy[i]=hy[q]; hz[i]=hz[q]; continue; }
+    e.divideScalar(len);
+    const weight=mature*smooth((Y[i]+Y[q])*.5-fy,.2,1.4);
+    if(weight){
+      const thin=1-smooth(rad[i],.045,.16);
+      let ox=px[q]-fx, oz=pz[q]-fz;
+      const reach=Math.hypot(ox,oz), side=smooth(reach,.6,2.6);
+      ox/=reach||1; oz/=reach||1;
+      const edge=reach/wide, high=(py[q]-fy)/tall;
+      // 樹冠の内側へ戻る向きを外へ返す
+      const inward=Math.max(0,-(e.x*ox+e.z*oz));
+      const back=weight*side*inward*(.55+.75*thin);
+      e.x+=ox*back; e.z+=oz*back;
+      // 立ち過ぎた主枝を外へ開く
+      const steep=weight*side*smooth(e.y,.55,.95)*(.1+.2*smooth(high,.35,1))*(.6+.8*p.open);
+      e.x+=ox*steep; e.z+=oz*steep;
+      // 外周ほど枝先が緩く下がる。若木と樹冠の内側では上を向いたまま
+      const sag=weight*old*thin*smooth(edge,.45,1.15)*(.3+.3*smooth(len+rad[i]*20,0,.6));
+      e.y-=sag*smooth(e.y,-.6,.1);
+      e.normalize();
+      // 真下へ垂れる細い枝はしだれ桜に見えるので、斜め下までに留める
+      const hang=thin*mature*smooth(-e.y,.4,.9);
+      if(hang){ e.x+=ox*hang*.9; e.z+=oz*hang*.9; e.y+=hang*.55; e.normalize(); }
+      // 節ごとの向きが枝全体の流れから大きく外れたときだけ戻す
+      if(cont[q]===i && hx[q]*hx[q]+hy[q]*hy[q]+hz[q]*hz[q]>1e-6){
+        heading.set(hx[q],hy[q],hz[q]).normalize();
+        const off=1-smooth(e.dot(heading),.3,.9);
+        if(off) e.lerp(heading,.7*weight*off).normalize();
+      }
+    }
+    const keep=cont[q]===i ? Math.exp(-len/1.2) : 0;
+    hx[i]=hx[q]*keep+e.x*(1-keep); hy[i]=hy[q]*keep+e.y*(1-keep); hz[i]=hz[q]*keep+e.z*(1-keep);
+    dx[i]=e.x; dy[i]=e.y; dz[i]=e.z;
+    px[i]=px[q]+len*e.x; py[i]=py[q]+len*e.y; pz[i]=pz[q]+len*e.z;
+  }
+}

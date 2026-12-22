@@ -181,6 +181,7 @@ function generate(p, quick = false){
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
   if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
+  if(p.species==='サクラ' && !p.crown && !p.sim?.tc) poiseCherry(tree,p);
   // 桜は手首より細い枝まで丸める。角ばった折れは、花も付かない小枝にだけ残す。
   if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.012,.03);
   // ケヤキは幹の続きのような太い主枝だけを丸める。節ごとに折れたままだと、老木で腸詰めのように見える。
