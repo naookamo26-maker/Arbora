@@ -96,14 +96,51 @@ function twigMasses(T,seed,src){
   }
   return kept;
 }
+// 老いた松で針葉を付ける節。細い枝（半径2cm未満）の一定割合に届くまで、古い節へも広げる。
+// 老いた松は小枝が減り、同じ割合では小さな玉が離れて付くだけになるため、樹冠の広さに対して小枝が少ないほど枝に沿って長く付ける
+function leafSpan(T, p){
+  const len = new Float32Array(T.n); let thin = 0, wide = 1, keep = 1;
+  for (let i = 1; i < T.n; i++) {
+    const q = T.par[i]; len[i] = Math.hypot(T.px[i]-T.px[q], T.py[i]-T.py[q], T.pz[i]-T.pz[q]);
+    if (T.rad[i] < 0.02) thin += len[i];
+    wide = Math.max(wide, Math.hypot(T.px[i], T.pz[i]));
+  }
+  const has = i => !T.broken?.has(i) && T.young[i] <= p.leafYears * keep && T.tips[i] <= 6 * keep;
+  const need = (0.2 + 0.42 * (1 - THREE.MathUtils.smoothstep(thin / (Math.PI * wide * wide), 0.5, 2))) * thin;
+  for (; keep < 30; keep *= 1.25) { let l = 0; for (let i = 1; i < T.n; i++) if (T.rad[i] < 0.03 && has(i)) l += len[i]; if (l >= need) break; }
+  return { thin, has };
+}
+
+// 松の、針葉の付かない細い枝を除く。古い細枝の先が針葉を失ったまま、枝棚の下で針金のように交差して見えるため。
+// 先に針葉の付く範囲（leafSpan）を決めて木に残し、配置（060）も同じ範囲を使う。針葉を先端だけに付けた長い小枝は、
+// 針葉のない区間を約6割に縮めて、房を枝へ引き寄せる。太い枝と、折れた枝・剪定の切り口は残す
+const BARE_DROP=.012;
+function dropBareTwigs(T,p){
+  if(!T.young) return;
+  const span=leafSpan(T,p), leafy=new Uint8Array(T.n), drop=new Uint8Array(T.n), away=new Float32Array(T.n).fill(9);
+  for(let i=T.n-1;i>0;i--){
+    const q=T.par[i];
+    if(T.broken?.has(i)) away[i]=0;
+    else if(span.has(i)){ leafy[i]=1; away[i]=0; }
+    away[q]=Math.min(away[q],away[i]+Math.hypot(T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]));
+  }
+  for(let i=1;i<T.n;i++) drop[i]=drop[T.par[i]] || (away[i]>=9 && T.rad[i]<BARE_DROP && (T.cont[T.par[i]]!==i || T.rad[T.par[i]]<BARE_DROP)) ? 1 : 0;
+  T.leafy=leafy; T.leafThin=span.thin;
+  const X=T.px.slice(), Y=T.py.slice(), Z=T.pz.slice();
+  for(let i=1;i<T.n;i++){
+    const q=T.par[i], k=!leafy[i] && !T.broken?.has(i) ? 1-.4*(1-THREE.MathUtils.smoothstep(T.rad[i],.004,.008)) : 1;
+    T.px[i]=T.px[q]+k*(X[i]-X[q]); T.py[i]=T.py[q]+k*(Y[i]-Y[q]); T.pz[i]=T.pz[q]+k*(Z[i]-Z[q]);
+  }
+  dropNodes(T,drop);
+}
 // 印を付けた節を除き、番号を詰める。枝先の数だけ数え直し、太さは変えない
 function dropNodes(T,drop){
   const n=T.n, map=new Int32Array(n).fill(-1), keep=[];
   for(let i=0;i<n;i++) if(!drop[i]){ map[i]=keep.length; keep.push(i); }
   if(keep.length===n) return;
   const pick=a=>a.constructor.from(keep,i=>a[i]);
-  for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light']) if(T[k]) T[k]=pick(T[k]);
-  for(const k of ['weight','id']) T.masses[k]=pick(T.masses[k]);
+  for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light','leafy']) if(T[k]) T[k]=pick(T[k]);
+  if(T.masses) for(const k of ['weight','id']) T.masses[k]=pick(T.masses[k]);
   T.par=pick(T.par).map(q=>q<0 ? -1 : map[q]);
   T.cont=pick(T.cont).map(c=>c<0 ? -1 : map[c]);
   T.kids=pick(T.kids).map(a=>a.map(c=>map[c]).filter(c=>c>=0));
