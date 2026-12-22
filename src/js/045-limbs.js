@@ -326,6 +326,40 @@ function refineCherryDiameter({rad,kids,px,py,pz,par},thickness){
   }
 }
 
+// 桜の主枝と中枝の先細り。付け根では張りを残し、分かれるたびに細くなって、先の半分は細くしなやかにする。
+// 太さが一節で落ちる所は手前から絞り、段差をなくす。長い枝の支持に要る太さは割らない。
+function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
+  const smooth=THREE.MathUtils.smoothstep, mature=smooth(age,12,40), n=rad.length;
+  if(!mature || !(thickness>0)) return;
+  const step=i=>Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]);
+  const reach=new Float64Array(n), floor=new Float64Array(n);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], run=reach[i]+step(i);
+    reach[q]=Math.max(reach[q],run);
+    floor[i]=Math.max(floor[i],Math.min(rad[i],Math.max(run*thickness/72,broken?.has(i)?rad[i]:0)));
+    floor[q]=Math.max(floor[q],floor[i]);
+  }
+  for(let start=1;start<n;start++){
+    if(cont[par[start]]===start) continue;
+    const base=rad[start], w=mature*smooth(base/thickness,.03,.075);
+    if(!w) continue;
+    const nodes=[], dist=[];
+    for(let i=start,d=0;i>=0;i=cont[i]){ if(nodes.length) d+=step(i); nodes.push(i); dist.push(d); }
+    const length=dist.at(-1), end=rad[nodes.at(-1)];
+    if(length<1) continue;
+    nodes.forEach((i,k)=>{
+      const u=dist[k]/length, slim=end+(base-end)*(1-u)**1.75;
+      rad[i]=Math.max(floor[i],rad[i]-.75*w*Math.max(0,rad[i]-slim));
+    });
+    // 先端側から見て、太さの増え方を1mあたり直径の約3割までに抑える
+    for(let k=nodes.length-2;k>=0;k--){
+      const i=nodes[k], j=nodes[k+1], most=rad[j]*(1+.34*(dist[k+1]-dist[k]))+.035*thickness*(dist[k+1]-dist[k]);
+      if(rad[i]>most) rad[i]=Math.max(floor[i],rad[i]+(most-rad[i])*w*smooth(k,0,2));
+    }
+  }
+  for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
+}
+
 // 太い主枝が幹の曲がりの内側に残るとき、実際の幹の折れ線に対して出口を広げる。
 // 枝元は共有したまま、必要な変位を数節に分け、側枝にも引き継ぐ。
 function clearPineForks({n,px,py,pz,par,dx,dy,dz,cont,rad,kids}){
@@ -456,7 +490,7 @@ function steerPineLimbs({n,px,py,pz,dx,dy,dz,par,cont,kids,rad}){
 // 太い枝や幹が1つの節だけで急に折れると、同じ太さの管を継いだように見える。
 // 曲がりの半径が太さの約6倍より小さい節を、前後の節と一緒に少しずつ寄せて丸める。
 // 折れの向きと枝の行き先は残し、側枝は付け根と同じだけ動かす。付け根・先端・細い枝は変えない。
-function easeThickTurns(tree,guided){
+function easeThickTurns(tree,guided,thin=.03,thick=.075){
   const {n,px,py,pz,par,dx,dy,dz,cont,rad,broken}=tree;
   const smooth=THREE.MathUtils.smoothstep;
   const moved=new Float64Array(3*n);
@@ -466,7 +500,7 @@ function easeThickTurns(tree,guided){
     const nodes=start ? [par[start],start] : [start];
     for(let i=cont[start];i>=0;i=cont[i]) nodes.push(i);
     const last=nodes.length-1;
-    if(last<3 || rad[start]<.03) continue;
+    if(last<3 || rad[start]<thin) continue;
     const X=nodes.map(i=>[px[i],py[i],pz[i]]);
     const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
     // 地際の向きは根張りの断面と合わせてあるので、最初の節間は動かさない。
@@ -475,7 +509,7 @@ function easeThickTurns(tree,guided){
       const next=X.map(q=>q.slice());
       let change=0;
       for(let k=first;k<last;k++){
-        const i=nodes[k], w=smooth(rad[i],.03,.075);
+        const i=nodes[k], w=smooth(rad[i],thin,thick);
         if(!w || broken?.has(i)) continue;
         const a=X[k-1],b=X[k],c=X[k+1], l=dist(a,b), r=dist(b,c);
         if(Math.min(l,r)<1e-5) continue;

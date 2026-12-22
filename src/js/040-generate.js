@@ -180,6 +180,8 @@ function generate(p, quick = false){
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
   if(p.species==='マツ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc);
+  // 桜は太い主枝だけを丸める。中枝以下の角ばった折れは桜らしさとして残す。
+  if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.07,.14);
   massTwigs(tree,p,src);
   sculptTree(tree,p);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
@@ -285,7 +287,7 @@ function shapeYear(p){
   if(p.species==="サクラ") balanceLimbArea(rad,kids,1.28);
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
   const tree = { src:T.src, supportLimit:p.species==='マツ' ? 80 : 0, scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
-  if(p.species==="サクラ") refineCherryDiameter(tree,p.trunkThick??1);
+  if(p.species==="サクラ"){ refineCherryDiameter(tree,p.trunkThick??1); taperCherryLimbs(tree,p.age,p.trunkThick??1); }
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。
   tree.growth = growthProfile(tree,p);
   if(p.breakage && (p.species==="マツ" || p.species==="サクラ")) retainSnags(tree,T,p);
