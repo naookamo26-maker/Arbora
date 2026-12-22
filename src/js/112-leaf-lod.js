@@ -21,6 +21,7 @@ function groupLeaves(ms, width){
 }
 function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geometry.dispose(); m.dispose(); } leafChunks = []; }
 function buildLeafChunks(ranges){
+  lodScale = 1;
   clearLeafChunks(); if (!leaves) return;
   const g = leaves.geometry, lods = g.userData.lods, sh = lods[LOD_SHADOW];
   for (const [o, c] of ranges) {
@@ -49,28 +50,43 @@ function syncLeafChunks(){
 }
 // 書き出しの細かさ。level は葉・花の段（112-leaf-lod.js）
 const EXPORT_LEVELS = { '近景（手前に置く木）': 2, '標準（全身が見える木）': 3, '遠景（並木や林の奥）': 4 };
+let lodScale = 1, lodRaised = 0;   // 予算に合わせた細かさの倍率（1が本来）と、最後に細かくした時刻
 const lodFrustum = new THREE.Frustum(), lodMatrix = new THREE.Matrix4();
 // 毎フレーム、描く前に呼ぶ（180-loop.js）
 function updateLeafLod(){
   if (!leaves || !leafChunks.length) return;
   const { lods, feature } = leaves.geometry.userData, size = feature * leaves.userData.unit;
-  const px = size * renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), budget = lodBudget();
+  const px = size * canvas.clientHeight * BASE_DPR / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), budget = lodBudget();
   camera.updateMatrixWorld();
   lodFrustum.setFromProjectionMatrix(lodMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   const list = leafChunks.map(m => ({ m, seen: lodFrustum.intersectsSphere(m.boundingSphere),
     d: Math.max(0.3, camera.position.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius * 0.6) }));
-  for (let k = 1, i = 0; i < 24; i++, k *= 0.88) {
+  // 倍率 k で各区画の段を決め、画面に入る三角形の合計を返す
+  const pick = k => {
     let total = 0;
     for (const c of list) {
       const now = c.m.userData.lod, v = px * k / c.d;
       let l = 0;
       if (leafView.level >= 0) l = leafView.level;
-      else while (l < 4 && v < LOD_PX[l] * (now <= l ? 0.9 : 1)) l++;   // 境目で行き来しないよう、粗くするときは少し待つ
+      else while (l < 4 && v < LOD_PX[l] * (now <= l ? 0.85 : 1)) l++;   // 境目で行き来しないよう、粗くするときは少し待つ
       c.l = l; if (c.seen) total += lods[l].count / 3 * c.m.count;
     }
-    if (total <= budget || leafView.level >= 0) break;
+    return total;
+  };
+  // 倍率は前のコマから引き継ぐ。超えたらすぐ下げ、戻すのは余裕があるときに少しずつにする
+  // （毎コマ決め直すと、カメラを回すあいだ樹冠の細かさが行き来してちらつく）
+  let total = pick(lodScale);
+  if (leafView.level < 0) {
+    for (let i = 0; i < 24 && total > budget; i++) total = pick(lodScale *= 0.88);
+    const t = performance.now(), up = Math.min(1, lodScale * 1.06);
+    if (lodScale < 1 && t - lodRaised > 120) {
+      lodRaised = t;
+      if (pick(up) < budget * 0.95) lodScale = up; else pick(lodScale);
+    }
   }
-  for (const { m, l } of list) if (m.userData.lod !== l) { m.userData.lod = l; m.onAfterShadow(); }
+  let turned = false;
+  for (const { m, l } of list) if (m.userData.lod !== l) { m.userData.lod = l; m.onAfterShadow(); turned = true; }
+  if (turned) invalidate();   // 視点が止まったあとに細かくした分も、すぐ描き直す
 }
 
 function colorLeaves(){

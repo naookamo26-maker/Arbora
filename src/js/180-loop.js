@@ -1,7 +1,13 @@
 /* ---------- ループ ---------- */
 // 3Dビューはツールバーやパラメータ欄を除いた範囲（style.css の #view）。大きさが変わったら描画の解像度を合わせる
 function resize(){ const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-new ResizeObserver(resize).observe(canvas); resize();
+// 大きさを変えるとキャンバスの中身が消える。画面に出る前に描き直して、空の画面が一瞬見えるのを防ぐ
+// （ResizeObserver はそのコマの描画のあとに呼ばれるので、次のコマを待つと間に合わない）
+new ResizeObserver(() => {
+  const s = renderer.getSize(new THREE.Vector2());
+  if (s.x === Math.max(1, canvas.clientWidth) && s.y === Math.max(1, canvas.clientHeight)) return;
+  resize(); renderer.render(scene, camera); if (P.wire) drawWireframe(); invalidate();
+}).observe(canvas); resize();
 let frame = 0, shadowDirty = true;
 renderer.shadowMap.autoUpdate = false;
 
@@ -12,7 +18,7 @@ renderer.shadowMap.autoUpdate = false;
    2. 風だけが動いているときは、重い木ほど描く回数を減らす（30 → 15 コマ／秒）
    3. カメラを回している間は、重ければ解像度を下げ、止まったら元の細かさで描き直す */
 const BASE_DPR = renderer.getPixelRatio();
-let lastSig = NaN, lastDraw = -1e9, drewLast = false, touchedAt = -1e9, frameCost = 16, moving = false, lowRes = false, stillSince = 0;
+let lastSig = NaN, lastDraw = -1e9, drewLast = false, touchedAt = -1e9, frameCost = 16, moving = false, lowRes = false, wantLow = false, stillSince = 0;
 const invalidate = () => { touchedAt = performance.now(); };
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'input', 'change'])
   addEventListener(ev, invalidate, { capture: true, passive: true });
@@ -68,8 +74,12 @@ renderer.setAnimationLoop(t => {
   const now = performance.now(), sig = sigOf(), cd = camDelta(false), changed = sig !== lastSig || cd > 1e-4;
   if (sig !== lastSig || cd > 2e-3) stillSince = now;
   // カメラが止まってしばらくしたら元の解像度に戻して描き直す
+  // 解像度の切り替えはキャンバスを消すので、描く直前にだけ行い、そのコマは必ず描く
+  const before = lowRes;
   if (lowRes && !moving && now - stillSince > 150) setLowRes(false);
-  let draw = changed || shadowDirty || now - touchedAt < 600 || now - lastDraw > 2000, cap = 0;
+  else if (wantLow && moving) setLowRes(true);
+  wantLow = false;
+  let draw = before !== lowRes || changed || shadowDirty || now - touchedAt < 600 || now - lastDraw > 2000, cap = 0;
   if (!draw && (windy || falling)) { cap = frameCost > 40 ? 66 : 33; draw = now - lastDraw >= cap - 4; }
   if (!draw) { drewLast = false; return; }
   windUpdate(U.uTime.value);   // 幹と主枝の骨を回す
@@ -83,7 +93,7 @@ renderer.setAnimationLoop(t => {
   // 描画の重さ：続けて描いたときの間隔（GPU 待ちも含む。間引いたときは間引いた分を引く）と、render 自体の時間の大きいほう
   const gap = drewLast || cap ? Math.min(now - lastDraw - cap, 500) : 0;
   frameCost = frameCost * 0.85 + Math.max(performance.now() - t0, gap) * 0.15;
-  if (moving && changed && frameCost > 28) setLowRes(true);
+  if (moving && changed && frameCost > 28) wantLow = true;
   lastDraw = now; drewLast = true; lastSig = sigOf(); camDelta(true);
 });
 setHDRI(P.hdri);

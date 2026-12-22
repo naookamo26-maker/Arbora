@@ -50,6 +50,18 @@ for(const species of ['サクラ','マツ']){
       const total=flowers.reduce((s,m)=>s+area*Math.hypot(m.elements[4],m.elements[5],m.elements[6])**2,0);
       console.log('花弁の面積',total.toFixed(0),'m²');
       if(seed===defaults.seed) assert.ok(total>840,'満開時の花房密度');
+      // 満開時は花のない細い枝を残さない：半径2cm未満の枝先のうち、花の小枝が30cm以内にないもの
+      const cells=new Map(),cell=(x,y,z)=>[x,y,z].map(v=>Math.floor(v/.3)).join();
+      for(const {elements:e} of flowers){const k=cell(e[12],e[13],e[14]);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(e);}
+      let tips=0,bare=0;
+      for(let i=1;i<t.n;i++) if(!t.kids[i].length && t.rad[i]<.02){
+        tips++;let hit=false;
+        for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)
+          hit||=(cells.get(cell(t.px[i]+x*.3,t.py[i]+y*.3,t.pz[i]+z*.3))||[]).some(e=>Math.hypot(e[12]-t.px[i],e[13]-t.py[i],e[14]-t.pz[i])<.3);
+        if(!hit)bare++;
+      }
+      console.log('花のない枝先',(100*bare/tips).toFixed(1)+'%');
+      assert.ok(bare/tips<.03,'花のない枝先 '+seed);
       assert.ok(flowers.length>0 && flowers.length*count/3<1450000);
       assert.ok(flowers.every(m=>m.elements.every(Number.isFinite)));
       assert.notEqual(geo,speciesLeafGeo(p));
