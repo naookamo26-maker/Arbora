@@ -1,344 +1,249 @@
-const LEAF_GEO = leafGeometry();
-// 広葉樹用：5枚の葉を扇状に重ねた小枝ひとまとまり（インスタンス1つで葉5枚ぶんの密度になる）
-const LEAF_CLUSTER = (() => {
-  const src = LEAF_GEO.toNonIndexed(), pos = [], nor = [], uv = [], m = new THREE.Matrix4(), v = new THREE.Vector3();
-  const nm = new THREE.Matrix3();
-  [[-0.9, 0.05, 0.35], [-0.45, 0.25, -0.2], [0, 0.4, 0.1], [0.45, 0.25, -0.25], [0.9, 0.05, 0.3]].forEach(([a, off, tw], k) => {
-    const sc = k === 2 ? 1 : 0.85;
-    m.makeRotationY(tw).premultiply(new THREE.Matrix4().makeRotationZ(-a)).scale(new THREE.Vector3(sc, sc, sc));
-    m.premultiply(new THREE.Matrix4().makeTranslation(0, off * 0.6, 0));
-    nm.getNormalMatrix(m);
-    for (let i = 0; i < src.attributes.position.count; i++) {
-      v.fromBufferAttribute(src.attributes.position, i).applyMatrix4(m); pos.push(v.x, v.y * 0.85, v.z);
-      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
-      uv.push(src.attributes.uv.getX(i), src.attributes.uv.getY(i));
-    }
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-})();
-/* ---------- 樹種ごとの葉の形（ジオメトリで作る。テクスチャの透過は使わない） ----------
-   葉は y=0（葉柄）〜 y=1（先端）の向き。輪郭の点を並べ、中心から扇形に三角形を張る。
-   主脈に沿って少し折り、立体感を出す。軽さのため、輪郭の点は6〜11点に抑える */
-function shapeGeo(outline, cy = 0.45, fold = 0.1){
-  const pos = [0, cy, 0], uv = [0.5, cy], idx = [];
-  let w = 0; for (const [x] of outline) w = Math.max(w, Math.abs(x));
-  for (const [x, y] of outline) { pos.push(x, y, fold * Math.abs(x) / (w || 1)); uv.push(0.5 + x / (2 * (w || 1)), y); }
-  const n = outline.length;
-  for (let i = 0; i < n; i++) idx.push(0, 1 + i, 1 + (i + 1) % n);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx); g.computeVertexNormals();
-  return g;
+/* ---------- 葉・花・針葉の形 ----------
+   置く単位は「小枝」。軸に葉・花・針葉が実寸の比で付いたまとまりを、不透明なポリゴンだけで作る（透過テクスチャは使わない）。
+   どの小枝も、同じ付き方のまま細かさだけが違う5段階を1つのジオメトリに続けて持つ（userData.lods に範囲）。
+     0 手元：花弁や葉の輪郭まで　1 近景：花弁1枚・葉1枚の形　2 中景：花・葉1つを1面　3 全景：近くの2〜3つを1つに　4 遠景：約6つを1つに
+   面をまとめるときは面積の合計を保つので、距離が変わっても樹冠の濃さと色は変わらない。
+   座標は +y が小枝の先、+z が葉の表。単位は広葉樹が葉身の長さ、桜の花が 10cm（BLOOM_UNIT）、マツが針葉の長さ、スギが小枝の長さ */
+const LOD_COUNT = 5;
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// 三角形をためる入れ物。法線を渡さなければ面の向きにする
+function triSoup(){
+  const pos = [], nor = [], uv = [], e = V3(), f = V3();
+  return { pos, nor, uv,
+    tri(a, b, c, ua, ub, uc, normals){
+      const n = normals || Array(3).fill(e.subVectors(b, a).cross(f.subVectors(c, a)).normalize().clone());
+      [a, b, c].forEach((p, i) => { pos.push(p.x, p.y, p.z); nor.push(n[i].x, n[i].y, n[i].z); });
+      uv.push(...ua, ...ub, ...uc);
+    },
+    geometry(lods, feature){
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.userData = { lods, feature };   // feature：1つの葉・花の大きさ（座標の単位）。表示上の画素数から細かさを選ぶ
+      return g;
+    } };
 }
-// 左右対称の葉：half(y) が y での半幅。右側を下から上へ、左側を上から下へ回る
-function symLeaf(half, n = 3){
-  const ys = Array.from({ length: n }, (_, i) => (i + 1) / (n + 1)), out = [[0, 0]];
-  for (const y of ys) out.push([half(y), y]);
-  out.push([0, 1]);
-  for (const y of ys.slice().reverse()) out.push([-half(y), y]);
-  return out;
-}
-// 細い葉を何本か並べた形（針葉）。each: [付け根x, 付け根y, 角度, 長さ, 幅]
-function bladeGeo(blades){
-  const pos = [], uv = [], idx = [];
-  for (const [x, y, a, L, w] of blades) {
-    const dx = Math.sin(a), dy = Math.cos(a), k = pos.length / 3;
-    pos.push(x - dy * w, y + dx * w, 0,  x + dy * w, y - dx * w, 0,  x + dx * L, y + dy * L, 0.02);
-    uv.push(0.3, 0, 0.7, 0, 0.5, 1); idx.push(k, k + 1, k + 2);
+// 細い軸。sides が 3 なら三角柱、0 なら1枚の細い三角形
+function addStem(S, a, b, r, sides, uv){
+  const d = V3().subVectors(b, a).normalize(), x = V3(d.y, -d.x, 0);
+  if (x.lengthSq() < 1e-4) x.set(0, 0, 1);
+  x.normalize(); const z = V3().crossVectors(d, x);
+  if (!sides) { const k = V3().addVectors(x, z).multiplyScalar(r * 0.7); S.tri(V3().subVectors(a, k), V3().addVectors(a, k), b, uv, uv, uv); return; }
+  const at = (p, i, k) => p.clone().addScaledVector(x, Math.cos(i * 2.094) * r * k).addScaledVector(z, Math.sin(i * 2.094) * r * k);
+  for (let i = 0; i < sides; i++) {
+    const a0 = at(a, i, 1), a1 = at(a, i + 1, 1), b0 = at(b, i, 0.7), b1 = at(b, i + 1, 0.7);
+    S.tri(a0, a1, b0, uv, uv, uv); S.tri(b0, a1, b1, uv, uv, uv);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx); g.computeVertexNormals();
-  return g;
 }
-// クロマツの短枝。二本の針葉が同じ基部から開き、枝先の周りを螺旋状に巡る。
-function pineShootGeo(){
-  const pos=[],uv=[],R=rng(841);
-  const tri=(a,b,c)=>{pos.push(...a,...b,...c);uv.push(0.3,0,0.7,0,0.5,1);};
-  // 共通の基部から横へ開き、両側の芽は中央より低い位置で立ち上がる。
-  const fork=[0,0.34,0], stems=[[[0,0,0],fork]];
-  for(const sign of [0,-1,1]){
-    const elbow=[sign*0.86,sign ? 0.63 : 0.85,sign*0.21];
-    const tip=[sign*1.09,sign ? 1.23 : 1.64,0.12];
-    stems.push([fork,elbow],[elbow,tip]);
-    for(let i=0;i<8;i++){
-      const t=i/8, az=i*2.39996+sign*1.7;
-      const y=elbow[1]+(tip[1]-elbow[1])*t;
-      const x=elbow[0]+(tip[0]-elbow[0])*t,z=elbow[2]+(tip[2]-elbow[2])*t;
-      const pitch=1.23-0.83*t+0.13*R(), len=0.72+0.32*R();
-      for(const pair of [-1,1]){
-        const a=az+pair*0.13, c=Math.cos(a), d=Math.sin(a), w=0.015;
-        tri([x-d*w,y,z+c*w],[x+d*w,y,z-c*w],
-            [x+c*Math.sin(pitch)*len,y+len*Math.cos(pitch),z+d*Math.sin(pitch)*len]);
-      }
+/* 小枝を5段階で組み立てる。
+   stems：[始点, 終点, 半径]。units：葉・花1つずつの行列（付いている順）。
+   draw(S, 段, 行列)：段 0〜2 の葉・花を1つ描く。段 3・4 は隣り合う葉・花の中央に、面積を合わせて大きくした段 2 の形を置く */
+function sprigGeo(stems, units, draw, feature, stemUV, merge = [2, 5]){
+  const S = triSoup(), lods = [];
+  for (let L = 0; L < LOD_COUNT; L++) {
+    const start = S.pos.length / 3, step = merge[L - 3] ?? 1;
+    if (step === 1) units.forEach(m => draw(S, L, m));
+    else for (let i = 0; i < units.length; i += step) {
+      const group = units.slice(i, i + step), c = V3(), p = V3();
+      for (const m of group) c.add(p.setFromMatrixPosition(m));
+      const m = group[group.length >> 1].clone().scale(V3(1, 1, 1).multiplyScalar(Math.sqrt(group.length)));
+      draw(S, 2, m.setPosition(c.multiplyScalar(1 / group.length)));
     }
+    if (L < 4) for (const [a, b, r] of L === 3 ? stems.slice(0, 1) : stems) addStem(S, a, b, r, L === 0 ? 3 : 0, stemUV);
+    lods.push({ start, count: S.pos.length / 3 - start });
   }
-  for(const [start,end] of stems){
-    const offset=(v,k)=>[v[0],v[1],v[2]+k*0.026];
-    tri(offset(start,-1),offset(start,1),offset(end,-1));
-    tri(offset(end,-1),offset(start,1),offset(end,1));
-  }
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  geo.computeVertexNormals();
-  return geo;
+  return S.geometry(lods, feature);
 }
-const LEAF_SHAPES = {
-  // 楕円形で先がとがる（ケヤキ・ブナ）
-  ovate:    () => shapeGeo(symLeaf(y => 0.2 * Math.pow(Math.sin(Math.PI * Math.pow(y, 0.85)), 0.8), 4)),
-  // 卵形でやや幅広（サクラ）
-  broad:    () => shapeGeo(symLeaf(y => 0.27 * Math.pow(Math.sin(Math.PI * Math.pow(y, 0.75)), 0.7), 4)),
-  // 三角に近い卵形（シラカバ）
-  triangle: () => shapeGeo(symLeaf(y => 0.33 * Math.min(1, y * 3) * Math.pow(1 - y, 0.85), 4), 0.35),
-  // 切れ込みのある倒卵形（ナラ）：出っ張りとくびれを交互に
-  lobed:    () => shapeGeo(symLeaf(y => 0.26 * Math.pow(Math.sin(Math.PI * Math.pow(y, 1.25)), 0.7) * ([0.55, 1, 0.6, 1, 0.65][Math.round(y * 6) - 1] ?? 1), 5), 0.5),
-  // 手のひら形（カエデ）：中心から5つの裂片
-  palmate:  () => { const out = [];
-    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + Math.PI / 10 + i * Math.PI / 5, tip = i % 2 === 0, r = tip ? (i === 4 ? 0.5 : i === 2 || i === 6 ? 0.47 : 0.36) : 0.27;
-      out.push([Math.cos(a + (tip ? 0 : 0)) * r, 0.45 + Math.sin(a) * r]); }
-    // 葉柄のくぼみ
-    out.unshift([0, 0.32]);
-    // 時計回りを反時計回りに並べ替え（中心から見て順番どおり）
-    const o2 = out.map(([x, y]) => [x, y, Math.atan2(y - 0.45, x)]).sort((p, q) => p[2] - q[2]).map(([x, y]) => [x, y]);
-    return shapeGeo(o2, 0.45, 0.06); },
-  // 2〜3本ずつ束になった長い針葉（マツ）
-  pine: pineShootGeo,
-  // 小枝のまわりに短い針葉がらせん状につく（スギ）
-  cedar:    () => bladeGeo([[0, 0, 0, 1, 0.025], ...Array.from({ length: 8 }, (_, i) => [0, 0.1 + i * 0.1, (i % 2 ? 1 : -1) * 0.7, 0.22 - i * 0.012, 0.022])]),
-  // 平たい小枝の両側に針葉が櫛の歯のように並ぶ（モミ）
-  fir:      () => bladeGeo([[0, 0, 0, 1, 0.02], ...Array.from({ length: 12 }, (_, i) => [0, 0.08 + Math.floor(i / 2) * 0.15, (i % 2 ? 1 : -1) * 1.15, 0.26, 0.025])]),
-};
-// 何枚かの葉をまとめて1つの房にする（インスタンス1つで複数枚を描き、軽くする）
-function clusterGeo(srcs, n){
-  const list = (Array.isArray(srcs) ? srcs : [srcs]).map(g => g.toNonIndexed());
-  if (n <= 1) return Array.isArray(srcs) ? list[0] : srcs;
-  const pos = [], nor = [], uv = [], m = new THREE.Matrix4(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
-  const lay = n === 3 ? [[-0.6, 0.1, 0.3], [0, 0.35, 0.05], [0.6, 0.1, -0.25]] : n === 4 ? [[-0.8, 0.05, 0.35], [-0.27, 0.3, -0.2], [0.27, 0.3, 0.1], [0.8, 0.05, -0.25]]
-    : [[-0.9, 0.05, 0.35], [-0.45, 0.25, -0.2], [0, 0.4, 0.1], [0.45, 0.25, -0.25], [0.9, 0.05, 0.3]];
-  lay.forEach(([a, off, tw], k) => {
-    const sc = k === (lay.length >> 1) ? 1 : 0.85;
-    m.makeRotationY(tw).premultiply(new THREE.Matrix4().makeRotationZ(-a)).scale(new THREE.Vector3(sc, sc, sc));
-    m.premultiply(new THREE.Matrix4().makeTranslation(0, off * 0.6, 0));
-    nm.getNormalMatrix(m);
-    const src = list[k % list.length];
-    for (let i = 0; i < src.attributes.position.count; i++) {
-      v.fromBufferAttribute(src.attributes.position, i).applyMatrix4(m); pos.push(v.x, v.y * 0.85, v.z);
-      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
-      uv.push(src.attributes.uv.getX(i), src.attributes.uv.getY(i));
-    }
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-}
-const leafGeoCache = {};
-// Original opaque contours; UVs use the full-bleed image with no alpha.
+
+/* ---------- 広葉樹の葉 ----------
+   輪郭は不揃いの9種類。UVは葉の画像の全面を使う（アルファなし） */
 const LEAFSET=Array.from({length:9},(_,i)=>{
  const r=rng(1907+i*51), w=.34+.038*r(), shape=.81+.20*r(), lean=(r()-.5)*.062;
  const ys=[.11,.28,.47,.66,.84], p=[[0,0]],h=(y,k)=>w*Math.sin(Math.PI*y**shape)**.79*(1+k*.063*Math.sin(8*y+i));
  for(const y of ys)p.push([h(y,1)+lean*y,y]);
  p.push([lean,1]);for(const y of ys.slice().reverse())p.push([-h(y,-1)+lean*y,y]);
- const c=[lean*.42,.45],uv=([u,v])=>[.5+u*1.28,v];
+ const c=[lean*.42,.45],uv=([u,v])=>[Math.min(1,Math.max(0,.5+u*1.28)),v];
  return {p,uv:p.map(uv),c,cuv:uv(c)};
 });
-const PHOTO_SHAPES = ['ovate', 'broad'];   // 写真の葉（卵形）が合う樹種の葉の形
-// 葉の形（写真の輪郭の多角形）は質感の有無に関係なく使う。質感を切ったときは写真を貼らないだけなので、木を作り直さずに切り替えられる
-const photoLeafOn = S => !!(P.photoLeaf && PHOTO_SHAPES.includes(S.leafShape));
-function photoLeafGeo(v, wk, fold = 0.08){
-  const pos = [v.c[0] * wk, v.c[1], 0], uv = [...v.cuv], idx = [];
-  let w = 0; for (const [x] of v.p) w = Math.max(w, Math.abs(x));
-  for (let i = 0; i < v.p.length; i++) { const [x, y] = v.p[i]; pos.push(x * wk, y, fold * Math.abs(x) / w); uv.push(v.uv[i][0], v.uv[i][1]); }
-  const n = v.p.length; for (let i = 0; i < n; i++) idx.push(0, 1 + i, 1 + (i + 1) % n);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx); g.computeVertexNormals();
-  return g;
+// wk：輪郭の幅の倍率。葉は主脈で少し折れ、先が反って垂れる
+function drawLeaf(S, L, m, wk, v){
+  const at = (x, y) => V3(x * wk, y, 0.16 * Math.abs(x) - 0.13 * y * y).applyMatrix4(m), uvOf = (x, y) => [.5 + x * 1.28, y];
+  if (L === 0) {
+    const c = at(...v.c), n = v.p.length;
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; S.tri(c, at(...v.p[i]), at(...v.p[j]), v.cuv, v.uv[i], v.uv[j]); }
+  } else if (L === 1) {
+    const o = [[0, 0], [.33, .34], [.25, .72], [0, 1], [-.25, .72], [-.33, .34]], q = o.map(p => at(...p)), t = o.map(p => uvOf(...p));
+    for (const [a, b, c] of [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]]) S.tri(q[a], q[b], q[c], t[a], t[b], t[c]);
+  } else {
+    const o = [[-.42, .22], [.42, .22], [0, 1.18]];   // 面積は輪郭と同じ
+    S.tri(...o.map(p => at(...p)), ...[[-.3, .25], [.3, .25], [0, .9]].map(p => uvOf(...p)));
+  }
 }
-/* ---------- 葉の付いた小枝（The Grove の Twigs の考え方。形はここで手続きで作る） ----------
-   葉を1枚ずつ散らすのではなく、今年伸びた短い軸に葉が互い違い（対生の樹種は左右対）に並んだ「小枝」を1単位として枝に付ける。
-   葉は小枝の面の中で左右へ開き、面は配置のときに空（上）へ向ける。日なたの葉が重ならずに平たく並ぶ（葉のモザイク）。
-   座標は葉の長さ＝1。軸は +y、葉の面の法線は +z */
-function twigGeo(srcs, opp, seed){
-  const R = rng(seed), list = srcs.map(g => g.index ? g.toNonIndexed() : g);
-  const pos = [], nor = [], uv = [], m = new THREE.Matrix4(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
-  const put = (src, M) => {
-    nm.getNormalMatrix(M);
-    for (let i = 0; i < src.attributes.position.count; i++) {
-      v.fromBufferAttribute(src.attributes.position, i).applyMatrix4(M); pos.push(v.x, v.y, v.z);
-      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
-      uv.push(src.attributes.uv.getX(i), src.attributes.uv.getY(i));
+/* 葉の付いた小枝。葉は互い違いに左右へ開き、小枝の面（葉の面）を空へ向けて並ぶ（葉のモザイク）。
+   main：軸の長さと葉の数。sides：横に出る短い枝 [軸上の位置, 左右, 長さ, 葉の数] */
+function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge }){
+  const R = rng(seed), stems = [], units = [], kinds = [];
+  const shoot = (o, ang, length, n) => {
+    const d = V3(Math.sin(ang), Math.cos(ang), -droop), at = t => o.clone().addScaledVector(d, t * length).add(V3(0, 0, -droop * length * t * t * 0.4));
+    stems.push([o.clone(), at(0.96), 0.016]);
+    for (let k = 0; k < n; k++) {
+      const t = (k + 1) / n, end = k === n - 1, sd = end ? 0 : k % 2 ? 1 : -1, sc = (0.68 + 0.32 * Math.sin(Math.PI * (0.2 + 0.65 * t))) * (0.92 + 0.16 * R());
+      const a = ang + (sd ? sd * (1.12 - 0.4 * t + (R() - 0.5) * 0.3) : (R() - 0.5) * 0.3);
+      units.push(new THREE.Matrix4().makeRotationY((R() - 0.5) * 0.7)
+        .premultiply(new THREE.Matrix4().makeRotationX(-0.1 - R() * 0.35))
+        .scale(V3(sc, sc, sc))
+        .premultiply(new THREE.Matrix4().makeTranslation(0, sd ? petiole : 0, 0))
+        .premultiply(new THREE.Matrix4().makeRotationZ(-a))
+        .setPosition(at(t * 0.96).add(V3(Math.sin(a), Math.cos(a), 0).multiplyScalar(sd ? petiole : 0))));
+      kinds.push(units.length % LEAFSET.length);
     }
   };
-  // 葉の並び：[軸上の位置, 左右(-1/1/0=先端), 大きさ]
-  const lay = [];
-  if (opp) { lay.push([0.12, -1, 0.8], [0.12, 1, 0.8], [0.5, -1, 0.95], [0.5, 1, 0.95], [0.78, 0, 0.9]); }
-  else { for (let i = 0; i < 6; i++) lay.push([0.08 + i * 0.13, i % 2 ? 1 : -1, 0.72 + 0.05 * i]); lay.push([0.86, 0, 0.95]); }
-  const stemL = opp ? 0.82 : 0.9;
-  lay.forEach(([y, sd, sc], k) => {
-    const src = list[k % list.length];
-    // 付け根に近い葉ほど大きく開く。先端の葉は軸の延長
-    const ang = sd === 0 ? (R() - 0.5) * 0.2 : sd * (0.95 - 0.35 * y + (R() - 0.5) * 0.25);
-    const pet = sd === 0 ? 0 : 0.07;
-    const M = new THREE.Matrix4().makeRotationY((R() - 0.5) * 0.5)                    // 葉の左右のねじれ
-      .premultiply(new THREE.Matrix4().makeRotationX(-0.12 - R() * 0.18))              // 葉先が少し垂れる（面の外へ）
-      .premultiply(new THREE.Matrix4().makeScale(sc, sc, sc))
-      .premultiply(new THREE.Matrix4().makeTranslation(0, pet, 0))
-      .premultiply(new THREE.Matrix4().makeRotationZ(-ang))
-      .premultiply(new THREE.Matrix4().makeTranslation(0, y * stemL, 0));
-    put(src, M);
-  });
-  // 軸（今年の小枝）：細い三角柱。色は葉の付け根あたりの明るさを使う
-  const r = 0.012, uvS = list[0].attributes.uv, u0 = uvS.getX(0), v0 = uvS.getY(0);
-  const ring = y => [0, 1, 2].map(i => [Math.cos(i * 2.094) * r, y, Math.sin(i * 2.094) * r]);
-  const a = ring(-0.05), b = ring(stemL);
-  for (let i = 0; i < 3; i++) { const j = (i + 1) % 3;
-    for (const q of [a[i], b[i], b[j], a[i], b[j], a[j]]) { pos.push(...q); const l = Math.hypot(q[0], q[2]) || 1; nor.push(q[0] / l, 0, q[2] / l); uv.push(u0, v0); } }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
+  shoot(V3(), 0, main[0], main[1]);
+  for (const [t, sd, length, n] of sides) shoot(V3(0, main[0] * t, -droop * main[0] * t * (1 + 0.4 * t)), sd * 0.85, length, n);
+  const kindOf = new Map(units.map((m, i) => [m, LEAFSET[kinds[i]]]));
+  return sprigGeo(stems, units, (S, L, m) => drawLeaf(S, L, m, wk, kindOf.get(m)), 1, LEAFSET[0].uv[0], merge);
 }
-// 樹種の葉の房。複雑な形ほど1房の枚数を減らして三角形の数をそろえる
-// 一つの短枝から三輪。花柄の先で向きと開き方を変える。
-// 花柄・花弁・雄しべにそれぞれ縦のグラデーションを割り当てる。
-// 桜の花房：不透明の単一アトラス（花柄・花弁・雄しべ）。花弁の輪郭はメッシュで表現する。
+
+/* ---------- 桜の花 ----------
+   長さ約27cmの小枝に、4〜5輪の花束が5か所。花は直径約4cm、花柄は約2.5cm（ソメイヨシノの実寸）。
+   画像は小枝と花柄・花弁・雄しべを横に並べた1枚（アルファなし）。花弁の輪郭と先の切れ込みはメッシュで表す */
+const PETAL_RING=[[-0.624,0.43,0.07],[-0.553,0.79,0.17],[-0.191,1,0.25],[0,0.885,0.225],[0.191,1,0.25],[0.553,0.79,0.17],[0.624,0.43,0.07]];
+const PETAL_RING_UV=[[.06,.54],[.12,.79],[.34,.96],[.5,.87],[.66,.96],[.88,.79],[.94,.54]];
+const petalUV=(u,v)=>[(1+(.04+.92*u))/3,.035+.93*v], TWIG_UV=[.08,.5], STEM_UV=[.25,.5];
+// 花1輪。行列の y 軸が花の正面、大きさが花の半径
+function drawFlower(S, L, m){
+  const at=(a,r,h)=>V3(r*Math.cos(a),h,r*Math.sin(a)).applyMatrix4(m);
+  if(L===2){
+    const q=[0,1,2].map(i=>at(i*2.094,1.38,.14));   // 面積は花弁5枚の合計と同じ
+    S.tri(q[0],q[2],q[1],petalUV(.5,.3),petalUV(.2,.8),petalUV(.8,.8));
+    return;
+  }
+  const c=at(0,0,0);
+  for(let j=0;j<5;j++){
+    const a=2*Math.PI*j/5;
+    if(L===1){
+      S.tri(c,at(a+.52,.98,.21),at(a-.52,.98,.21),petalUV(.5,.055),petalUV(.85,.85),petalUV(.15,.85));
+      continue;
+    }
+    const ring=PETAL_RING.map(([d,r,h])=>at(a+d,r,h)), N=V3().setFromMatrixColumn(m,1).normalize();
+    // 花弁の中では法線をなめらかにつなぎ、縁ほど外へ向ける
+    const n=PETAL_RING.map(([d,r])=>at(a+d,r,0).sub(c).normalize().multiplyScalar(-.3).add(N).normalize());
+    for(let i=1;i<ring.length;i++) S.tri(c,ring[i],ring[i-1],petalUV(.5,.055),petalUV(...PETAL_RING_UV[i]),petalUV(...PETAL_RING_UV[i-1]),[N,n[i],n[i-1]]);
+    const s=a+.63;
+    S.tri(at(s,.03,.04),at(s+.13,.38,.44),at(s-.13,.38,.44),[2.5/3,0],[2.6/3,1],[2.4/3,1]);
+  }
+}
 function cherryBlossoms(){
-  const pos=[],uv=[],petalRanges=[];
-  function tri(a,b,c,part,coords){
-    for(const v of [a,b,c]) pos.push(v.x,v.y,v.z);
-    if(coords){uv.push(...coords);return;}
-    const u=(part+.5)/3;
-    uv.push(u,0,u-.1,1,u+.1,1);
-  }
-  const V=THREE.Vector3,ringUV=[[.06,.54],[.12,.79],[.34,.96],[.5,.87],[.66,.96],[.88,.79],[.94,.54]];
-  const petalUV=(u,v)=>[(1+(.04+.92*u))/3,.035+.93*v];
-  for(let k=0;k<3;k++){
-    const angle=k*2.39996;
-    const axis=new V(Math.cos(angle),0.8+0.44*k,Math.sin(angle)).normalize();
-    const center=axis.clone().multiplyScalar(0.60+k*0.17);
-    const x=new V(-Math.sin(angle),0,Math.cos(angle));
-    const z=new V().crossVectors(x,axis);
-    const origin=new V();
-    for(const v of [x,z]) tri(center,origin.clone().addScaledVector(v,-0.012),origin.clone().addScaledVector(v,0.012),0);
-    const point=(a,r,h)=>center.clone().addScaledVector(x,r*Math.cos(a)).addScaledVector(z,r*Math.sin(a)).addScaledVector(axis,h);
-    for(let j=0;j<5;j++){
-      const a=2*Math.PI*j/5+angle;
-      // 花弁は従来の6面のまま。先端の切れ込み、丸み、細い雄しべを造形で表現。
-      const ring=[[-0.62402,0.15403,0.026],[-0.55258,0.28196,0.06],[-0.19127,0.35243,0.09],
-                  [0,0.315,0.081],[0.19127,0.35243,0.09],[0.55258,0.28196,0.06],[0.62402,0.15403,0.026]]
-        .map(([delta,r,h])=>point(a+delta,r,h*(0.85+k*0.2)));
-      const start=pos.length/3;
-      for(let i=1;i<ring.length;i++) tri(center,ring[i],ring[i-1],1,
-        [...petalUV(.5,.055),...petalUV(...ringUV[i]),...petalUV(...ringUV[i-1])]);
-      petalRanges.push([start,pos.length/3]);
-      tri(point(a,0.01,0.015),point(a+0.060,0.105,0.115),point(a-0.060,0.105,0.115),2);
+  const R=rng(77),stems=[[V3(),V3(.05,2.55,-.12),.018]],units=[],feet=new Map();
+  for(let u=0;u<5;u++){
+    const y=.35+u*.53,o=V3(.02*y,y,-.05*y),n=u%2?4:5;
+    for(let k=0;k<n;k++){
+      const az=k*2*Math.PI/n+u*1.9+(R()-.5)*.6, up=u===4&&k===0?1.6:.15+.75*R();
+      const d=V3(Math.cos(az),up,Math.sin(az)).normalize(), r=.2*(.9+.2*R());
+      const face=d.clone().add(V3((R()-.5)*.7,(R()-.5)*.7,(R()-.5)*.7)).normalize();
+      const x=V3().crossVectors(face,Math.abs(face.y)<.9?V3(0,1,0):V3(1,0,0)).normalize(), z=V3().crossVectors(x,face);
+      const roll=R()*6.3, x2=x.clone().multiplyScalar(Math.cos(roll)).addScaledVector(z,Math.sin(roll)), z2=V3().crossVectors(x2,face);
+      const p=o.clone().addScaledVector(d,.24+.08*R());
+      const m=new THREE.Matrix4().makeBasis(x2.multiplyScalar(r),face.multiplyScalar(r),z2.multiplyScalar(r)).setPosition(p);
+      units.push(m); feet.set(m,o);
     }
   }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  g.computeVertexNormals();
-  // 同じ花弁内の共有位置だけで法線を平滑化。花弁間には別の面方向を残す。
-  const p=g.attributes.position,n=g.attributes.normal;
-  for(const [start,end] of petalRanges){
-    const groups=new Map();
-    for(let i=start;i<end;i++){
-      const key=[p.getX(i),p.getY(i),p.getZ(i)].join(',');
-      let group=groups.get(key);if(!group)groups.set(key,group=[]);group.push(i);
-    }
-    for(const group of groups.values()){
-      const v=new V();
-      for(const i of group)v.add(new V().fromBufferAttribute(n,i));
-      v.normalize();
-      for(const i of group)n.setXYZ(i,v.x,v.y,v.z);
-    }
+  return sprigGeo(stems,units,(S,L,m)=>{
+    drawFlower(S,L,m);
+    if(L<2) addStem(S,feet.get(m),V3().setFromMatrixPosition(m),.007,0,STEM_UV);
+  },.4,TWIG_UV);
+}
+
+/* ---------- マツ ----------
+   クロマツの枝先。5つの新梢に、同じ基部から開く二葉が螺旋状に巡る（二葉の組が先頭に並ぶ）。針葉は約10cm */
+function pineShootGeo(){
+  const S=triSoup(),lods=[],R=rng(841),fork=V3(0,.7,0),shoots=[[fork,V3(0,3.1,.1)]],pairs=[];
+  for(let k=0;k<4;k++){
+    const az=k*Math.PI/2+.5,far=k%2?1.9:2.5;
+    shoots.push([V3(0,.35+.12*k,0),V3(Math.cos(az)*far,1.45+.4*(k%2)+.2*R(),Math.sin(az)*far*.8)]);
   }
-  n.needsUpdate=true;
+  const N=22;
+  for(let i=0;i<N;i++) for(const [a,b] of shoots){
+    const t=i/(N-1),d=V3().subVectors(b,a).normalize(),x=V3().crossVectors(d,Math.abs(d.y)<.95?V3(0,1,0):V3(1,0,0)).normalize(),z=V3().crossVectors(d,x);
+    pairs.push({o:V3().lerpVectors(a,b,.34+.66*t),d,x,z,az:i*2.39996+R()*.5,pitch:1.2-.85*t+.18*R(),len:(.82+.32*R())*(1-.12*t)});
+  }
+  const needle=(q,da,w,k=1)=>{
+    const a=q.az+da,out=q.x.clone().multiplyScalar(Math.cos(a)).addScaledVector(q.z,Math.sin(a)),side=q.x.clone().multiplyScalar(-Math.sin(a)).addScaledVector(q.z,Math.cos(a));
+    if(k===1) side.y=0;   // 二葉の基部は同じ高さでそろえる
+    const tip=q.o.clone().addScaledVector(out,Math.sin(q.pitch)*q.len).addScaledVector(q.d,Math.cos(q.pitch)*q.len);
+    S.tri(q.o.clone().addScaledVector(side,-w),q.o.clone().addScaledVector(side,w),tip,[.3,0],[.7,0],[.5,1]);
+  };
+  for(let L=0;L<LOD_COUNT;L++){
+    const start=S.pos.length/3;
+    if(L===0) for(const q of pairs){needle(q,-.13,.017);needle(q,.13,.017);}
+    else {
+      const skip=[0,1,2,3,9][L];   // 間引いた分だけ幅を広げ、面積を保つ
+      pairs.forEach((q,i)=>{const s=Math.floor(i/5)+i%5*2;if(s%skip===0) needle(q,0,.034*skip,2);});
+    }
+    if(L<4){
+      addStem(S,V3(),fork,.05,L===0?3:0,[.5,.1]);
+      if(L<3) for(const [a,b] of shoots) addStem(S,a,b,.035,L===0?3:0,[.5,.1]);
+    }
+    lods.push({start,count:S.pos.length/3-start});
+  }
+  return S.geometry(lods,.5);
+}
+
+/* ---------- スギ ----------
+   長さ約45cmの小枝。鎌形の短い針葉が密に巡る、ひも状の枝が左右と上下に出る。先はゆるく垂れる */
+function cedarSprigGeo(){
+  const S=triSoup(),lods=[],R=rng(523),uv=[[.3,0],[.7,0],[.5,1]];
+  const mainAt=t=>V3(0,t*.98,.05*Math.sin(3*t)-.1*t*t), ropes=[{at:mainAt,len:1,n:26}];
+  for(let k=0;k<10;k++){
+    const t=.08+k*.082,sd=k%2?1:-1,o=mainAt(t),len=(.36-.2*t)*(.85+.3*R()),a=.75+.2*R(),lift=(R()-.35)*.5;
+    const d=V3(sd*Math.sin(a),Math.cos(a),lift).normalize();
+    ropes.push({at:s=>o.clone().addScaledVector(d,s*len).add(V3(0,s*s*len*.18,-s*s*len*.1)),len,n:Math.round(4+len*22)});
+  }
+  const strip=(a,b,w,turn)=>{   // 先の細い帯（2面）
+    const d=V3().subVectors(b,a),x=V3(d.y,-d.x,0).normalize(),z=V3().crossVectors(d,x).normalize(),s=x.multiplyScalar(Math.cos(turn)).addScaledVector(z,Math.sin(turn)).multiplyScalar(w);
+    const m=V3().lerpVectors(a,b,.45),l=V3().subVectors(m,s),r=V3().addVectors(m,s);
+    S.tri(a,r,l,uv[0],[.7,.5],[.3,.5]);S.tri(l,r,b,[.3,.5],[.7,.5],uv[2]);
+  };
+  for(let L=0;L<LOD_COUNT;L++){
+    const start=S.pos.length/3;
+    ropes.forEach((q,k)=>{
+      const a=q.at(0),b=q.at(1);
+      if(L===0){
+        for(let i=0;i<q.n;i++){
+          const t=(i+.5)/q.n,o=q.at(t),d=q.at(Math.min(1,t+.05)).sub(q.at(Math.max(0,t-.05))).normalize();
+          const x=V3().crossVectors(d,V3(0,0,1)).normalize(),z=V3().crossVectors(x,d),az=i*2.39996;
+          const out=x.clone().multiplyScalar(Math.cos(az)).addScaledVector(z,Math.sin(az)),side=V3().crossVectors(out,d),l=.05*(1-.35*t);
+          S.tri(o.clone().addScaledVector(side,-.0085),o.clone().addScaledVector(side,.0085),o.clone().addScaledVector(out,l*.62).addScaledVector(d,l*.8),...uv);
+        }
+        for(let i=0;i<2;i++) addStem(S,q.at(i/2),q.at((i+1)/2),.0075,3,uv[2]);
+      }else if(L===1){strip(a,b,.023,0);strip(a,b,.023,1.57);}
+      else if(L===2) strip(a,b,.044,.5+k);
+      else if(L===3){const w=V3(.042*Math.cos(k),0,.042*Math.sin(k));S.tri(V3().subVectors(a,w),V3().addVectors(a,w),V3().lerpVectors(a,b,1.08),...uv);}
+      else if(k<4&&k!==1) strip(k?q.at(-.1):a,k?a.clone().lerp(b,1.6):b,.08,.4*k);
+    });
+    lods.push({start,count:S.pos.length/3-start});
+  }
+  return S.geometry(lods,.1);
+}
+
+const SPRIGS = {
+  // ケヤキ：葉は長さ約6cm。2列に並んだ細かな小枝が平たく広がる
+  'ケヤキ': () => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7] }),
+  // サクラ：葉は長さ約9cmで幅広。短い枝に集まり、やや垂れる
+  'サクラ': () => leafSprigGeo({ main: [3, 9], sides: [[.18, 1, 1.5, 4], [.42, -1, 1.4, 4]], wk: .74, petiole: .2, droop: .18, seed: 23 }),
+  'マツ': pineShootGeo,
+  'スギ': cedarSprigGeo,
+};
+const sprigCache = {};
+function speciesLeafGeo(p = P){
+  const bloom = p.species === 'サクラ' && p.blossom;
+  return sprigCache[bloom ? 'blossom' : p.species] ??= bloom ? cherryBlossoms() : SPRIGS[p.species]();
+}
+// 1段分だけを取り出したジオメトリ（簡易表示と書き出しに使う）
+function sprigLod(geo, level){
+  const { start, count } = geo.userData.lods[level], g = new THREE.BufferGeometry();
+  for (const k of ['position', 'normal', 'uv']) { const a = geo.attributes[k]; g.setAttribute(k, new THREE.BufferAttribute(a.array.slice(start * a.itemSize, (start + count) * a.itemSize), a.itemSize)); }
   return g;
 }
-
-
-function speciesLeafGeo(S,p=P){
-  if(p.species==='サクラ' && p.blossom) return leafGeoCache.blossom ??= cherryBlossoms();
-  const photo = photoLeafOn(S), tw = twigOn(S), k = S.leafShape + ':' + S.cluster + (photo ? ':photo' : '') + (tw ? ':twig' + !!S.opp : '');
-  if (leafGeoCache[k]) return leafGeoCache[k];
-  if(S.leafShape==='pine') return (leafGeoCache[k]=pineShootGeo());
-  if (tw) {
-    const src = photo ? [0, 4, 2, 1, 5, 3, 6, 7, 8].map(i => photoLeafGeo(LEAFSET[i], S.leafShape === 'ovate' ? 0.72 : 0.9)) : [LEAF_SHAPES[S.leafShape]()];
-    return (leafGeoCache[k] = twigGeo(src, !!S.opp, 11));
-  }
-  // 写真の葉：房の中の葉ごとに9枚の写真を順に使い分ける（虫食いの3枚は少なめ）。ケヤキは写真より細身なので幅を詰める
-  const src = photo ? [0, 4, 2, 1, 5, 3, 7, 6, 8].slice(0, Math.max(1, S.cluster)).map(i => photoLeafGeo(LEAFSET[i], S.leafShape === 'ovate' ? 0.72 : 0.9)) : LEAF_SHAPES[S.leafShape]();
-  return (leafGeoCache[k] = clusterGeo(src, S.cluster));
-}
-let leafGeo = LEAF_GEO;
-let trunk = null, leaves = null, tree = null, lastTime = 0;
-/* 葉の描画の分割：1回の描画に載る頂点が多すぎると、一部のスマホ（Pixel など）のGPUで頂点が飛んで壊れる。
-   葉のデータは leaves（画面には出さない）にまとめて持ち、描画は1回あたりの頂点数が約120万以下になるように分けた InstancedMesh で行う。
-   位置・法線・UV のバッファは共有し、インスタンスごとの値（行列・色・自己遮蔽・風）だけを切り分けて写す */
-let leafChunks = [];
-function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geometry.dispose(); m.dispose(); } leafChunks = []; }
-function buildLeafChunks(){
-  clearLeafChunks(); if (!leaves) return;
-  const g = leaves.geometry, vpi = g.index ? g.index.count : g.attributes.position.count;
-  const per = Math.max(1000, Math.min(16000, Math.floor(1.2e6 / Math.max(1, vpi))));
-  for (let o = 0; o < leaves.count; o += per) {
-    const c = Math.min(per, leaves.count - o), cg = new THREE.BufferGeometry();
-    for (const [k, a] of Object.entries(g.attributes)) cg.setAttribute(k, a.isInstancedBufferAttribute ? new THREE.InstancedBufferAttribute(new Float32Array(c * a.itemSize), a.itemSize) : a);
-    if (g.index) cg.setIndex(g.index);
-    const m = new THREE.InstancedMesh(cg, leaves.material, c);
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c * 3), 3);
-    m.castShadow = m.receiveShadow = true; m.customDepthMaterial = leaves.customDepthMaterial;
-    m.userData.off = o; leafChunks.push(m); scene.add(m);
-  }
-  syncLeafChunks();
-}
-function syncLeafChunks(){
-  if (!leaves) return;
-  for (const m of leafChunks) {
-    const o = m.userData.off, c = m.count;
-    m.instanceMatrix.array.set(leaves.instanceMatrix.array.subarray(o * 16, (o + c) * 16)); m.instanceMatrix.needsUpdate = true;
-    if (leaves.instanceColor) { m.instanceColor.array.set(leaves.instanceColor.array.subarray(o * 3, (o + c) * 3)); m.instanceColor.needsUpdate = true; }
-    for (const [k, a] of Object.entries(leaves.geometry.attributes)) if (a.isInstancedBufferAttribute) {
-      const b = m.geometry.attributes[k]; b.array.set(a.array.subarray(o * a.itemSize, (o + c) * a.itemSize)); b.needsUpdate = true; }
-    m.computeBoundingSphere();
-  }
-}
-
-function colorLeaves(){
-  if (!leaves) return;
-  const R = rng(P.seed * 17 + 3), base = new THREE.Color(P.leafColor), hsl = {}, c = new THREE.Color();
-  base.getHSL(hsl);
-  // 日なたの葉（樹冠の外側・上側）は黄緑で明るく、内側や下側の葉は濃い緑にする。明るさの目安は焼き込んだ自己遮蔽
-  const ao = leaves.geometry.attributes.aAO, m4 = new THREE.Matrix4(), cid = leaves.userData.cid;
-  // 色ムラは房ごとに決める（葉1枚ずつだと細かなざらつきになる）。葉ごとのムラは少しだけ残す
-  const cH = id => { const r = rng(P.seed * 131 + id * 7 + 11); return [r() - 0.5, r() - 0.5, r() - 0.5]; };
-  for (let i = 0; i < leaves.count; i++) {
-    let t = 0;
-    if (ao && P.sunTint > 0) {
-      leaves.getMatrixAt(i, m4);
-      const up = m4.elements[9] / (Math.hypot(m4.elements[8], m4.elements[9], m4.elements[10]) || 1);   // 葉の表が上を向くほど日なた
-      t = THREE.MathUtils.clamp((ao.getX(i) - 0.55) * 2.6 + 0.25 * Math.abs(up), -1, 1) * P.sunTint;
-    }
-    const q = cid ? cH(cid[i]) : [R() - 0.5, R() - 0.5, R() - 0.5], wl = cid ? 0.35 : 0;
-    c.setHSL(hsl.h - 0.035 * Math.max(t, 0) + 0.012 * Math.max(-t, 0) + (q[0] + wl * (R()-0.5)) * P.leafVar * 0.6,
-      THREE.MathUtils.clamp(hsl.s + 0.06 * t + (q[1] + wl * (R()-0.5)) * P.leafVar, 0, 1),
-      THREE.MathUtils.clamp(hsl.l * (1 + 0.28 * t) + (q[2] + wl * (R()-0.5)) * P.leafVar * 1.5, 0, 1));
-    if(P.species==='サクラ' && P.blossom) c.setRGB(1,0.95+q[1]*0.1,0.98+q[2]*0.04);
-    leaves.setColorAt(i, c);
-  }
-  leaves.instanceColor.needsUpdate = true;
-  syncLeafChunks();
-}
-

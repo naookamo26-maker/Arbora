@@ -5,7 +5,7 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 // 主な操作は「樹種・樹齢・広がり・枝の密度・葉の量」。細かい値は樹齢から自動で決まる
 const P = {
   heightScale:1, widthScale:1, crownDepth:1, branchDrop:0,
-  species: 'サクラ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, photoLeaf: true, twigs: true, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
+  species: 'サクラ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
   tropism: 0.0, breakage: true, veteran:false, pruneYear:0, blossom: true,
   // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
   // trunkCurveMode：'bend' は育った木全体をカーブに沿って曲げる、'guide' は主軸がカーブに沿って育つ（成長の道しるべ）。trunkFollow は 'guide' で沿う強さ
@@ -25,12 +25,14 @@ const P = {
 //  rootN: 主根の本数の標準 / rootDepth: 地中の根の深さ（m）。深根性（ナラ・マツ・スギ・ケヤキ）は深く、浅根性は浅く
 //  rootExpose / rootRise / rootLift: 根の地表での見え方（055-roots.js）。地表に根が見える範囲・根張りが幹を上る高さ・地面からの浮き上がり。標準は 0.3・2.6・1（ユーザーが選んだ値）
 //    浅根性で根が地表に出やすい（サクラ・ブナ・カエデ）は大きく、深根性（スギ・ナラ）や細身の木（シラカバ）は小さく
+//  leafSize: 実寸（m）。広葉樹は葉身の長さ、マツは針葉の長さ、スギは小枝の長さ
+//  sprigs / sprigArea: 葉・花の小枝の数。細い枝1mあたりと、樹冠の投影1m²あたり（060-leaf-placement.js）
 //  bow: 幹のゆるい曲がり（040 の trunkBow）/ knob: 幹と太い枝の凸凹（050 の表面のゆらぎ）。どちらも 1 が標準
 const SPECIES = {
-  'ケヤキ':   { rootDown: 0.5, rootN: 6, rootDepth: 1.2, rootExpose: 1.0, rootRise: 1.1, rootLift: 1.0, bow: 0.7, knob: 1.0, shadeIntol: 0.8, tipBias: 1.25, spurTips: 20, spurAge: 8, spur: 2, lamB: 0.58, wave: 0.3, smooth: 0.85, trunkWave: 0, dbh: 0.85, forkH: 4.4, fountain: 1, scafUp: 0, scafLam: 0.72, straight: 0.4, bendMul: 0.15, scaf: 7, spread: 5, flare: 1.0, lobes: 6, kind: 'sim', leafColor: '#5d8f3a', barkColor: '#7a7268', leafSize: 0.12, H: 1.1, lam: 0.46, lamL: 0.44, lead: 0.12, tropL: 0.25, trop: 0.16, beta: 16, gnarl: 0.0, shed: 0.0, clear: 0.22, grav: 0, vmax: 9, bark: { fx: 20, cs: 6, cw: .1, plates: .35, lent: .15, gm: 1, ns: 3 }, veins: 9, leafShape: 'ovate', cluster: 3, note: 'ほうき形。3〜4mのまっすぐな幹から太い主枝が噴水のようにまっすぐ放射状に伸びる' },
-  'サクラ':   { rootDown: 0.3, rootN: 6, rootDepth: 0.6, rootExpose: 1.5, rootRise: 0.7, rootLift: 1.4, bow: 1.2, knob: 1.4, shadeIntol: 0.7, tipBias: 1.1, spurTips: 40, spurAge: 10, spur: 5, wave: 0.5, scafLam: 0.66, lamB: 0.58, smooth: 0.7, forkH: 2.6, trunkWave: 0.3, dbh: 0.75, bendMul: 1.0, scaf: 9, scaf2: 9, spread: 5, flare: 0.7, lobes: 5, kind: 'sim', leafColor: '#4e8236', barkColor: '#4a3a33', leafSize: 0.115, H: 0.9, lam: 0.44, lamL: 0.45, lead: 0.18, tropL: 0.15, trop: 0.1, beta: 56, gnarl: 0.18, shed: 0.0, clear: 0.3, grav: 0.02, vmax: 15, bark: { fx: 16, cs: 5, cw: .06, plates: .1, lent: .7, gm: 1, ns: 2.5 }, veins: 8, leafShape: 'broad', cluster: 3, note: 'ソメイヨシノを想定。低い位置で幹が分かれ、横に張った古い枝から若い枝が立ち上がる' },
-  'マツ':     { rootDown: 0.8, rootN: 5, rootDepth: 1.5, rootExpose: 0.9, rootRise: 0.6, rootLift: 1.0, bow: 0.6, knob: 1.3, smooth: 0.85, trunkWave: 3, dbh: 0.6, scaf: 10, flare: 0.6, lobes: 5, leafYears: 2, kind: 'sim', leafColor: '#3d6b3a', barkColor: '#6b4a3a', leafSize: 0.145, leafMul: 2, H: 0.95, lam: 0.47, lamL: 0.5, lead: 0.5, tropL: 0.35, trop: 0.0, beta: 65, gnarl: 0.4, shed: 0.2, clear: 0.5, grav: 0, vmax: 6, needle: true, bark: { fx: 12, cs: 5, cw: .2, plates: .85, lent: 0, gm: 1.2, ns: 6 }, veins: 1, leafShape: 'pine', cluster: 1, note: 'クロマツを想定。幹は曲がりながら立ち、古い横枝の先に二葉の束が集まる' },
-  'スギ':     { rootDown: 0.6, rootN: 8, rootDepth: 1.2, rootExpose: 0.5, rootRise: 1.3, rootLift: 0.7, bow: 0.5, knob: 0.9, flare: 0.85, lobes: 7, cone: { perYear: 3, nb: [2, 3], pw: 0.6, eTop: 0.95, eSlope: 0.95, droop: 0.6, flat: 0.8 }, kind: 'conifer', leafColor: '#2f5a35', barkColor: '#6a4a3a', leafSize: 0.42, H: 1.1, aspect: 2.6, bark: { fx: 40, cs: 4, cw: .05, plates: .1, lent: 0, gm: 1.4, ns: 5 }, veins: 1, leafShape: 'cedar', cluster: 1, note: 'まっすぐな主幹。段が目立たず、上まで葉が詰まった細長い円錐形で、枝先はやや垂れる' },
+  'ケヤキ':   { rootDown: 0.5, rootN: 6, rootDepth: 1.2, rootExpose: 1.0, rootRise: 1.1, rootLift: 1.0, bow: 0.7, knob: 1.0, shadeIntol: 0.8, tipBias: 1.25, spurTips: 20, spurAge: 8, spur: 2, lamB: 0.58, wave: 0.3, smooth: 0.85, trunkWave: 0, dbh: 0.85, forkH: 4.4, fountain: 1, scafUp: 0, scafLam: 0.72, straight: 0.4, bendMul: 0.15, scaf: 7, spread: 5, flare: 1.0, lobes: 6, kind: 'sim', leafColor: '#5d8f3a', barkColor: '#7a7268', leafSize: 0.065, sprigs: 6.5, sprigArea: 60, H: 1.1, lam: 0.46, lamL: 0.44, lead: 0.12, tropL: 0.25, trop: 0.16, beta: 16, gnarl: 0.0, shed: 0.0, clear: 0.22, grav: 0, vmax: 9, bark: { fx: 20, cs: 6, cw: .1, plates: .35, lent: .15, gm: 1, ns: 3 }, veins: 9, note: 'ほうき形。3〜4mのまっすぐな幹から太い主枝が噴水のようにまっすぐ放射状に伸びる' },
+  'サクラ':   { rootDown: 0.3, rootN: 6, rootDepth: 0.6, rootExpose: 1.5, rootRise: 0.7, rootLift: 1.4, bow: 1.2, knob: 1.4, shadeIntol: 0.7, tipBias: 1.1, spurTips: 40, spurAge: 10, spur: 5, wave: 0.5, scafLam: 0.66, lamB: 0.58, smooth: 0.7, forkH: 2.6, trunkWave: 0.3, dbh: 0.75, bendMul: 1.0, scaf: 9, scaf2: 9, spread: 5, flare: 0.7, lobes: 5, kind: 'sim', leafColor: '#4e8236', barkColor: '#4a3a33', leafSize: 0.09, sprigs: 12, sprigArea: 75, H: 0.9, lam: 0.44, lamL: 0.45, lead: 0.18, tropL: 0.15, trop: 0.1, beta: 56, gnarl: 0.18, shed: 0.0, clear: 0.3, grav: 0.02, vmax: 15, bark: { fx: 16, cs: 5, cw: .06, plates: .1, lent: .7, gm: 1, ns: 2.5 }, veins: 8, note: 'ソメイヨシノを想定。低い位置で幹が分かれ、横に張った古い枝から若い枝が立ち上がる' },
+  'マツ':     { rootDown: 0.8, rootN: 5, rootDepth: 1.5, rootExpose: 0.9, rootRise: 0.6, rootLift: 1.0, bow: 0.6, knob: 1.3, smooth: 0.85, trunkWave: 3, dbh: 0.6, scaf: 10, flare: 0.6, lobes: 5, leafYears: 2, kind: 'sim', leafColor: '#3d6b3a', barkColor: '#6b4a3a', leafSize: 0.11, sprigs: 18, sprigArea: 100, H: 0.95, lam: 0.47, lamL: 0.5, lead: 0.5, tropL: 0.35, trop: 0.0, beta: 65, gnarl: 0.4, shed: 0.2, clear: 0.5, grav: 0, vmax: 6, needle: true, bark: { fx: 12, cs: 5, cw: .2, plates: .85, lent: 0, gm: 1.2, ns: 6 }, veins: 1, note: 'クロマツを想定。幹は曲がりながら立ち、古い横枝の先に二葉の束が集まる' },
+  'スギ':     { rootDown: 0.6, rootN: 8, rootDepth: 1.2, rootExpose: 0.5, rootRise: 1.3, rootLift: 0.7, bow: 0.5, knob: 0.9, flare: 0.85, lobes: 7, cone: { perYear: 3, nb: [2, 3], pw: 0.6, eTop: 0.95, eSlope: 0.95, droop: 0.6, flat: 0.8 }, kind: 'conifer', leafColor: '#2f5a35', barkColor: '#6a4a3a', leafSize: 0.42, H: 1.1, aspect: 2.6, bark: { fx: 40, cs: 4, cw: .05, plates: .1, lent: 0, gm: 1.4, ns: 5 }, veins: 1, note: 'まっすぐな主幹。段が目立たず、上まで葉が詰まった細長い円錐形で、枝先はやや垂れる' },
 };
 // 樹種を選んだときにスライダーへ入れる値
 // 樹種を選んだときの初期値（その樹種らしさがいちばん出る樹齢とシード）。樹齢は各樹種の成木らしい姿になる年数、
@@ -47,6 +49,8 @@ const baseShape = Object.fromEntries(shapeKeys.map(k => [k,P[k]]));
 function shapeDefaults(k){
   return { ...baseShape, knobby: k==='マツ' ? 3 : k==='サクラ' ? 2 : baseShape.knobby, rootCount: SPECIES[k].rootN ?? baseShape.rootCount };
 }
+// 以前の葉の大きさ（実寸の2〜4倍）の標準値。保存データを実寸へ換算するために残す（011-edit-state.js）
+const OLD_LEAF_SIZE = { 'ケヤキ': 0.12, 'サクラ': 0.115, 'マツ': 0.145, 'スギ': 0.42 };
 function speciesDefaults(k){
   const S = SPECIES[k];
   return { ...shapeDefaults(k), leafColor:S.leafColor, barkTintColor:'#ffffff', barkColor:S.barkColor,
@@ -108,6 +112,6 @@ function derive(p){
       shedTh: Math.max(0.03, (0.1 + 0.3 * p.prune + S.shed) * (1 - 0.55 * o)), leaderMin: Math.max(0.1 - 0.06 * o, (S.lead + 0.4 * (p.leader - 0.5)) ), whip: 2.5, clearFrac: S.clear * (1 - 0.2 * o), opp: !!S.opp,
       scaf: S.scaf ?? 8, scaf2: S.scaf2 ?? 5, spread: THREE.MathUtils.degToRad(S.spread ?? 9), scafGap: 0.45, scafTop: 0.12 },
     open: o, crown, crownS: crown ? Hb(p.age) / Hb(crown.age) : 1,
-    leafPer: 16 * p.leafAmount * (1 + 1.5 * g * g) * (S.leafMul || 1) * Math.sqrt(5 / S.cluster), spray: 0.3 + 0.15 * g, leafYears: (S.leafYears ?? 3 + Math.round(4 * g * g)) + Math.round(1 * o), /* 老木ほど古い枝の短枝にも葉がつく */ leafSize: p.leafSize * (1 + 0.4 * g) };
+    leafPer: 16 * p.leafAmount * (1 + 1.5 * g * g), leafYears: (S.leafYears ?? 3 + Math.round(4 * g * g)) + Math.round(1 * o), /* 老木ほど古い枝の短枝にも葉がつく */ };
 }
 

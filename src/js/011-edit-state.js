@@ -16,15 +16,20 @@ const treeProject = (() => {
     pruneYear:[0,150], seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
     widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
     trunkThick:[.3,3], trunkBend:[0,3], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
-    rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.05,.6]
+    rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.02,.6]
   };
   const mossDefaults={mossEnabled:true,mossHeight:1.8,mossDensity:100};
   Object.assign(limits,{mossHeight:[.2,4],mossDensity:[0,150]});
   const flags = ['veteran','breakage','blossom','roots','leaves','mossEnabled'];
   const keys = ['species',...Object.keys(limits),...flags];
+  // foliage:2 は leafSize が実寸のデータ。印のない以前のデータは、当時の標準値に対する倍率を保って実寸へ直す
+  function realLeafSize(d,base){
+    if(d.foliage===2 || !Number.isFinite(base.leafSize) || !(base.species in OLD_LEAF_SIZE)) return;
+    base.leafSize=THREE.MathUtils.clamp(base.leafSize*SPECIES[base.species].leafSize/OLD_LEAF_SIZE[base.species],...limits.leafSize);
+  }
   function save(){
     return JSON.stringify({
-      format:'Arbora', version:1, units:'m', axes:'XYZ-Y-up', origin:'root',
+      format:'Arbora', version:1, units:'m', axes:'XYZ-Y-up', origin:'root', foliage:2,
       base:Object.fromEntries(keys.filter(k=>!(k in mossDefaults)||P[k]!==mossDefaults[k]).map(k=>[k,P[k]])),
       edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
@@ -72,6 +77,7 @@ const treeProject = (() => {
         useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
     }
     check(base && layers.has(base.species));
+    if("leafSize" in d || d.base) realLeafSize(d,base);
     if(!("barkRelief" in base)) base.barkRelief=1;
     if(!("veteran" in base)) base.veteran=false;
     if(!("pruneYear" in base)) base.pruneYear=0;
@@ -110,11 +116,12 @@ const treeProject = (() => {
   }
   // 戻す・やり直すと自動保存（145-history.js）用：全樹種の編集と、樹形の値をまとめた文字列
   function snapshot(){
-    return JSON.stringify({base:Object.fromEntries(keys.filter(k=>!(k in mossDefaults)||P[k]!==mossDefaults[k]).map(k=>[k,P[k]])),layers:Object.fromEntries(layers)});
+    return JSON.stringify({foliage:2,base:Object.fromEntries(keys.filter(k=>!(k in mossDefaults)||P[k]!==mossDefaults[k]).map(k=>[k,P[k]])),layers:Object.fromEntries(layers)});
   }
   function load(text){
     const d=JSON.parse(text);
     check(d && d.base && layers.has(d.base.species) && d.layers);
+    realLeafSize(d,d.base);
     if(!("veteran" in d.base)) d.base.veteran=false;
     if(!("pruneYear" in d.base)) d.base.pruneYear=0;
     if(!("groundRelief" in d.base)) d.base.groundRelief=0;

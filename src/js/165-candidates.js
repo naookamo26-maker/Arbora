@@ -11,13 +11,6 @@ const candidates = (() => {
   const COUNT = () => isMobile() ? 6 : 8;   // いまの木を含めた数
   let box = null, grid = null, tiles = [], run = 0, phone = false, key = '', workers = [], starting = null, queue = [], busyN = 0, scale = null;
   const blooming = () => P.species === 'サクラ' && P.blossom;
-  let leafTriKey = '', leafTriVal = 0;
-  function leafTri(){
-    if (!P.leaves) return 0;
-    const key = P.species + ':' + blooming();
-    if (key !== leafTriKey) { leafTriKey = key; leafTriVal = speciesLeafGeo(SPECIES[P.species], P).attributes.position.count / 3; }
-    return leafTriVal;
-  }
 
   /* ---------- 骨格を作る ---------- */
   // 速いPCでは Worker を2つ使って並行して作る
@@ -41,7 +34,7 @@ const candidates = (() => {
     const free = workers.find(x => !x.job);
     if (free) {
       const j = queue.shift(); free.job = j;
-      try { free.w.postMessage({ id: j.id, thumb: true, p: j.p, leafTri: j.leafTri }); }
+      try { free.w.postMessage({ id: j.id, thumb: true, p: j.p, leaf: j.leaf }); }
       catch (e) { console.error(e); free.job = null; queue.unshift(j); workers = workers.filter(y => y !== free); }
       pump();
       return;
@@ -53,14 +46,14 @@ const candidates = (() => {
       const j = queue.shift();
       if (!j || j.run !== run) { pump(); return; }
       const keep = { ...P };
-      try { Object.assign(P, j.p); const Q = derive(P); done(j, thumbData(generate(Q), Q, j.leafTri)); }
+      try { Object.assign(P, j.p); const Q = derive(P); done(j, thumbData(generate(Q), Q, j.leaf)); }
       catch (e) { done(j, { error: String(e) }); }
       finally { Object.assign(P, keep); }
       pump();
     }, 0));
   }
   function request(tile){
-    const j = { id: ++jobId, run, tile, p: { ...P, seed: tile.seed }, leafTri: leafTri() };
+    const j = { id: ++jobId, run, tile, p: { ...P, seed: tile.seed }, leaf: P.leaves };
     queue.push(j);
   }
   function done(j, d){
@@ -109,7 +102,7 @@ const candidates = (() => {
     // 葉・花
     const L = d.leaves, ln = L.length / 2;
     if (ln) {
-      const sz = Math.max(1.2 * dpr, P.leafSize * 1.6 * s), h = sz / 2;
+      const sz = Math.max(1.2 * dpr, 0.24 * s), h = sz / 2;
       g.fillStyle = blooming() ? '#f1c2d2' : P.leafColor; g.globalAlpha = 0.55;
       for (let i = 0; i < ln; i++) g.fillRect(X(L[i * 2]) - h, Y(L[i * 2 + 1]) - h, sz, sz);
       g.globalAlpha = 1;

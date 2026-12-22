@@ -51,21 +51,23 @@ function windPatch(mat, leaf, trans){
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
         `float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
         float back = 0.7 * saturate( dot( -geometryNormal, directLight.direction ) ) + 0.8 * pow( saturate( dot( -geometryViewDir, directLight.direction ) ), 4.0 );
-        reflectedLight.directDiffuse += uTrans * back * material.diffuseColor * directLight.color * mix(mix(vec3(1.15,1.3,0.75),vec3(1.2,0.92,1.04),uBloom), vec3(1.0), uPlain);`);
+        reflectedLight.directDiffuse += uTrans * bloomNear() * back * material.diffuseColor * directLight.color * mix(mix(vec3(1.15,1.3,0.75),vec3(1.2,0.92,1.04),uBloom), vec3(1.0), uPlain);`);
       sh.uniforms.uBloom = U.uBloom; sh.uniforms.uTrans = U.uTrans; sh.uniforms.uClump = U.uClump; sh.uniforms.uPlain = U.uPlain;
       // 房の法線：葉1枚ずつの向きではなく、房の中心から外へ向かう向きで陰影をつける（房が丸い塊として見える）。
+      // 手元では花弁や葉それぞれの向きに戻し、1枚ずつの形が分かるようにする
       // 両面表示で裏返った面でも同じ向きを使うので、房の日なた側はどの葉も明るく、反対側は暗くなる
       // テクスチャなし（uPlain = 1）：1枚ごとの色（instanceColor）を外し、マテリアルの無彩色だけにする
-      sh.fragmentShader = 'uniform float uBloom; uniform float uTrans; uniform float uClump; uniform float uPlain;\n' + sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', chunk)
+      // 花は遠目には透ける光で雲のように明るく、手元では花弁の陰影が白飛びしない明るさにする
+      sh.fragmentShader = 'uniform float uBloom; uniform float uTrans; uniform float uClump; uniform float uPlain;\n' + sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', 'float bloomNear(){ return mix(1.0, mix(0.35, 1.0, smoothstep(1.0, 8.0, length(vViewPosition))), uBloom); }\n' + chunk)
         .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse, uPlain);')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  { vec3 cm = mix(normal, vAC.yzw, uClump * step(1e-3, dot(vAC.yzw, vAC.yzw))); if (dot(cm, cm) > 1e-6) normal = normalize(cm); }');
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  { vec3 cm = mix(normal, vAC.yzw, uClump * smoothstep(0.8, 7.0, length(vViewPosition)) * step(1e-3, dot(vAC.yzw, vAC.yzw))); if (dot(cm, cm) > 1e-6) normal = normalize(cm); }');
     }
     // 樹冠の自己遮蔽：空や地面から回り込む光（環境光）だけを、焼き込んだ遮蔽率で弱める（日光は影マップが受け持つ）
     sh.uniforms.uAOs = U.uAOs;
     sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
       float occ = mix(1.0, vAO, uAOs);
       reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= occ * occ;
-      ${trans ? '// 空の光が葉を透けてくる分（逆光側でも葉が真っ黒にならない）\n      reflectedLight.indirectDiffuse += uTrans * material.diffuseColor * mix(mix(0.35 * occ * vec3(0.75,0.95,0.55), (0.32+0.32*occ)*vec3(1.0,0.78,0.94),uBloom), vec3(0.35 * occ), uPlain);' : ''}`);
+      ${trans ? '// 空の光が葉を透けてくる分（逆光側でも葉が真っ黒にならない）\n      reflectedLight.indirectDiffuse += uTrans * bloomNear() * material.diffuseColor * mix(mix(0.35 * occ * vec3(0.75,0.95,0.55), (0.32+0.32*occ)*vec3(1.0,0.78,0.94),uBloom), vec3(0.35 * occ), uPlain);' : ''}`);
     if (sh.fragmentShader.includes('uAOs') || trans) sh.fragmentShader = 'uniform float uAOs;\n' + (trans ? 'varying vec4 vAC;\n#define vAO vAC.x\n' : 'varying float vAO;\n') + sh.fragmentShader;
   };
   mat.customProgramCacheKey = () => (leaf ? 'wind-leaf' : 'wind') + (trans ? '-trans' : '');

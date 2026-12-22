@@ -113,7 +113,9 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
           v.fromBufferAttribute(attribute,j);
           if(isNormal) v.applyNormalMatrix(nm);
           else v.applyMatrix4(m).multiplyScalar(100);
-          v.toArray(data,(k*stride+j)*3);
+          // 端数の桁を落とすと、見た目を変えずに圧縮が効く（位置は約0.04mm、法線は約0.06度の刻み）
+          const q=isNormal?1024:256;
+          v.set(Math.round(v.x*q)/q,Math.round(v.y*q)/q,Math.round(v.z*q)/q).toArray(data,(k*stride+j)*3);
         }
       }
       node(key,await array(data));
@@ -126,14 +128,15 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
       faces[k*corners+j]=j%3===2 ? ~ix : ix;
     }
     node('PolygonVertexIndex',await array(faces));
-    const layers=[];
+    // 葉・花のUVはどの小枝も同じなので、1つ分だけを書いて番号で参照する
+    const layers=[], indexed=seams || count>1;
     function layer(kind,title=''){
       const type='LayerElement'+kind;
       layers.push(type);
       const finish=begin(type,0);
       node('Version',101);node('Name',title);
-      node('MappingInformationType',kind==='Material'?'AllSame':kind==='UV' && seams?'ByPolygonVertex':'ByVertice');
-      node('ReferenceInformationType',kind==='Material'||(kind==='UV' && seams)?'IndexToDirect':'Direct');
+      node('MappingInformationType',kind==='Material'?'AllSame':kind==='UV' && indexed?'ByPolygonVertex':'ByVertice');
+      node('ReferenceInformationType',kind==='Material'||(kind==='UV' && indexed)?'IndexToDirect':'Direct');
       return finish;
     }
     let finish=layer('Normal');await vectors('Normals',normal,true);finish();
@@ -142,11 +145,10 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
       if(seams){
         node('UV',await array(new Float64Array(uv.array)));
         node('UVIndex',await array(new Int32Array(indices)));
-      }else{
-        const coords=new Float64Array(total*2);
-        for(let k=0;k<count;k++) coords.set(uv.array,k*stride*2);
-        node('UV',await array(coords));
-      }
+      }else if(indexed){
+        node('UV',await array(new Float64Array(uv.array)));
+        node('UVIndex',await array(Int32Array.from(faces,(_,i)=>indices?indices[i%corners]:i%corners)));
+      }else node('UV',await array(new Float64Array(uv.array)));
       finish();
     }
     finish=layer('Material');node('Materials',await array(new Int32Array([0])));finish();
@@ -261,23 +263,38 @@ async function fbxTextures(mat,tint){
 // 静止時の木だけを書き出す。地面・人型・風のリグは含めない。
 {
   const button=$('fbx');   // PC以外では style.css の .pc-only で隠す
+  // 書き出す前に、細かさを選んで三角形の数を確かめる
+  const choice={level:3,depth:0.3};
+  async function choose(){
+    const body=K.el('div'), counts=K.el('p',{className:'hint'}), count=()=>{
+      depthCtl.show(choice.level!==4 && P.roots);
+      const c=exportParts(choice).counts, n=x=>Math.round(x).toLocaleString('ja-JP'), all=c.wood+c.canopy+c.moss;
+      counts.textContent='三角形 '+n(all)+'（幹・枝・根 '+n(c.wood)+'、葉・花 '+n(c.canopy)+(c.moss?'、苔 '+n(c.moss):'')+'）'+(all>2e6?'。数が多いため、書き出しに時間がかかります':'');
+    };
+    K.select(body,choice,'level',{label:'細かさ',options:EXPORT_LEVELS,onChange:count});
+    const depthCtl=K.select(body,choice,'depth',{label:'地中の根',options:ROOT_DEPTHS,onChange:count});
+    body.append(counts); count();
+    return K.ask('FBXで書き出します。用途に合わせて細かさを選んでください。',{ok:'書き出す',body});
+  }
   button.onclick=async()=>{
     if(!trunk || $('busy').classList.contains('on')) return;
-    const message=$('msg'), name='Arbora_'+P.seed+'.fbx';
+    const message=$('msg'), suffix={2:'_near',3:'',4:'_far'};
     const progress=part=>{message.textContent=part+'を書き出し中…';};
     if(P.textures && bark2Name() && !barkMat.map){
       message.textContent='樹皮の材質を準備中です。表示後に再度書き出してください。';
       return;
     }
+    if(!await choose() || !trunk || $('busy').classList.contains('on')) return;
     button.disabled=true;
     try{
+      const name='Arbora_'+P.seed+suffix[choice.level]+'.fbx', parts=exportParts(choice);
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
       const textures={Bark:await fbxTextures(barkMat,barkTint()),
-        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor)),Moss:mossMesh?await fbxTextures(mossMat,new THREE.Color(0xffffff)):null};
+        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor)),Moss:parts.moss?await fbxTextures(mossMat,new THREE.Color(0xffffff)):null};
       progress('幹・枝・根');
-      const data=await treeFBX(trunk,P.leaves?leaves:null,{
-        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:mossMesh
+      const data=await treeFBX(parts.wood,parts.canopy,{
+        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts.moss
       },progress);
       const a=document.createElement('a'),url=URL.createObjectURL(data);
       a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();

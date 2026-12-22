@@ -5,8 +5,8 @@ let result;
 const run=new Function('postMessage','onmessage',src+'\nreturn {P,onmessage,speciesDefaults,surfaceGeometry,ROOT_SURFACES}')((d,b)=>{if(!d.ready) result=structuredClone(d,{transfer:b})});
 for(const species of ['ケヤキ','サクラ','マツ','スギ']){
   for(let id=0;id<8;id++){
-    const p={...run.P,...run.speciesDefaults(species),species,seed:7784+id,age:20,blossom:id%2===0,twigs:id%3!==0};
-    run.onmessage({data:{thumb:true,id,p,leafTri:12}});
+    const p={...run.P,...run.speciesDefaults(species),species,seed:7784+id,age:20,blossom:id%2===0};
+    run.onmessage({data:{thumb:true,id,p,leaf:true}});
     assert.equal(result.error,undefined);
     assert.equal(result.id,id);
     assert.ok(result.seg.length && result.leaves.length && result.leaves.every(Number.isFinite));
