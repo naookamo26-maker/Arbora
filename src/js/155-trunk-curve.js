@@ -27,10 +27,7 @@ const TC = (() => {
     // 根元から分かれ目までは、描画中の木の幹（ゆるい曲がりを含む、太い子をたどる筋）を、シミュレーションの主軸（ord 0）の長さまで使う。
     // 分かれ目のある樹種（ケヤキ・サクラなど）は主軸がそこで終わるので、その先は樹冠の真ん中（高さごとの枝の重心）を通して、てっぺん近くまで延ばす。
     // 太い主枝をたどると、横へ寝た枝に乗り移って変なカーブになるため（ユーザーの提案）
-    let Lmax = Infinity;
-    const st = simCache && simCache.st && SPECIES[P.species].kind !== 'conifer' ? simCache.st : null;
-    if (st) { const T = st.T, on = i => T.born[i] <= P.age && T.dead[i] > P.age; Lmax = 0;
-      for (let i = 0; i >= 0 && on(i);) { const nx = T.next[i]; if (!(nx >= 0 && T.ord[nx] === 0 && on(nx))) break; Lmax += Math.hypot(T.px[nx] - T.px[i], T.py[nx] - T.py[i], T.pz[nx] - T.pz[i]); i = nx; } }
+    const Lmax = tree?.axisLength ?? Infinity;
     const path = [];
     if (tree) for (let i = 0, l = 0; i >= 0;) { path.push([tree.px[i], tree.py[i], tree.pz[i]]); const c = tree.cont[i]; if (c < 0) break;
       l += Math.hypot(tree.px[c] - tree.px[i], tree.py[c] - tree.py[i], tree.pz[c] - tree.pz[i]); if (l > Lmax + 0.01) break; i = c; }

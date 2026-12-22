@@ -36,7 +36,8 @@ function simInit(p){
     bud: [] /* 0:なし 1:頂芽 */, lb: [] /* 側芽: [dx,dy,dz,年齢] or null */, lb2: [] /* 対生のもう一方の側芽 */, lat2: [], phy: [], wx: [], wy: [], wz: [] /* 枝の曲がりの状態（ゆっくり変わる） */ };
   const cs = 0.6, W = 22, HT = 40;
   const NX = Math.ceil(2 * W / cs), NY = Math.ceil(HT / cs), NZ = NX;
-  const G = { cs, W, NX, NY, NZ, occ: new Float32Array(NX * NY * NZ), wood: new Float32Array(NX * NY * NZ), S: new Float32Array(NX * NY * NZ), L: new Float32Array(NX * NY * NZ) };
+  const G = { cs, W, NX, NY, NZ, occ: new Float32Array(NX * NY * NZ), wood: new Float32Array(NX * NY * NZ), S: new Float32Array(NX * NY * NZ), side: new Float32Array(NX * NY * NZ),
+    L: new Float32Array(NX * NY * NZ), seen: new Int32Array(NX * NY * NZ) };   // L は使うセルだけを年ごとに計算する（seen：計算した年）
   const st = { T, G, R, year: 0, tc: p.tc ? trunkCurveOf(p.tc) : null, tcK: 0 };
   addNode(st, 0, 0, 0, -1, 0, 1, 0, 0, 0);
   T.bud[0] = 1;
@@ -101,18 +102,30 @@ function simYear(st, p){
   G.occ.fill(0); G.wood.fill(0);
   // 生きている枝すべての混み具合（枝どうしが同じ場所へ入り込まないよう、伸びる向きを混んでいない方へ逃がすのに使う）
   for (let i = 0; i < n; i++) if (alive(i)) { const c = cellOf(G, T.px[i], T.py[i], T.pz[i]); if (c >= 0) G.wood[c] += 1; }
-  for (let i = 0; i < n; i++) if (alive(i) && T.born[i] >= y - 2) { const c = cellOf(G, T.px[i], T.py[i], T.pz[i]); if (c >= 0) G.occ[c] += 1; }
+  // 若い葉の入っているセルの範囲。影・横からの光はこの範囲とその下にしか無いので、外は計算しない（結果は全体を計算したときと同じ）
+  let a0 = NX, a1 = -1, c0 = NZ, c1 = -1, leafTop = -1;
+  for (let i = 0; i < n; i++) if (alive(i) && T.born[i] >= y - 2) {
+    const k = cellOf(G, T.px[i], T.py[i], T.pz[i]);
+    if (k < 0) continue;
+    G.occ[k] += 1;
+    const b = Math.floor(k / layer), c = Math.floor((k - b * layer) / NX), a = k - b * layer - c * NX;
+    a0 = Math.min(a0, a); a1 = Math.max(a1, a); c0 = Math.min(c0, c); c1 = Math.max(c1, c); leafTop = Math.max(leafTop, b);
+  }
+  const leafBox = [a0, a1, c0, c1];
   const S = G.S, tmp = new Float32Array(layer), decay = 0.86, A = 0.55;
-  S.fill(0, (NY - 1) * layer);
-  for (let b = NY - 2; b >= 0; b--) {
+  S.fill(0);
+  for (let b = leafTop - 1; b >= 0; b--) {
     const up = (b + 1) * layer, cur = b * layer;
     // 上の層の影を 3x3 でぼかして少し薄め、上の層の葉の分を足す。
     // 太陽が斜めのときは、影は太陽と反対側へずれながら下へ落ちる（太陽側の枝ほど明るく、よく伸びる）。真上（sunX=sunZ=0）なら真下へ均等に落ちる
-    for (let c = 0; c < NZ; c++) for (let a = 0; a < NX; a++) {
+    // 影は1層下りるごとに1セルずつ広がる
+    a0 = Math.max(0, a0 - 1); a1 = Math.min(NX - 1, a1 + 1);
+    for (let c = c0; c <= c1; c++) for (let a = a0; a <= a1; a++) {
       const k = c * NX + a;
       tmp[k] = (0.25 - p.sunX) * S[up + k - (a > 0 ? 1 : 0)] + 0.5 * S[up + k] + (0.25 + p.sunX) * S[up + k + (a < NX - 1 ? 1 : 0)];
     }
-    for (let c = 0; c < NZ; c++) for (let a = 0; a < NX; a++) {
+    c0 = Math.max(0, c0 - 1); c1 = Math.min(NZ - 1, c1 + 1);
+    for (let c = c0; c <= c1; c++) for (let a = a0; a <= a1; a++) {
       const k = c * NX + a;
       const v = (0.25 - p.sunZ) * tmp[k - (c > 0 ? NX : 0)] + 0.5 * tmp[k] + (0.25 + p.sunZ) * tmp[k + (c < NZ - 1 ? NX : 0)];
       S[cur + k] = decay * v + A * Math.min(G.occ[up + k], 6);
@@ -127,28 +140,36 @@ function simYear(st, p){
     for (let b = 0; b < NY; b++) for (let c = 0; c < NZ; c++) for (let a = 0; a < NX; a++)
       G.cm[(b * NZ + c) * NX + a] = b >= ymax ? -9 : cMar((a + 0.5) * G.cs - G.W, (b + 0.5) * G.cs, (c + 0.5) * G.cs - G.W);
   }
-  const Lc = G.L;
-  for (let k = 0; k < S.length; k++) Lc[k] = Math.exp(-p.shadeK * (S[k] + 0.6 * A * Math.min(G.occ[k], 6)));
   // 孤立木：横からの光。各セルから東西南北の4方向へ外まで葉の量を数え、いちばん少ない方向から光が入るとする
+  // 葉のある範囲の外では、どれかの方向に葉が無いので 0 になる
   if (p.open > 0) {
-    const occ = G.occ, kS = 0.5 * A * p.shadeK;
-    for (let b = 0; b < NY; b++) {
-      const base = b * layer, side = new Float32Array(layer).fill(1e9);
-      for (let c = 0; c < NZ; c++) {           // x方向（両側）
-        let acc = 0; for (let a = 0; a < NX; a++) { const k = c * NX + a; side[k] = Math.min(side[k], acc); acc += Math.min(occ[base + k], 6); }
-        acc = 0; for (let a = NX - 1; a >= 0; a--) { const k = c * NX + a; side[k] = Math.min(side[k], acc); acc += Math.min(occ[base + k], 6); }
+    const occ = G.occ, side = G.side, [a0, a1, c0, c1] = leafBox;
+    side.fill(0);
+    for (let b = 0; b <= leafTop; b++) {
+      const base = b * layer;
+      for (let c = c0; c <= c1; c++) {           // x方向（両側）
+        const row = base + c * NX;
+        let acc = 0; for (let a = a0; a <= a1; a++) { side[row + a] = acc; acc += Math.min(occ[row + a], 6); }
+        acc = 0; for (let a = a1; a >= a0; a--) { const k = row + a; side[k] = Math.min(side[k], acc); acc += Math.min(occ[k], 6); }
       }
-      for (let a = 0; a < NX; a++) {           // z方向（両側）
-        let acc = 0; for (let c = 0; c < NZ; c++) { const k = c * NX + a; side[k] = Math.min(side[k], acc); acc += Math.min(occ[base + k], 6); }
-        acc = 0; for (let c = NZ - 1; c >= 0; c--) { const k = c * NX + a; side[k] = Math.min(side[k], acc); acc += Math.min(occ[base + k], 6); }
+      for (let a = a0; a <= a1; a++) {           // z方向（両側）
+        let acc = 0; for (let c = c0; c <= c1; c++) { const k = base + c * NX + a; side[k] = Math.min(side[k], acc); acc += Math.min(occ[k], 6); }
+        acc = 0; for (let c = c1; c >= c0; c--) { const k = base + c * NX + a; side[k] = Math.min(side[k], acc); acc += Math.min(occ[k], 6); }
       }
-      for (let k = 0; k < layer; k++) { const L0 = Lc[base + k]; Lc[base + k] = L0 + (1 - L0) * 0.6 * p.open * Math.exp(-kS * side[k]); }
     }
   }
   // 輪郭のスケッチ：輪郭は「ここまでなら伸びてよい」という上限として使う。内側を無理に埋めることはせず、
   // 枝ぶりはシミュレーション（シード）のまま。輪郭の外は外へ行くほどなだらかに暗くし、枝が自然にそれていくようにする
-  if (G.cm) for (let k = 0; k < Lc.length; k++) { const m = G.cm[k]; if (m < 0) Lc[k] *= Math.max(0.05, 1 + m * 0.6); }
-  const light = (x, yy, z) => { const c = cellOf(G, x, yy, z); return c < 0 ? (G.cm ? 0.05 : 1) : Lc[c]; };
+  const Lc = G.L, seen = G.seen, kS = 0.5 * A * p.shadeK;
+  const lightAt = k => {
+    if (seen[k] === y) return Lc[k];
+    seen[k] = y;
+    Lc[k] = Math.exp(-p.shadeK * (S[k] + 0.6 * A * Math.min(G.occ[k], 6)));
+    if (p.open > 0) { const L0 = Lc[k]; Lc[k] = L0 + (1 - L0) * 0.6 * p.open * Math.exp(-kS * G.side[k]); }
+    if (G.cm) { const m = G.cm[k]; if (m < 0) Lc[k] *= Math.max(0.05, 1 + m * 0.6); }
+    return Lc[k];
+  };
+  const light = (x, yy, z) => { const c = cellOf(G, x, yy, z); return c < 0 ? (G.cm ? 0.05 : 1) : lightAt(c); };
   const grad = (x, yy, z, out) => {
     const h = G.cs;
     out[0] = light(x + h, yy, z) - light(x - h, yy, z);

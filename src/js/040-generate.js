@@ -146,6 +146,17 @@ function woodHistory(p){
   }
   return W;
 }
+// シミュレーションの主軸（ord 0）の長さ。幹の曲線の編集（155）で、幹をどこまで主軸とみなすかに使う
+function axisLength(st, age){
+  const { T } = st, on = i => T.born[i] <= age && T.dead[i] > age;
+  let length = 0;
+  for (let i = 0; i >= 0 && on(i);) {
+    const next = T.next[i];
+    if (!(next >= 0 && T.ord[next] === 0 && on(next))) break;
+    length += Math.hypot(T.px[next] - T.px[i], T.py[next] - T.py[i], T.pz[next] - T.pz[i]); i = next;
+  }
+  return length;
+}
 // quick：スライダーをドラッグしている間の簡易表示。形の履歴を作り直す必要があるときは、履歴なしのその年の形で見せる
 function generate(p, quick = false){
   let tree;
@@ -160,6 +171,7 @@ function generate(p, quick = false){
     }
   }
   delete tree.src; delete tree.supportLimit;
+  if (!p.conifer) tree.axisLength = axisLength(simCache.st, p.age);
   if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
   if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
     clearPineForks(tree);

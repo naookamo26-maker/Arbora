@@ -21,5 +21,35 @@ for (const [sp, age] of [['ケヤキ', 25], ['マツ', 30], ['サクラ', 30], [
   const same = local === remote; ok &&= same;
   console.log(sp, age + '年', same ? '一致' : '不一致');
 }
-if (!ok) { console.error('別スレッドで作った枝メッシュが一致しません'); process.exit(1); }
-console.log('別スレッドの枝メッシュ OK');
+/* 候補の一覧：Worker（src/worker/mesh.js）をそのまま動かし、粗い絵のあとで仕上げた骨格が、はじめから作った骨格と一致するか。
+   苔も、Worker で作ったものとこのスレッドで作ったものを比べる */
+{
+  const THREE = require('three'), out = [], moss = fs.readFileSync(dir + '125-moss-geometry.js', 'utf8');
+  const W = new Function('THREE', 'postMessage', 'onmessage', code + moss + fs.readFileSync(path.join(dir, '../worker/mesh.js'), 'utf8') + '\nreturn {onmessage,P,speciesDefaults};')(THREE, m => out.push(structuredClone(m)));
+  const ask = data => { out.length = 0; W.onmessage({ data: structuredClone(data) }); const bad = out.find(m => m.error); if (bad) throw Error(bad.error); return out.slice(); };
+  const seeds = [3, 9], A = load();
+  for (const [sp, age] of [['サクラ', 20], ['マツ', 25], ['スギ', 20]]) {
+    const p = { ...A.P, ...A.speciesDefaults(sp), species: sp, age }, run = age, base = { thumb: true, leaf: true, run };
+    const rough = seeds.map(seed => ask({ ...base, id: seed, p: { ...p, seed }, rough: true }));   // 全部を粗く作ってから仕上げる
+    seeds.forEach((seed, k) => {
+      const first = rough[k][0], fine = first.last === 'later' ? ask({ ...base, id: seed, p: { ...p, seed }, rough: false })[0] : first;
+      Object.assign(A.P, p, { seed });
+      const want = structuredClone(A.generate(A.derive(A.P))), same = require('util').isDeepStrictEqual(fine.tree, want);
+      ok &&= same && fine.last === 'done' && first.seg.length > 0;
+      console.log('候補', sp, 'シード' + seed, first.last === 'later' ? '粗い絵 → 仕上げ' : '1回で仕上げ', same ? '一致' : '不一致');
+    });
+  }
+  const p = { ...A.P, ...A.speciesDefaults('スギ'), species: 'スギ', age: 40, seed: 3 };
+  Object.assign(A.P, p);
+  const Q = A.derive(A.P), t = A.generate(Q), field = Uint8Array.from({ length: 4 * 16 * 16 }, (_, i) => i * 37 % 256);
+  const args = [field, 40, 3, 4, { height: 1.8, density: 1, fullAge: 50 }];
+  ask({ id: 1, tree: structuredClone(t), p, keep: true });
+  const made = ask({ id: 2, of: 1, moss: args })[0].geo;
+  t.rig = A.windRigOf(t);
+  const local = new Function('THREE', moss + '\nreturn buildOpaqueMoss;')(THREE)(A.woodMaterialGeometry(t, Q), ...args);
+  const same = made.index.length > 0 && hash({ attributes: made.attrs, index: { count: made.index.length } }) === hash(local);
+  ok &&= same;
+  console.log('苔', same ? '一致' : '不一致');
+}
+if (!ok) { console.error('別スレッドで作った形が一致しません'); process.exit(1); }
+console.log('別スレッドの枝メッシュ・候補・苔 OK');

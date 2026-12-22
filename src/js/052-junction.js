@@ -1312,8 +1312,10 @@ function fairForkSurface(forks,pos,nor,idx,start,upper){
       if(other) around.push(other);
     }
     for(let i=cell.from;i<cell.to;i++){
-      const k=member[i], amount=amounts[k];
+      const k=member[i], v=points[k], amount=amounts[k];
       if(!amount) continue;
+      const mix=0.98*amount*(1-(upper[v]||0));
+      if(!mix){ normal.fromArray(nor,3*v).normalize().toArray(nor,3*v); continue; }
       const px=data[6*i], py=data[6*i+1], pz=data[6*i+2], nx=data[6*i+3], ny=data[6*i+4], nz=data[6*i+5];
       const cutoff=radii[k]*1.64, reach=cutoff*cutoff;
       let mx=0, my=0, mz=0, sum=0;
@@ -1330,15 +1332,14 @@ function fairForkSurface(forks,pos,nor,idx,start,upper){
           const ox=data[q+3], oy=data[q+4], oz=data[q+5];
           const cos=ox*nx+oy*ny+oz*nz;
           if(cos<0.15) continue;
-          const h=nx*x+ny*y+nz*z, w=(1-d)**3*cos*Math.exp(-18*(h/cutoff)**2);
+          const h=nx*x+ny*y+nz*z, s=1-d, w=s*s*s*cos*Math.exp(-18*h*h/reach);
           mx+=ox*w; my+=oy*w; mz+=oz*w;
           sum+=w;
         }
       }
       if(!(sum>0)) continue;
-      const v=points[k];
       mean.set(mx,my,mz).normalize();
-      normal.set(nx,ny,nz).lerp(mean,0.98*amount*(1-(upper[v]||0))).normalize().toArray(nor,3*v);
+      normal.set(nx,ny,nz).lerp(mean,mix).normalize().toArray(nor,3*v);
     }
   }
 }
