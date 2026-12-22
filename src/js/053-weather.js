@@ -34,7 +34,7 @@ function weatherWood(g,T,p,age){
     const size=r*(0.29+0.40*strength);
     const center=new THREE.Vector3(T.px[i],T.py[i],T.pz[i]).addScaledVector(outward,r*1.03);
     const roll=cherry ? smooth(p.age-a.year,1,20+12*strength) : 0;
-    const scale=cherry ? smooth(size,.023,.08)*(.28+.72*strength)*(.18+.82*roll) : 0;
+    const scale=cherry ? smooth(size,.023,.08)*(.28+.72*strength)*(.18+.82*roll)*(p.species==='サクラ' ? 1.55 : 1) : 0;
     scars.push({roll,scale,center,axis,outward,side:axis.clone().cross(outward),size,
       healing:smooth(p.age-a.year,1,36),year:a.year,weight:size*(1+strength)});
   }

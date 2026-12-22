@@ -7,7 +7,7 @@
    lenticel: 横長の皮目の色と、その下地に入れる横じわの強さ。桜の老木の画像は縦に割れているので、皮目はここで描き足す。
      marks は皮目の [横の並びの数, 縦の並びの数, 最小の半幅, 幅の広がり, 縦の倍率, 描く割合]（画素は1024px換算）、fold は横じわの深さ。ケヤキは短い皮目が細かく散る */
 const YOUNG_BARK = {
-  sakuraImage: { tone: [116, 100, 92], broad: .30, fine: .10, relief: .12, rough: .50, shrink: 1, patch: 15, lenticel: { color: [166, 118, 88], core: [78, 50, 38], wrinkle: 9, marks: [34, 62, 7, 52, 1, .46] } },
+  sakuraImage: { tone: [115, 103, 96], broad: .34, fine: .13, relief: .16, rough: .52, shrink: 1, patch: 15, lenticel: { color: [152, 122, 102], core: [86, 63, 52], wrinkle: 5, fold: .06, marks: [34, 62, 6, 40, 1, .36] } },
   matsuImage:  { tone: [126, 112, 99],  broad: .45, fine: .62, relief: .55, rough: .86, shrink: 2 },
   keyakiImage: { tone: [129, 122, 111], broad: .16, fine: .07, relief: .10, rough: .66, shrink: 1, patch: 11, lenticel: { color: [160, 126, 92], core: [132, 100, 72], wrinkle: 5, fold: .035, marks: [84, 104, 2.4, 9, .72, .5] } },
   sugiImage:   { tone: [134, 100, 78],  broad: .45, fine: .65, relief: .60, rough: .88, shrink: 2 },
@@ -128,4 +128,32 @@ function blendBark(old, young, amounts, patch = 4){
   return amounts.map(amount => ({
     map: mix(old.map, young.map, amount), normal: old.normal && mix(old.normal, young.normal, amount), orm: old.orm ? mix(old.orm, young.orm, amount) : young.orm,
   }));
+}
+// 桜の樹皮に、白っぽい地衣類の斑を薄く重ねる。樹皮の色画像と粗さだけを書き換えるので、そのまま書き出しにも入る。
+// 斑は数か所に寄せて大小を混ぜ、縁は細かく欠けさせる。割れの底には付けず、板の面だけに残す
+function paintLichen(map, orm){
+  const size = map.width, n = size * size, k = size / 1024, mask = size - 1, R = rng(9137), S = THREE.MathUtils.smoothstep;
+  const g = map.getContext('2d', { willReadFrequently: true }), px = g.getImageData(0, 0, size, size), C = px.data;
+  const noise = r => { const a = tileBlur(Float32Array.from({ length: n }, () => R() - .5), size, r, r); let s = 0; for (const v of a) s += v * v; const m = 1 / Math.sqrt(s / n); return a.map(v => v * m); };
+  const ragged = noise(Math.max(1, Math.round(5 * k))), grit = noise(1), cover = new Float32Array(n), hue = new Float32Array(n);
+  const groups = Array.from({ length: 7 }, () => [R() * size, R() * size, (50 + 90 * R()) * k]);
+  for (let s = 0; s < 64; s++) {
+    const [gx, gy, spread] = groups[s % groups.length], a = 2 * Math.PI * R(), d = spread * Math.sqrt(R()) * 1.3;
+    const cx = gx + d * Math.cos(a), cy = gy + 1.5 * d * Math.sin(a), r = (7 + 36 * R() ** 3) * k, tint = R(), lean = 2 * Math.PI * R(), wide = 1 + .5 * R();
+    for (let j = -Math.ceil(2.4 * r); j <= 2.4 * r; j++) for (let i = -Math.ceil(2.4 * r); i <= 2.4 * r; i++) {
+      const at = (Math.round(cy + j) & mask) * size + (Math.round(cx + i) & mask);
+      const u = (i * Math.cos(lean) + j * Math.sin(lean)) * wide, v = (j * Math.cos(lean) - i * Math.sin(lean)) / wide;
+      const w = 1 - S(Math.hypot(u, v) / r + .26 * ragged[at] + .1 * grit[at], .62, 1.18);
+      if (w > cover[at]) { cover[at] = w; hue[at] = tint; }
+    }
+  }
+  const G = orm && orm.getContext('2d', { willReadFrequently: true }), rough = G && G.getImageData(0, 0, size, size);
+  for (let i = 0; i < n; i++) {
+    if (!cover[i]) continue;
+    const lum = .2126 * C[4*i] + .7152 * C[4*i+1] + .0722 * C[4*i+2], w = .72 * cover[i] * S(lum, 34, 92), shade = .82 + .0022 * lum + .035 * grit[i];
+    for (let c = 0; c < 3; c++) C[4*i+c] += ([172, 173, 160][c] + [-14, 0, -20][c] * hue[i]) * shade * w - C[4*i+c] * w;
+    if (rough) rough.data[4*i+1] += (232 - rough.data[4*i+1]) * w;
+  }
+  g.putImageData(px, 0, 0);
+  if (rough) G.putImageData(rough, 0, 0);
 }

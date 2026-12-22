@@ -970,8 +970,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     if(mask.has(idx[i])||mask.has(idx[i+1])||mask.has(idx[i+2])) active.push(i);
   }
   if(!active.length) return shadeCollar();
-  // 松は上の幹・主枝・根の割れにも頂点を配る。
-  const limit=pos.length/3+(plates ? 56000 : 42000);
+  // 松は上の幹・主枝・根の割れに、桜は幹と主枝の起伏にも頂点を配る。
+  const limit=pos.length/3+(plates || cherry ? 56000 : 42000);
   // 松は縦の割れをまたぐ辺だけを細かく分け、板の面の三角形は増やさない。
   const ridged=plates && (trunk.pineMaturity||0)>.3 ? barkHeightSampler(trunk.barkName) : null;
   function crossesFissure(a,b,span){
@@ -992,7 +992,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       // 変位の重みが地面付近で弱まっても、急に粗い面には戻さない。
       const height=(pos[3*a+1]+pos[3*b+1])*.5;
       const step=grids[0].barkName==='sakura'
-        ? .043+.035*(1-w)*smooth(height,.1,.65)+.05*smooth(height,1.5,6.5)
+        ? .036+.035*(1-w)*smooth(height,.1,.65)+.05*smooth(height,1.5,6.5)
         : grids[0].barkName==='matsu'
         ? .054+.036*(1-w)+.035*smooth(pos[3*a+1]+pos[3*b+1],2,18)
         : 0.018+0.058*(1-w)+0.075*smooth(pos[3*a+1]+pos[3*b+1],4,13);
@@ -1038,8 +1038,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     limitAt[a]=Math.min(limitAt[a],span);
     limitAt[b]=Math.min(limitAt[b],span);
   }
-  // 短い辺が一つおきに並ぶ谷では、頂点ごとの上限の差が横じわになる。松の深い割れでは上限を周囲とならす。
-  if(plates) for(let pass=0;pass<4;pass++){
+  // 短い辺が一つおきに並ぶ谷では、頂点ごとの上限の差が横じわになる。松の深い割れと桜の起伏では上限を周囲とならす。
+  if(plates || cherry) for(let pass=0;pass<4;pass++){
     const sum=new Float32Array(limitAt.length), links=new Uint16Array(limitAt.length);
     for(const i of active) for(let j=0;j<3;j++){
       const a=idx[i+j], b=idx[i+(j+1)%3];
@@ -1095,11 +1095,17 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
         plates.set(v,THREE.MathUtils.lerp(plates.get(v),s.sum/s.weight,.26*s.amount));
     }
   }
+  // 画像の割れより大きい筋とこぶ（053-cherry-relief.js）。辺の短い所と地際では弱める
+  function gnarl(v,w){
+    const x=pos[3*v], y=pos[3*v+1], z=pos[3*v+2], room=1.1*limitAt[v];
+    const upright=1-smooth(Math.abs(nor[3*v+1]),.35,.8);
+    return THREE.MathUtils.clamp(strength*w*smooth(y,.02,.4)*cherryGnarl(x,y,z,upright),-room,room);
+  }
   if(cherry){
     for(const [v,w] of mask){
       const h=local.get(v)??sample(uv[2*v],uv[2*v+1]);
       const cap=Math.min(.007,.23*limitAt[v]);
-      cherry.set(v,THREE.MathUtils.clamp(strength*w*h*(cherry.get(v)??0),-cap,cap));
+      cherry.set(v,THREE.MathUtils.clamp(strength*w*h*(cherry.get(v)??0),-cap,cap)+gnarl(v,w));
     }
   }
   const displacements=plates || cherry;
@@ -1107,7 +1113,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   // 地際の既存接合面を維持し、18〜65cmの高さで共通Heightに移す。
   // ここでの補間は生成時の頂点位置だけで、材質のサンプル数は変わらない。
   if(cherry) for(const [v,w] of mask){
-    const old=THREE.MathUtils.clamp(strength*w*(legacyLocal.get(v)??legacySample(uv[2*v],uv[2*v+1])) ,-.32*limitAt[v],.32*limitAt[v]);
+    const old=THREE.MathUtils.clamp(strength*w*(legacyLocal.get(v)??legacySample(uv[2*v],uv[2*v+1])),-.32*limitAt[v],.32*limitAt[v])+gnarl(v,w);
     const blend=THREE.MathUtils.smoothstep(pos[3*v+1],.18,.65);
     cherry.set(v,THREE.MathUtils.lerp(old,cherry.get(v),blend));
   }

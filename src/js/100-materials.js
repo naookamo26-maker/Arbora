@@ -78,6 +78,7 @@ function imageBarkGet(name){
         }
         ctxN.putImageData(np,0,0);ctxO.putImageData(dst,0,0);
       }
+      if(name==='sakuraImage') paintLichen(map,orm);
       return {map,normal,orm,younger:youngBark(name,{map,normal,orm})};
     })().catch(e=>{
       console.warn('Image bark unavailable; using plain material:',name,e);

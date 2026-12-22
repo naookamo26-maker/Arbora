@@ -368,6 +368,16 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
     }
   }
   for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
+  // 最初の分かれ目だけが根元より太く見えないよう、手前の幹を少し太らせ、分かれた直後の主枝を少し絞る。
+  let fork=0;
+  while(cont[fork]>=0 && rad[cont[fork]]>.9*rad[0]) fork=cont[fork];
+  const R=rad[fork];
+  if(fork && cont[fork]>=0) for(let start=1;start<n;start++){
+    if(par[start]!==fork) continue;
+    for(let i=start,d=step(i);i>=0 && d<5*R;d+=cont[i]>=0?step(cont[i]):0,i=cont[i])
+      if(rad[i]>.35*R) rad[i]*=1-.09*mature*(1-smooth(d,2*R,5*R));
+  }
+  for(let i=fork,k=0;;i=par[i]){ rad[i]*=1+.08*mature; if(!i||k++>99) break; }
 }
 
 // 太い主枝が幹の曲がりの内側に残るとき、実際の幹の折れ線に対して出口を広げる。

@@ -1,6 +1,6 @@
 /* Moss assets are shared across generated trees and retained across rebuilds. */
 // 苔の材質。先の4つは樹皮と同じUVで、苔が割れの底から順に広がった樹皮の画像（薄い順）。最後は短い毛
-const MOSS_COVER = [.2,.45,.7,.96];
+const MOSS_COVER = [.13,.4,.68,.96];
 const MOSS_MATS = [...MOSS_COVER,0].map(()=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
 for(const m of MOSS_MATS)m.userData.faceOffset=-1;
 const mossBladeMat = MOSS_MATS.at(-1);
@@ -55,7 +55,7 @@ function mossyBarks(map,normal){
   const cover=pine?thick*.76:thick;
   const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
   for(let i=0;i<n;i++){
-   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
+   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.42*cover+.03;   // 苔の手前は、湿った土っぽい茶緑の樹皮
    for(let k=0;k<3;k++){
     const damp=bark[4*i+k]+(lum[i]*[.66,.60,.34][k]-bark[4*i+k])*stain;
     const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*tone[k];

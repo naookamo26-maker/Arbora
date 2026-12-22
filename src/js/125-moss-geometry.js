@@ -56,7 +56,7 @@ function sv(i){let v=vCache.get(i);if(v)return v;let p=new THREE.Vector3().fromB
   return {tone:Math.min(1,Math.max(0,tone)),dry:sm(sn(x*5.3+21,y*5.3+17,z*5.3+4),.62,.86)}}
  const DARK=[.78,.80,.82],LIGHT=[1.75,1.62,1.05],DRY=[1.7,1.08,1.1];
  // 苔の濃さを4段階に分け、樹皮の面に沿って切り出す。UVは樹皮と同じ。段階の境目は同じ頂点を通るので隙間が出ない
- const COVER=[.20,.36,.52,.68];
+ const COVER=[.15,.33,.51,.68];
  // 濃い所ほど厚く、こんもりと盛る。縁は樹皮の面に戻る
  const lift=(w,p)=>.0006+sm(w,.38,.85)*(.0022+.0062*sm(.65*sn(p.x*8,p.y*8,p.z*8)+.35*sn(p.x*19,p.y*19,p.z*19),.28,.72));
 function addShell(th,end){
