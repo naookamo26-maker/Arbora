@@ -1,4 +1,7 @@
 const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false));
+// 若い枝・若木の樹皮。古い樹皮と同じUVと同じ仕組みで、画像だけが違う（099-young-bark.js）。面の分け方は 085-bark-joint.js
+// 樹皮の材質。先頭が老木、後ろほど若い（085-bark-joint.js の groupBarkStages の段階）
+const BARK_MATS = [barkMat, ...[1, 2, 3].map(() => jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false)))];
 const leafMat = windPatch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), true, true);
 const MAT = { key: '' };
 // 樹皮は大きい（1024px）ので別スレッド（Worker）で作り、できたら貼り替える。その間も操作は止まらない
@@ -40,11 +43,11 @@ function imageBarkGet(name){
       const [map,normal,orm0,ao,rough]=await Promise.all([loadBarkCanvas(d.color),d.normal?loadBarkCanvas(d.normal):null,d.orm?loadBarkCanvas(d.orm):null,d.ao?loadBarkCanvas(d.ao):null,d.rough?loadBarkCanvas(d.rough):null]);
       let orm=orm0;
       if(name==='matsuImage'){
-        // Match approved preview: saturation 80%, preserving Rec.709 sRGB luma.
+        // クロマツの灰褐色に合わせ、明るい板の赤みを抑える（彩度62%）。割れの奥の赤茶は80%で残す。明るさは変えない
         const ctx=map.getContext('2d'), p=ctx.getImageData(0,0,1024,1024), a=p.data;
         for(let i=0;i<a.length;i+=4){
-          const l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2];
-          for(let c=0;c<3;c++) a[i+c]=Math.round(l+.8*(a[i+c]-l));
+          const l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], s=.8-.18*THREE.MathUtils.smoothstep(l,45,110);
+          for(let c=0;c<3;c++) a[i+c]=Math.round(l+s*(a[i+c]-l));
         }
         ctx.putImageData(p,0,0);
         orm=document.createElement('canvas');orm.width=orm.height=1024;
@@ -57,7 +60,7 @@ function imageBarkGet(name){
         }
         ctxO.putImageData(dst,0,0);
       }
-      return {map,normal,orm};
+      return {map,normal,orm,younger:youngBark(name,{map,normal,orm})};
     })().catch(e=>{
       console.warn('Image bark unavailable; using plain material:',name,e);
       imageBarkFallback.add(name);
@@ -75,7 +78,7 @@ const PLAIN_COLOR = 0xbdbdbd;
 // 画面の樹皮の色。テクスチャなしは無彩色。barkTint() は書き出し（FBX）用の本来の色なので変えない
 function setMatColors(){
   syncInnerBark(trunk?.geometry);
-  barkMat.color.copy(P.textures ? barkTint() : new THREE.Color(PLAIN_COLOR));
+  for(const m of BARK_MATS) m.color.copy(P.textures ? barkTint() : new THREE.Color(PLAIN_COLOR));
   leafMat.color.set(P.textures ? 0xffffff : PLAIN_COLOR);
   U.uPlain.value = P.textures ? 0 : 1;
   syncMossMaterial();
@@ -83,6 +86,7 @@ function setMatColors(){
 function barkTint(){
   return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
 }
+const BARK_NORMAL={keyakiImage:.48,sugiImage:.48};
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
@@ -90,7 +94,7 @@ function applyTextures(){
   const key = [P.textures, P.species, bark2Name(), blooming, photo].join('|');
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
-  for (const [mat, kind, rough, ns] of [[barkMat, 'bark', 0.9, 1], [leafMat, 'leaf', 0.7, 0.5]]) {
+  for (const [mat, kind, rough, ns] of [...BARK_MATS.map(m => [m, 'bark', 0.9, 1]), [leafMat, 'leaf', 0.7, 0.5]]) {
     for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!surfaceTextures.has(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
     if(P.textures && kind==='leaf' && blooming){
@@ -100,11 +104,11 @@ function applyTextures(){
     }
     if (P.textures && kind === 'bark' && bark2Name()) {
       // 樹種ごとの専用の樹皮（1024px、実寸に合わせて貼る）。一度作った樹種は使い回す
-      const B = bark2Get(bark2Name());
+      const set = bark2Get(bark2Name()), k = BARK_MATS.indexOf(mat), B = k ? set?.younger?.[k - 1] : set;
       if (B) {
         const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = bark2Name()==='sakuraAtlas' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
         mat.map=tex(B.map,true);
-        if(B.normal){mat.normalMap=tex(B.normal); const strength=(bark2Name()==='keyakiImage'||bark2Name()==='sugiImage') ? .48 : 1;mat.normalScale.setScalar(strength);}
+        if(B.normal){mat.normalMap=tex(B.normal);mat.normalScale.setScalar(BARK_NORMAL[bark2Name()]??1);}
         if(B.orm){const orm=tex(B.orm);mat.roughnessMap=orm;mat.roughness=1;mat.aoMap=orm;}
         else mat.roughness=.89;
       }
@@ -145,6 +149,7 @@ const WIRE = new Map([
   [barkMat, wireFade(windPatch(new THREE.MeshBasicMaterial(wireOpt), false))],
   [leafMat, wireFade(windPatch(new THREE.MeshBasicMaterial({ ...wireOpt, side: THREE.DoubleSide }), true))],
 ]);
+for (const m of BARK_MATS) WIRE.set(m, WIRE.get(barkMat));
 // 表示専用。保存データとFBX用のbarkMatには触れない。
 const uvChecker = {cells:0, material:null};
 function checkerTexture(){
@@ -169,11 +174,11 @@ function checkerTexture(){
 }
 function syncInnerBark(geo){
   const enabled=!!(geo?.attributes?.color && P.textures);
-  if(barkMat.vertexColors!==enabled){barkMat.vertexColors=enabled; barkMat.needsUpdate=true;}
+  for(const m of BARK_MATS) if(m.vertexColors!==enabled){m.vertexColors=enabled; m.needsUpdate=true;}
 }
 function displayedWoodMaterial(geo){
   syncInnerBark(geo);
-  if(!uvChecker.cells) return barkMat;
+  if(!uvChecker.cells) return geo?.groups?.length ? BARK_MATS : barkMat;
   // The checker diagnoses the original repeating layout, not the packed export UV.
   // Allocate the optional attribute only when the diagnostic view is first used.
   const repeat=geo?.userData.barkAtlas?.repeat;
@@ -198,15 +203,19 @@ const wirePlain = wireFade(new THREE.MeshBasicMaterial(wireOpt));
 // 線が面に埋もれないよう、ワイヤーフレームの間は面を少し奥へずらす（polygonOffset）
 function wireTargets(){
   const list = [];
-  scene.traverse(o => { if (o.visible && o.isMesh && o !== ground && !o.userData.noWire && o.material && o.material.isMeshStandardMaterial) list.push(o); });
+  scene.traverse(o => { if (o.visible && o.isMesh && o !== ground && !o.userData.noWire && [o.material].flat()[0]?.isMeshStandardMaterial) list.push(o); });
   return list;
 }
 function setFaceOffset(on){
-  for (const o of wireTargets()) { const m = o.material; if (m.polygonOffset !== on) { m.polygonOffset = on; m.polygonOffsetFactor = on ? 1 : 0; m.polygonOffsetUnits = on ? 1 : 0; } }
+  // userData.faceOffset：もとから手前へずらしている材質（樹皮に重なる薄い苔）
+  for (const o of wireTargets()) for (const m of [o.material].flat()) {
+    const shift = (m.userData.faceOffset || 0) + (on ? 1 : 0);
+    if (m.polygonOffsetFactor !== shift) { m.polygonOffset = shift !== 0; m.polygonOffsetFactor = m.polygonOffsetUnits = shift; }
+  }
 }
 function drawWireframe(){
   const list = wireTargets(), saved = list.map(o => o.material), bg = scene.background, sv = sky.visible, gv = ground.visible, ac = renderer.autoClear;
-  list.forEach(o => { o.material = WIRE.get(o.material) || wirePlain; });
+  list.forEach(o => { o.material = WIRE.get([o.material].flat()[0]) || wirePlain; });
   scene.background = null; sky.visible = ground.visible = false; renderer.autoClear = false;
   renderer.shadowMap.needsUpdate = false;
   renderer.render(scene, camera);

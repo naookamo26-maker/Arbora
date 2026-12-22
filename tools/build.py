@@ -21,7 +21,7 @@
   JS はつなげて1つの <script type="module"> になるので、ファイル同士は同じスコープを共有する
   （import / export は使わない）。ファイルの順番がそのまま実行順。
   131-mesh-worker.js の MESH_WORKER の行には、枝のメッシュを作る Worker のソース
-  （three.js ＋ src/js の 01x〜08x ＋ src/worker/mesh.js）を文字列で埋め込む。
+  （three.js ＋ src/js の 01x〜08x と 125（苔の形）＋ src/worker/mesh.js）を文字列で埋め込む。
   01x〜08x には画面（document・scene など）に触る処理を置かないこと（Worker で動かすため）。
 
 オフライン版の決まりごと（Teams などの埋め込み表示で動かすため。変えないこと）:
@@ -41,11 +41,11 @@ WORKER_MARK = 'const MESH_WORKER = null; // build:mesh-worker\n'
 
 
 def mesh_worker(three=None, embedded='', packed=None):
-    # 枝のメッシュを作る Worker のソース（131-mesh-worker.js）。画面に依存しない 01x〜08x の生成処理と
+    # 枝のメッシュを作る Worker のソース（131-mesh-worker.js）。画面に依存しない 01x〜08x・125 の生成処理と
     # src/worker/mesh.js をつなげる。本体は three に CDN の URL を入れ、読み込み方は実行時に選ぶ
     # （モジュール Worker で import、だめなら three.js を取ってきて通常の Worker に埋め込む）。
     # オフライン版は three.js を埋め込んだ通常の Worker。
-    core = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')) if re.match(r'0[1-8]', p.name))
+    core = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')) if re.match(r'0[1-8]|125', p.name))
     w = {'src': embedded + core + (SRC / 'worker/mesh.js').read_text()}
     if three: w = {'three': three, **w}
     if packed: w['packed'] = packed

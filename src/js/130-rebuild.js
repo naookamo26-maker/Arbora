@@ -1,5 +1,5 @@
 
-// 生成は「骨格（このスレッド）→ 枝のメッシュ（Worker、131-mesh-worker.js）→ 葉・影（このスレッド）」の順。
+// 生成は「骨格（このスレッド）→ 枝と苔のメッシュ（Worker、131-mesh-worker.js）→ 葉・影（このスレッド）」の順。
 // メッシュを待つ間も画面は動く。待っている間に次の生成が始まったら、古い結果は捨てて null を返す。
 // それまでは前の木を表示したままにし、tree も完成してから入れ替える。
 let buildRun = 0;
@@ -17,7 +17,10 @@ async function rebuild(){
   const t0 = performance.now();
   const Q = derive(P);
   const mossSpec={enabled:P.mossEnabled && P.mossDensity>0 && P.age>15,name:BARK2_OF[P.species],height:P.mossHeight,density:P.mossDensity/100,age:P.age,seed:P.seed};
-  const next = generate(Q);
+  // 候補の一覧（165）から選んだ木は、候補の絵を作ったときの骨格をそのまま使う。待つ間も画面は動く
+  const ready = typeof candidates !== 'undefined' && !playback ? await candidates.skeleton() : null;
+  if (run !== buildRun) return null;
+  const next = ready || generate(Q);
   next.rig = windRigOf(next);   // 風の骨（幹と主枝）
   const t1 = performance.now();
   busy(true, '枝のメッシュを作成中…');
@@ -35,10 +38,10 @@ async function rebuild(){
     if (!meshBuilder.inWorker) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
     if (run !== buildRun) return null;
   }
-  const geo = await meshBuilder.build(next, Q);
+  const geo = await meshBuilder.build(next, Q, mossSpec.enabled);
   if (run !== buildRun) { geo.dispose(); return null; }
   let mossGeometry=null;
-  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}const {name,age,seed,height,density}=mossSpec;const field=mossBarkField(name,age,a);mossGeometry=buildOpaqueMoss(geo,field,age,seed,4*height/1.8,{height,density,uvScale:name==="matsu"?8.6:8,fullAge:name==="matsu"?60:50});}catch(e){console.warn("Moss generation skipped",e)}}
+  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}const {name,age,seed,height,density}=mossSpec;const field=mossBarkField(name,age,a);mossGeometry=await meshBuilder.moss(geo,field,age,seed,4*height/1.8,{height,density,fullAge:name==="matsu"?60:50});}catch(e){console.warn("Moss generation skipped",e)}}
   if(run!==buildRun){geo.dispose();mossGeometry?.dispose();return null;}
   const t2 = performance.now();
   tree = next;

@@ -898,6 +898,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   for(const [v,d] of collars) point(v).add(d).toArray(pos,3*v);
   unfoldForks(pos,idx,start,blend,forks,upper);
+  if(trunk.barkName==='matsu') filletForks(pos,idx,start,blend,forks,upper);
   if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
   const soil=grids.find(g=>g.ring)?.ground;
   // 接地線を固定し、幹の共有輪と地下には影響させない。
@@ -1311,8 +1312,10 @@ function fairForkSurface(forks,pos,nor,idx,start,upper){
       if(other) around.push(other);
     }
     for(let i=cell.from;i<cell.to;i++){
-      const k=member[i], amount=amounts[k];
+      const k=member[i], v=points[k], amount=amounts[k];
       if(!amount) continue;
+      const mix=0.98*amount*(1-(upper[v]||0));
+      if(!mix){ normal.fromArray(nor,3*v).normalize().toArray(nor,3*v); continue; }
       const px=data[6*i], py=data[6*i+1], pz=data[6*i+2], nx=data[6*i+3], ny=data[6*i+4], nz=data[6*i+5];
       const cutoff=radii[k]*1.64, reach=cutoff*cutoff;
       let mx=0, my=0, mz=0, sum=0;
@@ -1329,21 +1332,60 @@ function fairForkSurface(forks,pos,nor,idx,start,upper){
           const ox=data[q+3], oy=data[q+4], oz=data[q+5];
           const cos=ox*nx+oy*ny+oz*nz;
           if(cos<0.15) continue;
-          const h=nx*x+ny*y+nz*z, w=(1-d)**3*cos*Math.exp(-18*(h/cutoff)**2);
+          const h=nx*x+ny*y+nz*z, s=1-d, w=s*s*s*cos*Math.exp(-18*h*h/reach);
           mx+=ox*w; my+=oy*w; mz+=oz*w;
           sum+=w;
         }
       }
       if(!(sum>0)) continue;
-      const v=points[k];
       mean.set(mx,my,mz).normalize();
-      normal.set(nx,ny,nz).lerp(mean,0.98*amount*(1-(upper[v]||0))).normalize().toArray(nor,3*v);
+      normal.set(nx,ny,nz).lerp(mean,mix).normalize().toArray(nor,3*v);
     }
   }
 }
 
 // 分岐の急な折れを隣接面の向きから検出し、局所的に頂点を再配置する。
 // 各頂点の隣接点は閉じた面の巻き順から一度ずつ集める。
+// 主枝の付け根の下側は、幹から枝の下面へ一続きの浅い弧でつなぐ。
+// 押し出しと枝襟の後に残る丸いあごと、その下のくぼみを、枝の太さの範囲でならす。股の上側は動かさない。
+function filletForks(pos,idx,start,blend,forks,upper){
+  const zones=[], smooth=THREE.MathUtils.smoothstep;
+  for(const {origin,axis,R,r,h,dir} of forks) if(axis)
+    zones.push({r,c:origin.clone().addScaledVector(axis,h-.9*r).addScaledVector(dir,1.05*R)});
+  if(!zones.length) return;
+  const slot=new Int32Array(pos.length/3).fill(-1), list=[], weight=[], rings=[];
+  for(let i=start;i<idx.length;i++){
+    const v=idx[i];
+    if(slot[v]!==-1) continue;
+    slot[v]=-2;
+    let w=0;
+    for(const {c,r} of zones){
+      const d=Math.hypot(pos[3*v]-c.x,pos[3*v+1]-c.y,pos[3*v+2]-c.z);
+      if(d<2.5*r) w=Math.max(w,1-smooth(d,.9*r,2.5*r));
+    }
+    w*=1-upper[v];
+    if(w>.004){ slot[v]=list.length; list.push(v); weight.push(w); rings.push([]); }
+  }
+  for(let i=start;i<idx.length;i+=3) for(let j=0;j<3;j++){
+    const k=slot[idx[i+j]];
+    if(k>=0) rings[k].push(idx[i+(j+1)%3]);
+  }
+  const next=new Float64Array(3*list.length);
+  for(let pass=0;pass<45;pass++){
+    for(let k=0;k<list.length;k++){
+      const v=list[k], ring=rings[k];
+      let x=0,y=0,z=0;
+      for(const u of ring){ x+=pos[3*u]; y+=pos[3*u+1]; z+=pos[3*u+2]; }
+      const w=.5*weight[k], m=ring.length;
+      next[3*k]=pos[3*v]+(x/m-pos[3*v])*w;
+      next[3*k+1]=pos[3*v+1]+(y/m-pos[3*v+1])*w;
+      next[3*k+2]=pos[3*v+2]+(z/m-pos[3*v+2])*w;
+    }
+    for(let k=0;k<list.length;k++) for(let j=0;j<3;j++) pos[3*list[k]+j]=next[3*k+j];
+  }
+  for(const v of list) blend.add(v);
+}
+
 function unfoldForks(pos,idx,start,blend,forks,upper){
   if(!forks.length) return;
   const nearby=new Set(), seen=new Uint8Array(pos.length/3);

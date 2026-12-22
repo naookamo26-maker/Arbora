@@ -452,3 +452,64 @@ function steerPineLimbs({n,px,py,pz,dx,dy,dz,par,cont,kids,rad}){
     dx[i]=d.x;dy[i]=d.y;dz[i]=d.z;
   }
 }
+
+// 太い枝や幹が1つの節だけで急に折れると、同じ太さの管を継いだように見える。
+// 曲がりの半径が太さの約6倍より小さい節を、前後の節と一緒に少しずつ寄せて丸める。
+// 折れの向きと枝の行き先は残し、側枝は付け根と同じだけ動かす。付け根・先端・細い枝は変えない。
+function easeThickTurns(tree,guided){
+  const {n,px,py,pz,par,dx,dy,dz,cont,rad,broken}=tree;
+  const smooth=THREE.MathUtils.smoothstep;
+  const moved=new Float64Array(3*n);
+  let any=false;
+  for(let start=0;start<n;start++){
+    if(start ? cont[par[start]]===start : guided) continue;
+    const nodes=start ? [par[start],start] : [start];
+    for(let i=cont[start];i>=0;i=cont[i]) nodes.push(i);
+    const last=nodes.length-1;
+    if(last<3 || rad[start]<.03) continue;
+    const X=nodes.map(i=>[px[i],py[i],pz[i]]);
+    const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+    // 地際の向きは根張りの断面と合わせてあるので、最初の節間は動かさない。
+    const first=start ? 1 : 2;
+    for(let pass=0;pass<24;pass++){
+      const next=X.map(q=>q.slice());
+      let change=0;
+      for(let k=first;k<last;k++){
+        const i=nodes[k], w=smooth(rad[i],.03,.075);
+        if(!w || broken?.has(i)) continue;
+        const a=X[k-1],b=X[k],c=X[k+1], l=dist(a,b), r=dist(b,c);
+        if(Math.min(l,r)<1e-5) continue;
+        let dot=0;
+        for(let j=0;j<3;j++) dot+=(b[j]-a[j])*(c[j]-b[j]);
+        const angle=Math.acos(Math.max(-1,Math.min(1,dot/(l*r))));
+        const limit=Math.max(.22,Math.min(.6,(l+r)/2/(6*rad[i])));
+        if(angle<=limit) continue;
+        const pull=.5*w*(1-limit/angle), t=l/(l+r);
+        for(let j=0;j<3;j++) next[k][j]=b[j]+(a[j]+(c[j]-a[j])*t-b[j])*pull;
+        change=Math.max(change,dist(next[k],b));
+      }
+      for(let k=first;k<last;k++) X[k]=next[k];
+      if(change<1e-4) break;
+    }
+    nodes.forEach((i,k)=>{
+      if(k<first) return;
+      moved[3*i]=X[k][0]-px[i]; moved[3*i+1]=X[k][1]-py[i]; moved[3*i+2]=X[k][2]-pz[i];
+      any ||= !!(moved[3*i]||moved[3*i+1]||moved[3*i+2]);
+    });
+  }
+  if(!any) return;
+  // 側枝の鎖は、付け根の節が動いた分だけ平行に移す。続きの節は自分の動きだけを使う。
+  const carry=new Float64Array(3*n);
+  for(let i=1;i<n;i++){
+    const q=par[i], chain=cont[q]===i;
+    for(let j=0;j<3;j++) carry[3*i+j]=carry[3*q+j]+(chain ? 0 : moved[3*q+j]);
+  }
+  for(let i=1;i<n;i++){
+    px[i]+=carry[3*i]+moved[3*i]; py[i]+=carry[3*i+1]+moved[3*i+1]; pz[i]+=carry[3*i+2]+moved[3*i+2];
+  }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l<1e-6 || !(carry[3*i]||carry[3*i+1]||carry[3*i+2]||moved[3*i]||moved[3*i+1]||moved[3*i+2]||moved[3*q]||moved[3*q+1]||moved[3*q+2])) continue;
+    dx[i]=x/l; dy[i]=y/l; dz[i]=z/l;
+  }
+}
