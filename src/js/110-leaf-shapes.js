@@ -67,10 +67,32 @@ const LEAFSET=Array.from({length:9},(_,i)=>{
  const c=[lean*.42,.45],uv=([u,v])=>[Math.min(1,Math.max(0,.5+u*1.28)),v];
  return {p,uv:p.map(uv),c,cuv:uv(c)};
 });
-// wk：輪郭の幅の倍率。葉は主脈で少し折れ、先が反って垂れる
-function drawLeaf(S, L, m, wk, v){
+// ケヤキの葉。側脈の先が前を向いた歯になり、先は長くとがる。側脈の間は少しふくらむ（1枚あたり三角形50枚）
+const TOOTHED=Array.from({length:5},(_,i)=>{
+ const r=rng(611+i*37), n=8, w=.325+.04*r(), peak=.80+.10*r(), lean=(r()-.5)*.05, uv=([x,y])=>[Math.min(1,Math.max(0,.5+x*1.28)),Math.min(1,y)];
+ const half=y=>w*Math.sin(Math.PI*Math.min(1,y)**peak)**.72*(1-.20*y*y), side=[];
+ for(const s of [1,-1]){
+  const edge=[[0,0,0]];
+  for(let k=0;k<n;k++){
+   const y=.085+.86*(k+.012*s)/n, top=Math.min(.97,y+.075), x=half(top);
+   edge.push([s*(x+.028*(1-.5*y))+lean*y,top+.018,0], [s*Math.max(.012,x-.016)+lean*y,top+.030,.010]);   // 歯の先、すぐ上の切れ込み
+  }
+  side.push([s,edge]);
+ }
+ const mid=Array.from({length:n+1},(_,k)=>[lean*k/n*.9,k/n*.93,-.008]), tip=[lean,1.02,0], tris=[];
+ for(const [s,edge] of side){
+  const face=(a,b,c)=>tris.push(s>0?[a,b,c]:[a,c,b]);
+  for(let k=0;k<n;k++){ const [e,t,q]=[edge[2*k],edge[2*k+1],edge[2*k+2]]; face(mid[k],e,t); face(mid[k],t,mid[k+1]); face(mid[k+1],t,q); }
+  face(mid[n],edge[2*n],tip);
+ }
+ return tris.map(t=>({p:t,uv:t.map(uv)}));
+});
+// wk：輪郭の幅の倍率。葉は主脈で少し折れ、先が反って垂れる。toothed：歯のある葉
+function drawLeaf(S, L, m, wk, v, toothed){
   const at = (x, y) => V3(x * wk, y, 0.16 * Math.abs(x) - 0.13 * y * y).applyMatrix4(m), uvOf = (x, y) => [.5 + x * 1.28, y];
-  if (L === 0) {
+  if (L === 0 && toothed) {
+    for (const { p, uv } of toothed) S.tri(...p.map(([x, y, z]) => V3(x * wk, y, .16 * Math.abs(x) - .13 * y * y + z).applyMatrix4(m)), ...uv);
+  } else if (L === 0) {
     const c = at(...v.c), n = v.p.length;
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; S.tri(c, at(...v.p[i]), at(...v.p[j]), v.cuv, v.uv[i], v.uv[j]); }
   } else if (L === 1) {
@@ -83,7 +105,7 @@ function drawLeaf(S, L, m, wk, v){
 }
 /* 葉の付いた小枝。葉は互い違いに左右へ開き、小枝の面（葉の面）を空へ向けて並ぶ（葉のモザイク）。
    main：軸の長さと葉の数。sides：横に出る短い枝 [軸上の位置, 左右, 長さ, 葉の数] */
-function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge }){
+function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge, toothed }){
   const R = rng(seed), stems = [], units = [], kinds = [];
   const shoot = (o, ang, length, n) => {
     const d = V3(Math.sin(ang), Math.cos(ang), -droop), at = t => o.clone().addScaledVector(d, t * length).add(V3(0, 0, -droop * length * t * t * 0.4));
@@ -102,8 +124,8 @@ function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge }){
   };
   shoot(V3(), 0, main[0], main[1]);
   for (const [t, sd, length, n] of sides) shoot(V3(0, main[0] * t, -droop * main[0] * t * (1 + 0.4 * t)), sd * 0.85, length, n);
-  const kindOf = new Map(units.map((m, i) => [m, LEAFSET[kinds[i]]]));
-  return sprigGeo(stems, units, (S, L, m) => drawLeaf(S, L, m, wk, kindOf.get(m)), 1, LEAFSET[0].uv[0], merge);
+  const kindOf = new Map(units.map((m, i) => [m, [LEAFSET[kinds[i]], toothed && TOOTHED[kinds[i] % TOOTHED.length]]]));
+  return sprigGeo(stems, units, (S, L, m) => drawLeaf(S, L, m, wk, ...kindOf.get(m) ?? []), 1, LEAFSET[0].uv[0], merge);
 }
 
 /* ---------- 桜の花 ----------
@@ -303,7 +325,7 @@ function cedarSprigGeo(){
 
 const SPRIGS = {
   // ケヤキ：葉は長さ約6cm。2列に並んだ細かな小枝が平たく広がる
-  'ケヤキ': () => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7] }),
+  'ケヤキ': () => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7], toothed: true }),
   // サクラ：葉は長さ約9cmで幅広。短い枝に集まり、やや垂れる
   'サクラ': () => leafSprigGeo({ main: [3, 9], sides: [[.18, 1, 1.5, 4], [.42, -1, 1.4, 4]], wk: .74, petiole: .2, droop: .18, seed: 23 }),
   'マツ': pineShootGeo,

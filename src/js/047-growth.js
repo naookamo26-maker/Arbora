@@ -212,13 +212,13 @@ function formRootCollar(grid,roots,pos,R,strength,load){
   }
 }
 
-// 桜と松の老木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
+// 桜・松・ケヤキの成木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
 // 接合部を平滑化した後の頂点に使う。筋は根の向きから立ち上がり、広く空いた所には短い筋を足す。
 function fluteTrunk(trunk,grids,pos,vertices){
   const R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep, TAU=2*Math.PI;
   // 松は樹皮が厚いぶん谷を浅く、筋を広くとる。板の割れより大きな、根から続く起伏だけを受け持つ。
   const pine=trunk.barkName==='matsu';
-  const strength=(pine ? .62*(trunk.pineSupport||0) : trunk.cherryShoulder||0)*smooth(R,.1,.26);
+  const strength=(pine ? .62*(trunk.pineSupport||0) : trunk.flute||0)*smooth(R,.1,.26);
   if(!strength) return null;
   const wrap=a=>a-TAU*Math.round(a/TAU);
   // 同じ木では常に同じ揺れになるよう、根の向きから値を作る。
