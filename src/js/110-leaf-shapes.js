@@ -110,10 +110,10 @@ function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge }){
    長さ約27cmの小枝に、4〜5輪の花束が5か所。花は直径約4cm、花柄は約2.5cm（ソメイヨシノの実寸）。
    画像は小枝と花柄・花弁・雄しべを横に並べた1枚（アルファなし）。花弁の輪郭と先の切れ込みはメッシュで表す */
 const petalUV=(u,v)=>[(1+(.04+.92*u))/3,.035+.93*v], TWIG_UV=[.08,.5], STEM_UV=[.25,.5];
-// 手元の花弁1枚（三角形12枚）。[横, 根元から先, 高さ]。縁を中央より高くして浅い椀形にし、輪郭も丸くつなぐ
+// 手元の花弁1枚（三角形12枚）。[横, 根元から先, 高さ]。縁を中央より高くして浅い椀形にする。輪郭は中ほどが一番広く、先へ細まる◇寄りの楕円
 const PETAL=(()=>{
-  const half=[[.27,.42,.15],[.385,.68,.30],[.315,.90,.40],[.135,1,.39]];
-  const pts=[[0,0,0],[0,.38,.04],[0,.70,.12],[0,.93,.29],...half,...half.map(([u,v,h])=>[-u,v,h])];   // 根元・中央2点・切れ込み・右の縁・左の縁
+  const half=[[.20,.25,.09],[.365,.54,.24],[.27,.82,.35],[.09,1,.37]];
+  const pts=[[0,0,0],[0,.36,.04],[0,.68,.13],[0,.94,.30],...half,...half.map(([u,v,h])=>[-u,v,h])];   // 根元・中央2点・切れ込み・右の縁・左の縁
   const right=[[0,1,4],[1,5,4],[1,2,5],[2,6,5],[2,7,6],[2,3,7]], tris=[...right,...right.map(([a,b,c])=>[a,c>3?c+4:c,b>3?b+4:b])];
   // 花弁の中の法線は、隣り合う面の平均でなめらかにつなぐ
   const P3=pts.map(([u,v,h])=>V3(v,h,u)), nor=pts.map(()=>V3());
@@ -137,7 +137,10 @@ function drawFlower(S, L, m){
   for(let j=0;j<5;j++){
     const a=2*Math.PI*j/5;
     if(L===1){
-      S.tri(c,at(a+.52,.98,.21),at(a-.52,.98,.21),petalUV(.5,.055),petalUV(.85,.85),petalUV(.15,.85));
+      // 花弁1枚を、根元・左右・先の4点の◇にする
+      const l=at(a-.57,.70,.22),r=at(a+.57,.70,.22),tip=at(a,1.08,.33);
+      S.tri(c,tip,l,petalUV(.5,.055),petalUV(.5,.96),petalUV(.1,.55));
+      S.tri(c,r,tip,petalUV(.5,.055),petalUV(.9,.55),petalUV(.5,.96));
       continue;
     }
     const turn=new THREE.Matrix4().makeRotationY(-a).premultiply(m), P=PETAL.P3.map(p=>p.clone().applyMatrix4(turn)), n=PETAL.nor.map(v=>v.clone().transformDirection(turn));
