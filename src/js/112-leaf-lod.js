@@ -166,6 +166,7 @@ function colorLeaves(){
     c.setHSL(hsl.h - 0.035 * Math.max(t, 0) + 0.012 * Math.max(-t, 0) + (q[0] + wl * (R()-0.5)) * P.leafVar * 0.6,
       THREE.MathUtils.clamp(hsl.s + 0.06 * t + (q[1] + wl * (R()-0.5)) * P.leafVar, 0, 1),
       THREE.MathUtils.clamp(hsl.l * (1 + 0.28 * t) + (q[2] + wl * (R()-0.5)) * P.leafVar * 1.5, 0, 1));
+    if(P.species==='マツ'){ c.lerp(base,.45); c.r/=base.r; c.g/=base.g; c.b/=base.b; }   // 葉の色は画像に入っているので、差だけを掛ける。房ごとの明暗は控えめにする
     if(P.species==='サクラ' && P.blossom) c.setRGB(1-0.03*(q[2]+0.5),0.925+q[1]*0.14,0.955+q[1]*0.07+q[2]*0.04);
     if(P.species==='サクラ' && P.blossom && ao){
       // 花の塊の下側と奥は、まわりの花の照り返しで赤みのある陰になる

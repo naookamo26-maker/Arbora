@@ -43,11 +43,20 @@ function imageBarkGet(name){
       const [map,normal,orm0,ao,rough]=await Promise.all([loadBarkCanvas(d.color),d.normal?loadBarkCanvas(d.normal):null,d.orm?loadBarkCanvas(d.orm):null,d.ao?loadBarkCanvas(d.ao):null,d.rough?loadBarkCanvas(d.rough):null]);
       let orm=orm0;
       if(name==='matsuImage'){
-        // クロマツの灰褐色に合わせ、赤みを抑える（彩度は明るい板で32%、割れの奥で60%）。残した色も赤紫から灰茶へ寄せる。明るさは変えない
-        const ctx=map.getContext('2d'), p=ctx.getImageData(0,0,1024,1024), a=p.data;
+        // クロマツの灰黒色に合わせ、赤みを抑える（彩度は明るい板で32%、割れの奥で50%）。剥がれたばかりの赤い面だけは色を少し多く残す。
+        // 縦の割れは、形の側で面が落ち込む位置（086 の pineFissure）に合わせて暗い茶色に沈める
+        const ctx=map.getContext('2d'), p=ctx.getImageData(0,0,1024,1024), a=p.data, S=THREE.MathUtils.smoothstep;
+        const cells=256, crack=new Float32Array(cells*cells);
+        for(let y=0,i=0;y<cells;y++) for(let x=0;x<cells;x++,i++) crack[i]=BARK2.pineFissure((x+.5)/cells,-(y+.5)/cells,.017);
+        const crackAt=(x,y)=>{
+          const fx=x/4-.375, fy=y/4-.375, x0=Math.floor(fx), y0=Math.floor(fy), tx=fx-x0, ty=fy-y0, m=cells-1;
+          const at=(i,j)=>crack[(j&m)*cells+(i&m)];
+          return (at(x0,y0)*(1-tx)+at(x0+1,y0)*tx)*(1-ty)+(at(x0,y0+1)*(1-tx)+at(x0+1,y0+1)*tx)*ty;
+        };
         for(let i=0;i<a.length;i+=4){
-          const l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], s=.60-.28*THREE.MathUtils.smoothstep(l,45,110);
-          for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*[1.01,1.01,.94][c]));
+          const k=i/4, l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], fresh=S((a[i]-a[i+2])/(l+1),.55,.95), s=.50-.24*S(l,45,110)+.14*fresh;
+          const c=crackAt(k%1024,Math.floor(k/1024)), shade=c*(1-.45*S(l,95,165)), dark=.72*(1-.62*shade);
+          for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*dark*[1,1,.97-.12*shade][c]));
         }
         ctx.putImageData(p,0,0);
         orm=document.createElement('canvas');orm.width=orm.height=1024;
@@ -58,7 +67,16 @@ function imageBarkGet(name){
           dst.data[i+1]=.299*rr[i]+.587*rr[i+1]+.114*rr[i+2];
           dst.data[i+2]=0;dst.data[i+3]=255;
         }
-        ctxO.putImageData(dst,0,0);
+        // 割れの底は形の側が落ち込むので、法線画像の傾きを弱め、つやを消す（斜めから見た底に白い点が光るのを防ぐ）
+        const ctxN=normal.getContext('2d'), np=ctxN.getImageData(0,0,1024,1024), N=np.data, O=dst.data;
+        for(let k=0;k<N.length/4;k++){
+          const i=4*k, c=crackAt(k%1024,Math.floor(k/1024));
+          let x=(N[i]/127.5-1)*(1-.45*c), y=(N[i+1]/127.5-1)*(1-.45*c);
+          const l=Math.hypot(x,y), m=Math.min(1,.72/Math.max(l,1e-6));x*=m;y*=m;
+          N[i]=(x+1)*127.5;N[i+1]=(y+1)*127.5;N[i+2]=(Math.sqrt(1-x*x-y*y)+1)*127.5;
+          O[i]*=1-.35*c;O[i+1]=Math.max(O[i+1],170+70*c);
+        }
+        ctxN.putImageData(np,0,0);ctxO.putImageData(dst,0,0);
       }
       return {map,normal,orm,younger:youngBark(name,{map,normal,orm})};
     })().catch(e=>{
@@ -86,12 +104,35 @@ function setMatColors(){
 function barkTint(){
   return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
 }
-const BARK_NORMAL={keyakiImage:.48,sugiImage:.48};
+/* 松の枝先の画像。針葉・軸・冬芽は1つの材質なので、1枚に並べて塗り分ける（桜の花の画像と同じ考え方。透過は使わない）。
+   左の4分の3が針葉で、色味の違う3列。基部は葉鞘の淡い茶、先はわずかに黄ばむ。右端は下半分が若い軸の赤茶、上半分が冬芽の白。
+   ここに葉の色まで入れておき、小枝ごとの色ムラ（112 の colorLeaves）はこの画像への倍率として掛ける */
+const pineLeafMaps=new Map();
+function pineLeafMap(){
+  if(pineLeafMaps.has(P.leafColor)) return pineLeafMaps.get(P.leafColor);
+  const c=document.createElement('canvas'), size=256, g=c.getContext('2d'), R=rng(77);
+  c.width=c.height=size;
+  const mix=(hex,to,k)=>'#'+new THREE.Color(hex).lerp(new THREE.Color(to),k).getHexString();
+  const tones=[mix(P.leafColor,'#26402a',.55),mix(P.leafColor,'#2f4a2c',.3),mix(P.leafColor,'#6d7c40',.25)];
+  tones.forEach((tone,k)=>{
+    const f=g.createLinearGradient(0,size,0,0);
+    f.addColorStop(0,'#6f5e48');f.addColorStop(.04,'#6f5e48');f.addColorStop(.09,mix(tone,'#223a22',.25));f.addColorStop(.5,tone);f.addColorStop(.93,mix(tone,'#93a05a',.16));f.addColorStop(1,'#8f8450');
+    g.fillStyle=f;g.fillRect(k*size/4,0,size/4,size);
+  });
+  for(let i=0;i<150;i++){g.fillStyle=R()<.5?'rgba(255,255,230,.05)':'rgba(0,20,0,.06)';g.fillRect(Math.floor(.75*size*R()),0,1+Math.floor(2*R()),size*.93);}
+  g.fillStyle='#d9d0c0';g.fillRect(.75*size,0,size/4,size/2);
+  g.fillStyle='#5d4738';g.fillRect(.75*size,size/2,size/4,size/2);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+  pineLeafMaps.set(P.leafColor,t);surfaceTextures.add(t);
+  return t;
+}
+const BARK_NORMAL={matsuImage:1.3,keyakiImage:.48,sugiImage:.48};
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
   const photo = !blooming && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim';   // 広葉樹だけが法線・粗さの画像を持つ
-  const key = [P.textures, P.species, bark2Name(), blooming, photo].join('|');
+  const pine = P.species==='マツ';
+  const key = [P.textures, P.species, bark2Name(), blooming, photo, pine ? P.leafColor : ''].join('|');
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
   for (const [mat, kind, rough, ns] of [...BARK_MATS.map(m => [m, 'bark', 0.9, 1]), [leafMat, 'leaf', 0.7, 0.5]]) {
@@ -114,7 +155,7 @@ function applyTextures(){
       }
     } else if(P.textures && kind==='leaf'){
       const leaf=BARK2_OF[P.species];
-      mat.map=surfaceTexture(leaf+'-leaf.jpg',true);
+      mat.map=pine ? pineLeafMap() : surfaceTexture(leaf+'-leaf.jpg',true);
       if(photo){
         mat.normalMap=surfaceTexture(leaf+'-leaf-normal.png',false);
         mat.normalScale.setScalar(.36);
