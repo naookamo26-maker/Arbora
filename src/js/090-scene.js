@@ -19,7 +19,8 @@ const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6f8f45, 0.15); scene.add(hemi
 // The background is generated imagery; an inferred linear probe supplies indirect light.
 const HDRIS = { '晴れ時々くもりの空': 'sky-clouds.jpg', '草原の昼': 'sky-meadow.jpg', 'なだらかな丘': 'sky-hills.jpg', '内蔵の空（HDRIなし）': '' };
 const envProbe = new THREE.LightProbe(); envProbe.intensity = P.envLight; scene.add(envProbe);
-const ENV = { tex: null, rot: 0, status: '' };
+const ENV = { tex: null, rot: 0, status: '', backgroundIntensity: 1 };
+const SKY_BACKGROUND_INTENSITY = { 'sky-clouds.jpg': 1.60, 'sky-meadow.jpg': 1.30, 'sky-hills.jpg': 1.30 };
 // 球に空を描いてキューブマップにし、ライトプローブへまとめる。
 // HDRI の太陽は画面の太陽（影を落とす平行光源）と二重にならないよう明るさを頭打ちにし、
 // 太陽の方角が画面の太陽と合うように回す。地面側は草地の色を半分混ぜる
@@ -104,6 +105,8 @@ async function setHDRI(name){
     if(req!==hdrReq){tex.dispose();background.dispose();return;}
     const a=analyzeHDR(tex);ENV.tex?.dispose();ENV.background?.dispose();
     ENV.tex=tex;ENV.background=background;
+    // Display exposure only: the light probe continues to use the unmodified image.
+    ENV.backgroundIntensity=SKY_BACKGROUND_INTENSITY[file] ?? 1;
     envMat.uniforms.map.value=tex;envMat.uniforms.useMap.value=1;
     envMat.uniforms.rot.value=0;envMat.uniforms.clampL.value=a.clampL;envMat.uniforms.scale.value=a.scale*1.08; // lift diffuse shadow fill without changing the sun or exposure
     ENV.status=name;
@@ -118,8 +121,8 @@ let refreshEnvStatus = () => {};
 // 背景に HDRI を出すかどうか（出さないときは従来の空のグラデーション）
 function applyBackground(){
   const on = P.hdriBg && envMat.uniforms.useMap.value > 0.5 && ENV.tex;
-  if(on){scene.background=ENV.background;scene.backgroundIntensity=1;scene.backgroundRotation.set(0,0,0);}
-  else applyTheme();
+  if(on){scene.background=ENV.background;scene.backgroundIntensity=ENV.backgroundIntensity;scene.backgroundRotation.set(0,0,0);}
+  else {scene.backgroundIntensity=1;applyTheme();}
   sky.visible = false;
 }
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
