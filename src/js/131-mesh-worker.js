@@ -70,9 +70,8 @@ const startMeshWorker = (() => {
 })();
 const meshBuilder = (() => {
   let worker = null, failed = !MESH_WORKER, seq = 0, job = null;
-  const local = (t, Q) => woodMaterialGeometry(t,Q);
   // このスレッドで作る。骨格の表示を先に描かせてから始める
-  const runLocal = j => requestAnimationFrame(() => setTimeout(() => { try { j.resolve(local(j.t, j.Q)); } catch (e) { j.reject(e); } }, 0));
+  const runLocal = j => requestAnimationFrame(() => setTimeout(() => { try { j.resolve(j.local()); } catch (e) { j.reject(e); } }, 0));
   function fail(){
     failed = true;
     meshWorkerInfo.status = '途中で止まりました（このスレッドで作ります）';
@@ -91,13 +90,14 @@ const meshBuilder = (() => {
     const d = e.data;
     if (!job || d.id !== job.id) return;
     const j = job; job = null;
+    if (d.error && !j.t) { j.reject(new Error(d.error)); return; }   // 苔だけの失敗。木は苔なしで完成させる
     if (d.error) { console.error(d.error); job = j; fail(); return; }
     const g = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(d.geo.attrs)) g.setAttribute(k, new THREE.BufferAttribute(a.array, a.itemSize, a.normalized));
     if (d.geo.index) g.setIndex(new THREE.BufferAttribute(d.geo.index, 1));
     for (const gr of d.geo.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
     g.userData = d.geo.userData;
-    Object.assign(j.t, revive(d.tree));
+    if (d.tree) Object.assign(j.t, revive(d.tree));
     j.resolve(g);
   }
   async function ensureWorker(){
@@ -117,19 +117,31 @@ const meshBuilder = (() => {
     if (worker) { worker.terminate(); worker = null; }
     j.reject(BUILD_CANCELLED);
   }
-  function build(t, Q){
+  // keep：続けて苔を作るので、Worker に枝のメッシュを控えさせる
+  let kept = null;
+  function build(t, Q, keep = false){
     cancel();
+    kept = null;
     return new Promise((resolve, reject) => {
-      const j = job = { id: ++seq, t, Q, resolve, reject };
+      const j = job = { id: ++seq, t, local: () => woodMaterialGeometry(t, Q), resolve: g => { kept = { id: j.id, wood: g }; resolve(g); }, reject };
       ensureWorker().then(w => {
         if (job !== j) return;   // 待っている間に中止・次の生成
         if (!w) { job = null; runLocal(j); return; }
         const send = { ...t };
         delete send.rig;   // 関数を含むので送らない（Worker で作り直す）
-        try { w.postMessage({ id: j.id, tree: send, p: P }); }
+        try { w.postMessage({ id: j.id, tree: send, p: P, keep }); }
         catch (e) { console.error(e); fail(); }
       });
     });
   }
-  return { build, cancel, get inWorker(){ return !failed; } };
+  // build で作った枝のメッシュ wood に付く苔（125）。args は buildOpaqueMoss の2つ目以降の引数
+  function moss(wood, ...args){
+    return new Promise((resolve, reject) => {
+      const j = job = { id: ++seq, local: () => buildOpaqueMoss(wood, ...args), resolve, reject };
+      if (!worker || kept?.wood !== wood) { job = null; runLocal(j); return; }
+      try { worker.postMessage({ id: j.id, of: kept.id, moss: args }); }
+      catch (e) { console.error(e); fail(); }
+    });
+  }
+  return { build, moss, cancel, get inWorker(){ return !failed; } };
 })();
