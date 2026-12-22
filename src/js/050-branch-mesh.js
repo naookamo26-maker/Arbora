@@ -31,7 +31,9 @@ function rootBasis(T, p){
     const slope=Math.hypot(T.px[i],T.pz[i])/Math.max(maxR,T.py[i]);
     pineRoom=1-THREE.MathUtils.smoothstep(slope,.42,.72);
   }
-  return { pineAge, pineRoom, load, supports };
+  // 太さのそろったケヤキの根だけ、先を細くして土へ潜らせる（055 の tuckRootTips）
+  const rootTuck=p.species==='ケヤキ' ? THREE.MathUtils.smoothstep(maxR,.06,.2) : 0;
+  return { pineAge, pineRoom, load, supports, rootTuck };
 }
 // 根元の張り出しの強さ（樹種 × スライダー × 樹齢）。0.01 以下なら張り出しなし（growRoots に FL を渡さない）
 function flareStrength(p){
@@ -115,7 +117,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const mainBranch=(q,c)=>RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) ||
     (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
   const secondaryMin=Math.max(.025,maxR*.11);
-  const {pineAge,pineRoom,load,supports}=rootBasis(T,p);
+  const {pineAge,pineRoom,load,supports,rootTuck}=rootBasis(T,p);
   const pineSupport=pineAge*pineRoom*Math.min(1,p.growthRelief??1);
   // 3より上は緩やかに増やし、極端な断面の反転を避ける。
   const knob=p.knobby??1;
@@ -180,7 +182,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         pts.length = 0; pts.push(...out); rs.length = 0; rs.push(...ro);
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
-        FL = { F, h, R0, lob, yB, yF, pineAge, pineRoom, supports, load }; FL0 = FL;
+        FL = { F, h, R0, lob, yB, yF, pineAge, pineRoom, supports, load, rootTuck }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
         if (p.roots) { FL.roots = growRoots(T, p, FL); FL.ribs = FL.roots.filter(rt => rt.y0).map(rt => {
           const v = rt.pts[rt.flare && rt.handle ? rt.handle : Math.min(3,rt.pts.length-1)];
@@ -792,6 +794,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   g.setIndex(idx);
   if(p.veteran) veteranSurface(g,T);
   else if(cherryAge || pineAge) weatherWood(g,T,p,cherryAge||pineAge);
+  else if(p.species==='ケヤキ') weatherWood(g,T,p,.8*THREE.MathUtils.smoothstep(p.age,24,55));
   for(const [j,w] of T.broken || []) if(w.snag){
     const outward=V(j).sub(V(T.par[j])).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),0.85);
     (g.userData.snagViews??=[]).push({center:V(j),outward,size:T.rad[j]*2});

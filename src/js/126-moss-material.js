@@ -70,6 +70,8 @@ function mossyBarks(map,normal){
 }
 // 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
 const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.95};
+// 苔の付く量の倍率。なめらかなケヤキの樹皮には薄くまばらに付ける
+const MOSS_AMOUNT={keyaki:.74};
 const mossHeightCache=new Map();
 function mossBarkField(name,age,assets){
  if(name==='matsu')return assets.height;

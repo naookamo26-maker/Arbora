@@ -87,6 +87,30 @@ for(const seed of [7,12,27,42]){
 }
 console.log('マツの外根の再入・肩と分岐位置の維持 OK');
 
+// ケヤキの根の先は、平面経路と分岐を保ったまま細くなり、太いまま土へ潜らない。
+for(const seed of [7,12,17,42]){
+  const R=.38,p=derive({...P,...speciesDefaults('ケヤキ'),species:'ケヤキ',seed,age:50,groundRelief:0});
+  const grow=rootTuck=>growRoots({rad:[R]},p,{pineAge:0,supports:[],rootTuck});
+  const before=grow(0), after=grow(1), byId=new Map(after.map(r=>[r.id,r]));
+  assert.equal(after.length,before.length);
+  let thinner=0,mains=0;
+  after.forEach((r,i)=>{
+    if(r.surfaceFork) assert.ok(r.pts[0].distanceTo(byId.get(r.parent).pts[r.forkRow])<1e-6);
+    r.pts.forEach((v,j)=>{
+      const u=before[i].pts[j];
+      assert.equal(v.x,u.x);
+      assert.equal(v.z,u.z);
+      assert.ok(Number.isFinite(v.y) && r.rs[j]>0 && r.rs[j]<=before[i].rs[j]+1e-9);
+    });
+    if(!r.y0) return;
+    // 土へ入る所（背が最後に地表を切る所）の太さを比べる
+    const entry=q=>{let k=-1;q.pts.forEach((v,j)=>{if(v.y+.84*q.rs[j]>0) k=j;else if(k>=0 && j>k+3) return;});return q.rs[k];};
+    mains++; if(entry(r)<.75*entry(before[i])) thinner++;
+  });
+  assert.ok(thinner>=.75*mains,'根の先が細くならない '+seed+' '+thinner+'/'+mains);
+}
+console.log('ケヤキの根の先細り・平面経路と分岐位置の維持 OK');
+
 // 桜の成熟側根が親根を横切るとき、方位と子孫接合を補正し、若木には適用しない。
 const guide=new Function('THREE',code+'\nreturn guideCherryForks;')(THREE);
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
