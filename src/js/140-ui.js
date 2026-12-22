@@ -242,12 +242,8 @@ $('save').onclick=()=>{
 const treeTop=()=>{ let t=0; if(tree) for(const y of tree.py) t=Math.max(t,y); return t; };
 function viewFrom(axis){
   const distance=camera.position.distanceTo(controls.target);
-  const damping=controls.enableDamping;
-  controls.enableDamping=false;
-  controls.update();
   camera.position.set(...axis).setLength(distance).add(controls.target);
   controls.update();
-  controls.enableDamping=damping;
 }
 const views={
   fit:()=>{ if(tree) frameTree(treeTop()); },

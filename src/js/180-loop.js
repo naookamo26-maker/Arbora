@@ -43,7 +43,7 @@ function sigOf(){
   for (const [n, u] of Object.entries(U)) if (n !== 'uTime' && n !== 'uBones') vec(u.value);
   return h;
 }
-// カメラの動き：前に描いたときとの差のいちばん大きい値。慣性で止まりかけの細かな動きまで追わないよう、別に測る
+// カメラの動き：前に描いたときとの差のいちばん大きい値。中身の指紋とは別に測る
 const lastCam = new Float64Array(32).fill(NaN);
 function camDelta(save){
   camera.updateMatrixWorld();
