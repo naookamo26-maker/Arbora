@@ -144,3 +144,19 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   }
   console.log('以前の葉の大きさの換算 OK');
 }
+{
+  // 自動保存・戻す：別の樹種の状態から読み込んでも、保存していない値（根の本数・色）が前の樹種のまま残らない
+  const a=fresh();
+  for(const species of ['マツ','スギ','ケヤキ','サクラ']){
+    Object.assign(a.P,{species},a.speciesDefaults(species));
+    const want=JSON.stringify(a.P), text=a.treeProject.snapshot();
+    for(const from of ['サクラ','マツ']){
+      const b=fresh();
+      Object.assign(b.P,{species:from},b.speciesDefaults(from));
+      b.treeProject.load(text);
+      assert.equal(JSON.stringify(b.P),want,from+'→'+species);
+      assert.equal(b.treeProject.snapshot(),text);
+    }
+  }
+  console.log('樹種をまたぐ自動保存の復元 OK');
+}

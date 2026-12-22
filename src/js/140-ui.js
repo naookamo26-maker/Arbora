@@ -112,10 +112,10 @@ slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
 slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
 resetButton(sizeUI,['heightScale','widthScale','density']);
 const dataUI=K.section(generateUI,'編集データ',{open:false});
-dataUI.append(K.el('p',{className:'hint',textContent:'幹・樹冠・根の編集は樹種ごと・シードごとに残ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
+dataUI.append(K.el('p',{className:'hint',textContent:'幹と樹冠の編集は樹種ごと、主根の編集はシードごとに残ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
 const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',async()=>{
   if(!await K.ask(P.species+'の全シードの根・幹・樹冠の編集を消しますか？',{ok:'消す',danger:true})) return;
-  treeProject.clear();
+  treeProject.clear(); SK.discard(P.species);
   applyTreeChange();
 });
 if(!isMobile()) K.button(dataUI,'最初からやり直す（自動保存を消す）',()=>editHistory.reset());
@@ -223,6 +223,7 @@ projectFile.onchange=async()=>{
   } catch {
     return K.tell('樹形を読み込めませんでした。JSONの内容とバージョンを確認してください。');
   }
+  SK.discard(P.species);
   applyTreeChange(true);
   $('msg').textContent=file.name+' を開きました';
 };
@@ -243,12 +244,8 @@ $('save').onclick=()=>{
 const treeTop=()=>{ let t=0; if(tree) for(const y of tree.py) t=Math.max(t,y); return t; };
 function viewFrom(axis){
   const distance=camera.position.distanceTo(controls.target);
-  const damping=controls.enableDamping;
-  controls.enableDamping=false;
-  controls.update();
   camera.position.set(...axis).setLength(distance).add(controls.target);
   controls.update();
-  controls.enableDamping=damping;
 }
 const views={
   fit:()=>{ if(tree) frameTree(treeTop()); },
@@ -272,6 +269,8 @@ $('detailbtn').onclick=()=>{
 };
 $('helpbtn').onclick=()=>$('help').showModal();
 $('cancelbuild').onclick=()=>cancelBuild();
+
+$('autosavehelp').textContent=isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。';
 
 syncOptions();
 UI.setMode('generate');

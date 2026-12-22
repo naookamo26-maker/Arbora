@@ -122,9 +122,12 @@ body.bare #view{inset:0;width:100%;height:100%}
   :root{--top:44px;--rail:0px;--side:0px;--foot:24px;--tabs:54px}
   /* 3Dビューは引き出したシートの上だけに描く（--sheet は 140-ui.js がシートの高さを入れる） */
   #view{top:calc(var(--top) + var(--foot) + var(--candtop));bottom:calc(var(--tabs) + var(--sheet,0px));height:calc(100% - var(--top) - var(--foot) - var(--candtop) - var(--tabs) - var(--sheet,0px))}
-  #topbar{gap:8px;padding:0 8px}
-  #topbar h1{font-size:16px}
-  #topbar .group button{padding:0 10px}
+  /* 幅390pxで全部のボタンが文字の切れない幅で収まるように詰める */
+  #topbar{gap:6px;padding:0 8px}
+  #topbar h1{font-size:14px;padding-right:0}
+  #topbar .group{flex:none;gap:4px}
+  #topbar .group button:not(.icon){padding:0 7px;font-size:12px}
+  #topbar button.icon{width:30px}
   #statusbar{top:var(--top);bottom:auto;height:var(--foot);border-top:0;border-bottom:1px solid var(--line);gap:10px;padding:0 10px;font-size:11px}
   #detailbtn{flex:none;min-height:24px;padding:0 10px;font-size:11px}
   #statusbar:has(#busy.on) #treeMetrics{display:none}
@@ -141,6 +144,7 @@ body.bare #view{inset:0;width:100%;height:100%}
   #inspector.closed #pages{display:none}
   #pages{padding:0 12px 16px}
 }
+@media(max-width:379px){#topbar h1{display:none}}
 /* 最近のシード（145-history.js） */
 .chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 8px}
 .chips[hidden]{display:none}

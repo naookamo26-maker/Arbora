@@ -71,24 +71,8 @@ const TC = (() => {
     const masks=keys.map(k=>trunkWeights(points,k,+radius.value/100));
     return points.map((_,j)=>P.trunkPins.includes(j)?0:Math.max(...masks.map(m=>m[j])));
   }
-  const undo=[], redo=[];
-  const snapshot=()=>JSON.stringify([P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve,P.trunkPins,P.trunkProfile]);
-  function remember(state=snapshot()){
-    undo.push(state);
-    if(undo.length>60) undo.shift();
-    redo.length=0;
-  }
-  function restore(from,to){
-    if(drag || !from.length) return;
-    selected.clear(); to.push(snapshot());
-    [P.trunkCurve,P.trunkCurveRest,P.trunkLocal,P.useTrunkCurve,P.trunkPins,P.trunkProfile]=JSON.parse(from.pop());
-    redraw(); refresh(); schedule(false); msg('幹の編集履歴を反映しました');
-  }
-  $('tcundo').onclick=()=>restore(undo,redo);
-  $('tcredo').onclick=()=>restore(redo,undo);
   $('tcflatten').onclick=()=>{
     if(!P.trunkLocal || drag) return;
-    remember();
     P.trunkCurve=P.trunkCurve.map((q,i)=>q.map((v,k)=>+(v-P.trunkLocal[i][k]).toFixed(6)));
     P.trunkLocal=null;
     redraw(); regrow(); msg('全体の曲がりを残して局所調整を解除しました');
@@ -115,7 +99,6 @@ const TC = (() => {
     if(!next.some((p,i)=>p.some((v,k)=>Math.abs(v-old[i][k])>1e-6))){
       msg('直線上の点は、先にドラッグして曲げてください'); return;
     }
-    remember();
     if(layer.value==='local') P.trunkLocal=next.map((p,i)=>p.map((v,k)=>
       +(v-old[i][k]+(P.trunkLocal?.[i][k]||0)).toFixed(6)));
     P.trunkCurve=next;
@@ -135,7 +118,7 @@ const TC = (() => {
       return q;
     });
     if(JSON.stringify(next)===JSON.stringify(P.trunkProfile)) return;
-    remember(); P.trunkProfile=next;
+    P.trunkProfile=next;
     redraw(); regrow(); msg('選択点の値を隣の点まで滑らかにつなぎます');
   };
   function redraw(){
@@ -146,8 +129,6 @@ const TC = (() => {
       $(id).textContent=!values.size?'—':values.size>1?'混在':k?value+'°':(100+value)+'%';
     }
     action.disabled=!!drag;
-    $('tcundo').disabled=!undo.length || !!drag;
-    $('tcredo').disabled=!redo.length || !!drag;
     $('tcflatten').disabled=!P.trunkLocal || !!drag || !!P.trunkPins.length;
     for(const id of ['tcadd','tcdel','tcstraight','tcnow']) $(id).disabled=!!drag || (id!=='tcadd' && !!P.trunkPins.length);
     const a = P.trunkCurve; if (!a) return;
@@ -188,9 +169,9 @@ const TC = (() => {
     const i = pick(e); if (i < 0) return;
     e.stopImmediatePropagation(); e.preventDefault();
     if(action.value==='pin'){
-      remember();
       P.trunkPins=P.trunkPins.includes(i)?P.trunkPins.filter(k=>k!==i):[...P.trunkPins,i];
       msg(P.trunkPins.length?'紫の点は固定中。全体のリセットや点の削除は固定解除後に行えます。':'固定を解除しました');
+      editHistory.record();   // 木は作り直さないが、固定も1手として残す
       redraw(); return;
     }
     if(P.trunkPins.includes(i)){ msg('「固定・解除」で固定を外せます'); return; }
@@ -200,7 +181,7 @@ const TC = (() => {
     const q = P.trunkCurve[i], n = camera.getWorldDirection(new THREE.Vector3());
     drag = { i, multi, already, x:e.clientX, y:e.clientY, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(q[0], q[1], q[2])), moved: false };
     if(!onRay(e,drag.plane)){drag=null;return;}
-    Object.assign(drag,{id:e.pointerId,start:hit.clone(),before:snapshot(),points:P.trunkCurve,
+    Object.assign(drag,{id:e.pointerId,start:hit.clone(),points:P.trunkCurve,
       local:P.trunkLocal,detail:layer.value==='local',weights:groupWeights(i)});
     controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; redraw();
   }, true);
@@ -225,7 +206,6 @@ const TC = (() => {
       if(e.type==='pointercancel'?!drag.already:drag.already) selected.delete(drag.i);
       msg(selected.size+'点を選択中。水色の点をドラッグして移動します');
     }
-    if(drag.moved) remember(drag.before);
     const moved = drag.moved; drag = null; controls.enabled = true; canvas.style.cursor = hover > 0 ? 'grab' : ''; redraw();
     if (moved) { regrow(); msg(P.trunkCurveMode==='guide' ? 'カーブに沿って育て直しました' : '枝葉を保って幹を曲げました'); }
   };
@@ -233,7 +213,6 @@ const TC = (() => {
 
   $('tcadd').onclick = () => {
     const a = P.trunkCurve; if (a.length >= 10) { msg('点は10個までです'); return; }
-    remember();
     const c = curveOf(a); let bi = 0, bl = -1;
     for (let i = 0; i < a.length - 1; i++) { const l = Math.hypot(a[i+1][0] - a[i][0], a[i+1][1] - a[i][1], a[i+1][2] - a[i][2]); if (l > bl) { bl = l; bi = i; } }
     if(P.trunkProfile){
@@ -255,21 +234,29 @@ const TC = (() => {
     // 先端の点を残し、両隣を結ぶ線からのずれがいちばん小さい途中の点を消す
     let bi = a.length - 1, bd = Infinity;
     for (let i = 1; i < a.length - 1; i++) { const p0 = a[i-1], p1 = a[i+1], q = a[i], m = [0, 1, 2].map(k => (p0[k] + p1[k]) / 2), d = Math.hypot(q[0] - m[0], q[1] - m[1], q[2] - m[2]); if (d < bd) { bd = d; bi = i; } }
-    selected.clear(); remember(); if(P.trunkLocal) P.trunkLocal.splice(bi,1);
+    selected.clear(); if(P.trunkLocal) P.trunkLocal.splice(bi,1);
     P.trunkProfile?.splice(bi,1);
     a.splice(bi, 1); if (P.trunkCurveRest) P.trunkCurveRest.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
   };
-  $('tcstraight').onclick = () => { remember(); P.trunkLocal=null; const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
-  $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; remember(); P.trunkLocal=null; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('カーブを作ったときの形に戻しました'); };
+  $('tcstraight').onclick = () => { P.trunkLocal=null; const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
+  $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; P.trunkLocal=null; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('カーブを作ったときの形に戻しました'); };
   $('tcoff').onclick = () => { P.useTrunkCurve = false; refresh(); schedule(false); close(); $('msg').textContent = '幹のカーブを使わずに育てています。描いたカーブは残っています'; };
   $('tcclose').onclick = () => close();
 
   function open(){
     selected.clear(); action.value="move";
-    SK.close(); undo.length=redo.length=0;
-    if (!P.trunkCurve) { P.trunkCurve = fromTree(); P.trunkCurveRest = P.trunkCurve.map(q => q.slice()); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
+    SK.close();
+    const made=!P.trunkCurve;
+    if (made) { P.trunkCurve = fromTree(); P.trunkCurveRest = P.trunkCurve.map(q => q.slice()); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
     else msg(P.useTrunkCurve ? '' : 'いまはカーブを使っていません。点を動かすと、カーブに沿って育て直します');
     open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcShow(); redraw();
+    if(made) editHistory.amend();
+  }
+  // 戻す・やり直すのあと：選択を外して描き直す。カーブを作る前まで戻ったら編集を終える
+  function synced(){
+    if(!open_) return;
+    if(!P.trunkCurve){ close(); return; }
+    selected.clear(); redraw();
   }
   function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').classList.remove('on'); }
   const alerts=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({
@@ -283,5 +270,5 @@ const TC = (() => {
     $('tccontacts').hidden=!points.length;
     $('tccontacts').textContent='赤い点は主枝が干渉する可能性のある位置です（'+points.length+'か所）';
   }
-  return { open, close, redraw, contacts };
+  return { open, close, redraw, contacts, synced, get dragging(){ return !!drag; } };
 })();
