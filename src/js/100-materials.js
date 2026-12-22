@@ -10,7 +10,7 @@ function bark2Get(name){ return name ? imageBarkGet(name) : null; }
 const IMAGE_BARK = {
   matsuImage:{color:'pine-color.jpg',normal:'pine-normal.jpg',ao:'pine-ao.jpg',rough:'pine-roughness.jpg'},
   sakuraImage:{color:'sakura-basecolor.jpg',normal:'sakura-normal.png',orm:'sakura-orm.png'},
-  keyakiImage:{color:'keyaki-photo.jpg',normal:'keyaki-photo-normal.png'},
+  keyakiImage:{color:'keyaki-basecolor.jpg',normal:'keyaki-normal.png',orm:'keyaki-orm.png'},
   sugiImage:{color:'sugi-photo.jpg',normal:'sugi-photo-normal.png'}
 };
 const bark2Name = () => {
@@ -126,7 +126,7 @@ function pineLeafMap(){
   pineLeafMaps.set(P.leafColor,t);surfaceTextures.add(t);
   return t;
 }
-const BARK_NORMAL={matsuImage:1.3,keyakiImage:.48,sugiImage:.48};
+const BARK_NORMAL={matsuImage:1.3,sugiImage:.48};
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;

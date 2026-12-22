@@ -4,11 +4,12 @@
    tone: 若い樹皮の平均の色（sRGB 0〜255）/ broad: 大きな色むらを残す割合 / fine: 細かな模様を残す割合
    relief: 法線の凹凸を残す割合 / rough: 粗さの平均 / shrink: 模様の縮め方（2 で半分の大きさ。若いほど割れが細かい樹種）
    patch: 中間の画像で、残る古い樹皮のまとまりの大きさ（画素）
-   lenticel: 横長の皮目の色と、その下地に入れる横じわの強さ。桜の老木の画像は縦に割れているので、皮目はここで描き足す */
+   lenticel: 横長の皮目の色と、その下地に入れる横じわの強さ。桜の老木の画像は縦に割れているので、皮目はここで描き足す。
+     marks は皮目の [横の並びの数, 縦の並びの数, 最小の半幅, 幅の広がり, 縦の倍率, 描く割合]（画素は1024px換算）、fold は横じわの深さ。ケヤキは短い皮目が細かく散る */
 const YOUNG_BARK = {
-  sakuraImage: { tone: [116, 100, 92], broad: .30, fine: .10, relief: .12, rough: .50, shrink: 1, patch: 15, lenticel: { color: [166, 118, 88], core: [78, 50, 38], wrinkle: 9 } },
+  sakuraImage: { tone: [116, 100, 92], broad: .30, fine: .10, relief: .12, rough: .50, shrink: 1, patch: 15, lenticel: { color: [166, 118, 88], core: [78, 50, 38], wrinkle: 9, marks: [34, 62, 7, 52, 1, .46] } },
   matsuImage:  { tone: [126, 112, 99],  broad: .45, fine: .62, relief: .55, rough: .86, shrink: 2 },
-  keyakiImage: { tone: [116, 106, 94],  broad: .55, fine: .45, relief: .45, rough: .80, shrink: 1 },
+  keyakiImage: { tone: [129, 122, 111], broad: .16, fine: .07, relief: .10, rough: .66, shrink: 1, patch: 11, lenticel: { color: [160, 126, 92], core: [132, 100, 72], wrinkle: 5, fold: .035, marks: [84, 104, 2.4, 9, .72, .5] } },
   sugiImage:   { tone: [134, 100, 78],  broad: .45, fine: .65, relief: .60, rough: .88, shrink: 2 },
 };
 // 端がつながったまま、横 rx・縦 ry の範囲で平均する（縦横それぞれ2回）
@@ -33,17 +34,16 @@ function tileBlur(src, size, rx, ry){
 }
 // 桜の横長の皮目。縁が盛り上がり、中央は暗い筋になる。幹の周方向（画像の横）へ並べ、端はつなげる。
 // 戻り値は1画素ごとの量（rim：縁まで含む皮目、core：中央の筋、height：盛り上がり、wrinkle：下地の細かな横じわ）
-function lenticels(size){
+function lenticels(size, [columns, rows, least, spread, tall, share]){
   const n = size * size, k = size / 1024, R = rng(4127), mask = size - 1;
   const rim = new Float32Array(n), core = new Float32Array(n), height = new Float32Array(n), S = THREE.MathUtils.smoothstep;
   const grain = Float32Array.from({ length: n }, () => R() - .5), fold = tileBlur(grain, size, Math.round(26 * k), 1), broad = tileBlur(grain, size, Math.round(60 * k), Math.round(5 * k));
   const level = src => { let sum = 0; for (const v of src) sum += v * v; const g = 1 / Math.sqrt(sum / n); return src.map(v => v * g); };
   const fine = level(fold), wide = level(broad), wrinkle = fine.map((v, i) => .7 * v + .45 * wide[i]);
-  const columns = 34, rows = 62;
   for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
     const cx = (x + .5 * (y & 1) + R()) * size / columns, cy = (y + .15 + .7 * R()) * size / rows;
-    const a = (7 + 52 * R() ** 2.4) * k, b = (2.1 + 2.3 * R()) * k * (a > 26 * k ? 1.25 : 1), tilt = .16 * (R() - .5), lift = .6 + .4 * R(), show = R();
-    if (show > .46) continue;
+    const a = (least + spread * R() ** 2.4) * k, b = (2.1 + 2.3 * R()) * tall * k * (a > 26 * k ? 1.25 : 1), tilt = .16 * (R() - .5), lift = .6 + .4 * R(), show = R();
+    if (show > share) continue;
     for (let j = -Math.ceil(b * 2 + a * .1); j <= b * 2 + a * .1; j++) for (let i = -Math.ceil(a * 1.3); i <= a * 1.3; i++) {
       const v = j - tilt * i, q = (i / a) ** 2 + (v / b) ** 2;
       if (q > 1.7) continue;
@@ -69,7 +69,7 @@ function youngBark(name, { map, normal, orm }){
   const color = read(map), C = color.px.data, clamp = x => Math.max(0, Math.min(255, x));
   const lum = new Float32Array(n);
   for (let i = 0; i < n; i++) lum[i] = .2126 * C[4*i] + .7152 * C[4*i+1] + .0722 * C[4*i+2];
-  const marks = Y.lenticel && lenticels(size), lent = marks ? marks.rim : new Float32Array(n);
+  const marks = Y.lenticel && lenticels(size, Y.lenticel.marks), lent = marks ? marks.rim : new Float32Array(n);
   for (let c = 0; c < 3; c++) {
     const src = new Float32Array(n); let mean = 0;
     for (let i = 0; i < n; i++) mean += src[i] = C[4*i+c];
@@ -88,7 +88,7 @@ function youngBark(name, { map, normal, orm }){
     for (let i = 0; i < n; i++) {
       let x = (d[4*i] / 127.5 - 1) * Y.relief, y = (d[4*i+1] / 127.5 - 1) * Y.relief;
       if (marks) { // 皮目の盛り上がりと横じわの傾き（画像の上が +V）
-        const row = i - i % size, col = i % size, at = j => 1.5 * marks.height[j] + .10 * marks.wrinkle[j];
+        const row = i - i % size, col = i % size, at = j => 1.5 * marks.height[j] + (Y.lenticel.fold ?? .10) * marks.wrinkle[j];
         const right = row + (col + 1) % size, left = row + (col + size - 1) % size, up = (i + n - size) % n, down = (i + size) % n;
         x -= .5 * (at(right) - at(left)); y -= .5 * (at(up) - at(down));
         const l = Math.hypot(x, y); if (l > .85) { x *= .85 / l; y *= .85 / l; }

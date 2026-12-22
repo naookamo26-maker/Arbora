@@ -912,7 +912,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   profile.clear();
   if(soil && !soil.rock) supportRootForks(grids,pos,blend,soil);
   if(soil && !soil.rock && collar && trunk.pineMaturity) liftPineRoots(trunk,soil,pos,idx,start,blend,grids);
-  if(collar && (trunk.cherryShoulder || (trunk.barkName==='matsu' && trunk.pineSupport))){
+  if(collar && (trunk.flute || (trunk.barkName==='matsu' && trunk.pineSupport))){
     const flutes=fluteTrunk(trunk,grids,pos,adj.keys());
     // 稜の曲線は残し、頂点ごとのむらだけを軽くならす。
     if(flutes){
@@ -943,7 +943,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
   relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile,
-    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.cherryShoulder>.05) ? soil : null,trunk.cherryShoulder ? .3 : 1.5);
+    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.flute>.05) ? soil : null,trunk.flute ? .3 : 1.5);
   // 裾の法線と周辺の平均法線との差だけを強調。樹皮の再計算後にも反映する。
   const accent=new Map();
   if(relief.size){
@@ -1567,7 +1567,7 @@ function barkHeightSampler(name){
     const mean=height.reduce((sum,h)=>sum+h,0)/height.length;
     const sigma=Math.sqrt(height.reduce((sum,h)=>sum+(h-mean)**2,0)/height.length);
     // 皮目中心の低振幅な若木を成木と同じ大きさまで正規化しない。
-    const amplitude={matsu:.0056,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0028,sugi:.0035}[name];
+    const amplitude={matsu:.0056,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0023,sugi:.0035}[name];
     const scale=amplitude/Math.max(1e-6,sigma);
     barkHeightCache.set(name,height.map(h=>THREE.MathUtils.clamp((h-mean)*scale,-3*amplitude,3*amplitude)));
   }

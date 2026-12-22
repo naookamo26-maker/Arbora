@@ -705,7 +705,9 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       if(p.species==='サクラ') trunkGrid.cherryHeight=BARK2.materialName('sakura',p.age);
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
-        if(cherryAge) trunkGrid.cherryShoulder=maturity*cherryAge;
+        if(cherryAge) trunkGrid.cherryShoulder=trunkGrid.flute=maturity*cherryAge;
+        // ケヤキは根の背を浅い筋として幹へ延ばす。谷は桜より浅く、なめらかにする。
+        if(p.species==='ケヤキ') trunkGrid.flute=.62*THREE.MathUtils.smoothstep(p.age,16,60)*(p.growthRelief??1);
         formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)),load);
         FL.exits=new Map(trunkGrid.collar?.sectors.map(s=>[s.root,s]));
       }
