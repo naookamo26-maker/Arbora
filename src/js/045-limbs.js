@@ -571,10 +571,85 @@ function openPineLoops({n,px,py,pz,par,dx,dy,dz,rad}){
   }
 }
 
+// クロマツらしい枝ぶり。幹を1本通し、幹から出た枝は、付け根で少し立ち上がったあと横へ伸びて段になり、
+// 小枝の先だけが上を向く。急に立つ所・垂れる所を寝かせ、幹の側へ引き返して取っ手のような輪になる所を外へ開く。
+// 横のうねりは残す。樹頂に近い枝は立ち上がりを残す。
+function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age){
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,8,25);
+  if(!amount) return;
+  const ox=Float64Array.from(px),oy=Float64Array.from(py),oz=Float64Array.from(pz);
+  const reach=new Float64Array(n), anchor=new Int32Array(n).fill(-1), run=new Float64Array(n), lead=new Array(n), limb=new Float64Array(n);
+  let top=0;
+  for(let i=n-1;i>0;i--){
+    const q=par[i];
+    reach[q]=Math.max(reach[q],reach[i]+Math.hypot(ox[i]-ox[q],oy[i]-oy[q],oz[i]-oz[q]));
+    top=Math.max(top,oy[i]);
+  }
+  // 幹は、いちばん高く真上に近い先までの1本とする。二股に割れた木のもう一方は、斜めに登る副の幹（2）とし、
+  // 真上に並び立たないように傾ける。どちらから出る枝も横へ寝かせる
+  const trunk=new Uint8Array(n), peak=Int32Array.from({length:n},(_,i)=>i);
+  const score=i=>oy[i]-.35*Math.hypot(ox[i],oz[i]);
+  for(let i=n-1;i>0;i--) if(score(peak[i])>score(peak[par[i]])) peak[par[i]]=peak[i];
+  const mark=(from,kind)=>{ for(let i=peak[from];i>0 && !trunk[i];i=par[i]) trunk[i]=kind; };
+  mark(0,1);
+  for(let i=1;i<n;i++) if(!trunk[i] && trunk[par[i]]===1 && rad[i]>.18) mark(i,2);
+  const step=new THREE.Vector3(), out=new THREE.Vector3();
+  for(let i=1;i<n;i++){
+    const q=par[i];
+    step.set(ox[i]-ox[q],oy[i]-oy[q],oz[i]-oz[q]);
+    const len=step.length();
+    const core=trunk[i]>0;
+    if(trunk[i]===2){
+      run[i]=(trunk[q]===2 ? run[q] : 0)+len;
+      const h=Math.hypot(step.x,step.z), rise=.72*Math.tanh(step.y/(.72*len)), e=step.y/len;
+      if(e>.3 && h>1e-7){
+        const y=e+(rise-e)*amount*smooth(run[i],.3,1.6), k=Math.sqrt(1-y*y)*len/h;
+        step.set(step.x*k,y*len,step.z*k);
+        dx[i]=step.x/len;dy[i]=y;dz[i]=step.z/len;
+      }
+    }
+    if(!core){
+      anchor[i]=anchor[q]<0 ? q : anchor[q];
+      run[i]=(anchor[q]<0 ? 0 : run[q])+len;
+      limb[i]=anchor[q]>=0 && cont[q]===i ? limb[q] : rad[i];
+      if(anchor[q]<0){
+        // 枝の向きは、付け根から約1.2m先までの水平の弦
+        let e=i, l=len;
+        while(cont[e]>=0 && l<1.2){ const c=cont[e]; l+=Math.hypot(ox[c]-ox[e],oy[c]-oy[e],oz[c]-oz[e]); e=c; }
+        lead[i]=new THREE.Vector3(ox[e]-ox[q],0,oz[e]-oz[q]);
+        if(lead[i].lengthSq()<1e-6) lead[i].set(dx[i],0,dz[i]);
+        lead[i].normalize();
+      }else lead[i]=lead[q];
+    }
+    if(!core && len>1e-7){
+      const a=anchor[i], w=amount*(1-smooth(oy[a]/top,.55,.95)), thick=smooth(limb[i],.08,.2)*(1-smooth(run[i],3,8));   // 太い主枝は、数m先まで斜めに登る
+      out.set(px[q]-px[a],0,pz[q]-pz[a]).addScaledVector(lead[i],.5).normalize();
+      const tip=1-smooth(reach[i],.25,.8), root=1-smooth(run[i],.25,1);
+      // 低い所から出る枝は、途中まで登ってから寝る。下枝が重ならず、葉が上に集まる
+      const climb=smooth(1-oy[a]/top,.5,.75)*smooth(run[i],.3,1.3)*(1-smooth(run[i],1.5,4.5));
+      const e=step.y/len, up=.26+.55*root*(1-thick)+.25*tip+.7*thick+.6*climb, down=.22;
+      const flat=Math.max(.5*climb,e>0 ? up*Math.tanh(e/up) : down*Math.tanh(e/down));
+      const rise=e+(flat+.08*tip-e)*w;
+      step.y=0;
+      const h=step.length()/len;
+      // ほぼ真上・真下を向いた節は横の向きが定まらないので、枝の進む向きへ倒す
+      step.divideScalar(len).addScaledVector(out,w*Math.max(0,.35-h));
+      const back=step.dot(out), low=(.30+.35*root)*step.length();
+      if(rad[i]>.008 && back<low) step.addScaledVector(out,w*(low-back));
+      step.setLength(Math.sqrt(Math.max(.02,1-rise*rise)));
+      step.y=rise; step.normalize();
+      dx[i]=step.x;dy[i]=step.y;dz[i]=step.z;
+      // 寝かせた分だけ樹冠が横へ広がりすぎないよう、節を少し詰める
+      step.multiplyScalar(len*Math.pow(THREE.MathUtils.clamp(h/Math.sqrt(1-step.y*step.y+1e-9),.6,1),.8));
+    }
+    px[i]=px[q]+step.x;py[i]=py[q]+step.y;pz[i]=pz[q]+step.z;
+  }
+}
+
 // 松の枝棚。枝先の小枝のまとまり（広がり約1m以内）を、付け根の高さを底にして平たく広げる。
 // 高さは約4割に詰め、横へ少し広げ、底より下へ垂れた小枝は底の近くへ戻す。樹頂の房は丸みを残す。
 function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age){
-  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,14,40);
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,8,22);
   if(!amount) return;
   const reach=new Float64Array(n), base=new Int32Array(n).fill(-1), REACH=1.15;
   let top=0;
