@@ -2,7 +2,7 @@ const fs=require('node:fs'), THREE=require('three'), assert=require('node:assert
 const source=fs.readFileSync(__dirname+'/../src/js/171-fbx.js','utf8').split('// 静止時の木だけ')[0];
 const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
 (async()=>{
- const wood=new THREE.Mesh(new THREE.BoxGeometry(1,2,1));
+ const wood=new THREE.Mesh(new THREE.BoxGeometry(1,2,1));wood.geometry.clearGroups();   // 材質1つの形
  const leaves=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial(),2);
  for(let i=0;i<2;i++){
    leaves.setMatrixAt(i,new THREE.Matrix4().makeTranslation(i,2,0));
@@ -43,7 +43,7 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  for(const slot of ['DiffuseColor','NormalMap','ShininessExponent','AmbientOcclusion']) assert.ok(count(slot)>=2,slot);
  if(process.argv[2])fs.writeFileSync(process.argv[2],data);
  console.log(data.length);
- const moss=new THREE.Mesh(new THREE.BoxGeometry(.1,.2,.1));
+ const moss=new THREE.Mesh(new THREE.BoxGeometry(.1,.2,.1));moss.geometry.clearGroups();
  const mossFBX=Buffer.from(await (await treeFBX(wood,null,{
    moss,barkColor:'#765443',leafColor:'#238321',textures:{Bark:maps,Leaves:{BaseColor:png},Moss:{BaseColor:png,Normal:png}}
  })).arrayBuffer());
@@ -52,4 +52,21 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  assert.ok(!mossFBX.includes(Buffer.from('Arbora_Leaves_BaseColor.png')));
  assert.equal(mossFBX.toString('latin1').split(png.toString('latin1')).length-1,6);
  console.log('Moss FBX with no canopy OK');
+ // 老木・若木の樹皮と、厚い苔・薄い苔：1つの形に2つのマテリアルを面ごとに割り当てる
+ for(const g of [wood.geometry,moss.geometry]){g.addGroup(0,12,0);g.addGroup(12,24,1);}
+ const two=Buffer.from(await (await treeFBX(wood,null,{moss,barkColor:'#765443',leafColor:'#238321',
+   textures:{Bark:maps,BarkYoung:maps,Moss:{BaseColor:png},MossThin:{BaseColor:png}}})).arrayBuffer());
+ const text=two.toString('latin1'), found=[];
+ for(const name of ['Bark','BarkYoung','Moss','MossThin'])assert.equal(text.split(name+'\0\x01Material').length-1,1,name);
+ assert.equal(text.split('ByPolygon').length-1-(text.split('ByPolygonVertex').length-1),2);
+ const {inflateSync}=require('node:zlib');
+ for(let o=two.indexOf('Materials');o>=0;o=two.indexOf('Materials',o+1)){
+   const p=o+9;assert.equal(two.toString('latin1',p,p+1),'i');
+   const n=two.readUInt32LE(p+1),packed=two.readUInt32LE(p+5),size=two.readUInt32LE(p+9),raw=two.subarray(p+13,p+13+size),d=packed?inflateSync(raw):raw;
+   found.push(Array.from({length:n},(_,i)=>d.readInt32LE(4*i)).join(''));
+ }
+ assert.deepEqual(found,['000011111111','000011111111']);
+ // Material の数の宣言と、形ごとに2つずつのつながり
+ assert.equal(text.split('BarkYoung_').length>1,true);
+ console.log('Two materials per mesh OK');
 })();

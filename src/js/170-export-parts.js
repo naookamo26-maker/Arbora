@@ -5,24 +5,27 @@
 function woodSubset(geo, keep){
   const ix = geo.index.array, { position, normal, uv } = geo.attributes, J = geo.userData.junctions;
   const seams = J?.seamSources, base = seams ? J.controlPoints : position.count;
-  const points = new Map(), copies = new Map(), corners = [];
+  const points = new Map(), copies = new Map(), corners = [], ends = geo.groups.map(() => 0);
   for (let i = 0; i < ix.length; i += 3) if (keep(ix[i], ix[i + 1], ix[i + 2])) for (let k = 0; k < 3; k++) {
     const v = ix[i + k], q = v < base ? v : seams[v - base];
     if (!points.has(q)) points.set(q, points.size);
     if (v >= base && !copies.has(v)) copies.set(v, copies.size);
     corners.push(v);
+    if (!k) geo.groups.forEach((s, j) => { if (i >= s.start && i < s.start + s.count) ends[j] += 3; });
   }
   const from = [...points.keys(), ...copies.keys()], n = points.size, g = new THREE.BufferGeometry();
   const pick = a => { const out = new Float32Array(from.length * a.itemSize); from.forEach((v, i) => { for (let c = 0; c < a.itemSize; c++) out[i * a.itemSize + c] = a.array[v * a.itemSize + c]; }); return new THREE.BufferAttribute(out, a.itemSize); };
   g.setAttribute('position', pick(position)); g.setAttribute('normal', pick(normal)); g.setAttribute('uv', pick(uv));
   g.setIndex(corners.map(v => v < base ? points.get(v) : n + copies.get(v)));
+  // 老木・若木の樹皮の分かれ目を引き継ぐ（面の順番は変わらない）
+  ends.reduce((start, count, j) => { if (count) g.addGroup(start, count, geo.groups[j].materialIndex); return start + count; }, 0);
   if (seams) g.userData.junctions = { controlPoints: n, seamSources: Int32Array.from(copies.keys(), v => points.get(seams[v - base])) };
   return g;
 }
 // 遠景用の木部。幹と枝の節をつないだ角柱で、太いほど面を増やす。葉に隠れる細い枝先は省く。
 // UVは面ごとに樹皮の実寸の幅で切り出し、上（+V）を枝の先へそろえる
-function farWood(T, species){
-  const pos = [], nor = [], uv = [], name = BARK2_OF[species], tileW = BARK2.tile(name), atlas = species === 'サクラ' ? BARK2.atlas : null, R = rng(97);
+function farWood(T, species, age){
+  const stages = [0, 1].map(() => ({ pos: [], nor: [], uv: [] })), name = BARK2_OF[species], tileW = BARK2.tile(name), atlas = species === 'サクラ' ? BARK2.atlas : null, R = rng(97);
   const at = i => new THREE.Vector3(T.px[i], T.py[i], T.pz[i]);
   const radius = i => T.rad[i] * (1 + 1.1 * Math.exp(-Math.max(0, T.py[i]) / (2.2 * T.rad[0])) * (T.rad[i] > T.rad[0] * 0.6 ? 1 : 0));
   const patch = (w, h, r) => {   // 幅 w・高さ h（m）の面に貼る UV の範囲
@@ -57,12 +60,15 @@ function farWood(T, species){
     });
     for (let i = 1; i < rings.length; i++) for (let k = 0; k < sides; k++) {
       const a = rings[i - 1][k], b = rings[i - 1][k + 1], c = rings[i][k + 1], e = rings[i][k];
+      const { pos, nor, uv } = stages[barkMaturity(species, T.young?.[s] ?? age, path[i][1]) > .5 ? 0 : 1];   // 老木・若木の樹皮
       const [u0, v0, u1, v1] = patch(a.p.distanceTo(b.p), a.p.distanceTo(e.p), path[i][1]);
       for (const [o, u, v] of [[a, u0, v0], [b, u1, v0], [c, u1, v1], [a, u0, v0], [c, u1, v1], [e, u0, v1]]) { pos.push(...o.p); nor.push(...o.n); uv.push(u, v); }
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const g = new THREE.BufferGeometry(), [old, young] = stages, all = k => new THREE.Float32BufferAttribute(old[k].concat(young[k]), k === 'uv' ? 2 : 3);
+  g.setAttribute('position', all('pos')); g.setAttribute('normal', all('nor')); g.setAttribute('uv', all('uv'));
+  if (old.pos.length) g.addGroup(0, old.pos.length / 3, 0);
+  if (young.pos.length) g.addGroup(old.pos.length / 3, young.pos.length / 3, 1);
   return g;
 }
 // 根を残す深さ（m）。傾いた地面や掘り下げた所に置いても根が途切れて見えないよう、標準は少し地中まで残す
@@ -78,7 +84,7 @@ const EXPORT_MAX = 15e6;   // これより多い三角形は、ブラウザの�
 function exportParts({ level, amount = 1, far = false, depth }){
   const geo = trunk.geometry;
   let wood = geo, moss = far ? null : mossMesh;
-  if (far) wood = farWood(tree, P.species);
+  if (far) wood = farWood(tree, P.species, P.age);
   else if (depth < Infinity) {
     const soil = rootSurface(derive(P)), y = geo.attributes.position, deep = v => y.getY(v) < (soil.height?.(y.getX(v), y.getZ(v)) ?? soil.groundY) - depth;
     wood = woodSubset(geo, (a, b, c) => !(deep(a) && deep(b) && deep(c)));

@@ -83,11 +83,17 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   node('References');
 
   // 木部と、存在する葉・花・苔の各モデル・ジオメトリ・マテリアル。
+  // 木部は老木・若木の樹皮、苔は厚い苔・苔の薄く付いた樹皮の2つまで、使う分だけマテリアルを作る。
+  const slots=g=>g.groups?.length ? [...new Set(g.groups.map(x=>x.materialIndex))].sort() : [0];
+  const barkNames=slots(wood.geometry).map(i=>['Bark','BarkYoung'][i]);
   const hasCanopy=!!canopy?.count,hasMoss=!!options.moss?.geometry?.index?.count,sets=1+Number(hasCanopy)+Number(hasMoss), textures=options.textures||{};
-  const maps=Object.entries(textures).filter(([key,m])=>m && (key==='Bark' || key==='Leaves'&&hasCanopy || key==='Moss'&&hasMoss))
+  const mossNames=hasMoss?slots(options.moss.geometry).map(i=>['Moss','MossThin'][i]):[];
+  const maps=Object.entries(textures).filter(([key,m])=>m && (barkNames.includes(key) || key==='Leaves'&&hasCanopy || mossNames.includes(key)))
     .reduce((n,[,m])=>n+Object.values(m).filter(Boolean).length,0);
-  close=begin('Definitions');node('Version',100);node('Count',1+sets*3+maps*2);
-  for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',sets],
+  close=begin('Definitions');node('Version',100);
+  const mats=barkNames.length+Number(hasCanopy)+mossNames.length;
+  node('Count',1+sets*2+mats+maps*2);
+  for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',mats],
     ['Texture',maps],['Video',maps]].filter(([,count])=>count)){
     group=begin('ObjectType',type);node('Count',count);group();
   }
@@ -95,7 +101,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
 
   const objects=begin('Objects'), links=[];
   let serial=100;
-  async function mesh(name,source,count,material){
+  async function mesh(name,source,count,...materials){
     const g=source.geometry,{position,normal,uv}=g.attributes;
     const seams=g.userData.junctions?.seamSources;
     const stride=seams ? g.userData.junctions.controlPoints : position.count, total=stride*count;
@@ -135,7 +141,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
       layers.push(type);
       const finish=begin(type,0);
       node('Version',101);node('Name',title);
-      node('MappingInformationType',kind==='Material'?'AllSame':kind==='UV' && indexed?'ByPolygonVertex':'ByVertice');
+      node('MappingInformationType',kind==='Material'?materials.length>1?'ByPolygon':'AllSame':kind==='UV' && indexed?'ByPolygonVertex':'ByVertice');
       node('ReferenceInformationType',kind==='Material'||(kind==='UV' && indexed)?'IndexToDirect':'Direct');
       return finish;
     }
@@ -151,7 +157,10 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
       }else node('UV',await array(new Float64Array(uv.array)));
       finish();
     }
-    finish=layer('Material');node('Materials',await array(new Int32Array([0])));finish();
+    finish=layer('Material');
+    const used=new Int32Array(materials.length>1?corners/3:1);
+    if(materials.length>1) for(const {start,count:n,materialIndex} of g.groups) used.fill(slots(g).indexOf(materialIndex),start/3,(start+n)/3);
+    node('Materials',await array(used));finish();
     finish=begin('Layer',0);node('Version',100);
     for(const type of layers){
       const done=begin('LayerElement');node('Type',type);node('TypedIndex',0);done();
@@ -161,7 +170,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     node('Version',232);
     props=begin('Properties70');property('DefaultAttributeIndex','int',0);property('InheritType','enum',1);props();
     node('Shading',true);node('Culling','CullingOff');done();
-    links.push([model,0],[geom,model],[material,model]);
+    links.push([model,0],[geom,model],...materials.map(m=>[m,model]));
   }
   const ties=[];
   function material(name,hex,images){
@@ -196,8 +205,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     node('Texture_Alpha_Source','None');node('Cropping',0,0,0,0);done();
     links.push([video,key]);ties.push([key,parent,slot]);
   }
-  const bark=material('Bark',options.barkColor,textures.Bark);
-  await mesh('Wood',wood,1,bark);
+  await mesh('Wood',wood,1,...barkNames.map(n=>material(n,options.barkColor,textures[n])));
   if(canopy?.count){
     const title=options.bloom?'Blossoms':'Leaves';
     const green=material(title,options.bloom?'#ffe0ea':options.leafColor,textures.Leaves);
@@ -205,7 +213,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     await mesh(title,canopy,canopy.count,green);
 
   }
-  if(hasMoss){const mat=material('Moss','#ffffff',textures.Moss);progress('Moss');await mesh('Moss',options.moss,1,mat);}
+  if(hasMoss){progress('苔');await mesh('Moss',options.moss,1,...mossNames.map(n=>material(n,'#ffffff',textures[n])));}
   objects();
   close=begin('Connections');
   for(const [child,parent] of links) node('C','OO',id(child),id(parent));
@@ -314,8 +322,10 @@ async function fbxTextures(mat,tint){
       const name='Arbora_'+P.seed+suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):'')+'.fbx', parts=exportParts(choice);
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
-      const textures={Bark:await fbxTextures(barkMat,barkTint()),
-        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor)),Moss:parts.moss?await fbxTextures(mossMat,new THREE.Color(0xffffff)):null};
+      const young=parts.wood.geometry.groups.some(g=>g.materialIndex===1), white=new THREE.Color(0xffffff);
+      const textures={Bark:await fbxTextures(barkMat,barkTint()),BarkYoung:young?await fbxTextures(barkYoungMat,barkTint()):null,
+        Leaves:await fbxTextures(leafMat,new THREE.Color(bloom?0xffffff:P.leafColor)),
+        Moss:parts.moss?await fbxTextures(mossMat,white):null,MossThin:parts.moss?await fbxTextures(mossThinMat,white):null};
       progress('幹・枝・根');
       const data=await treeFBX(parts.wood,parts.canopy,{
         barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts.moss

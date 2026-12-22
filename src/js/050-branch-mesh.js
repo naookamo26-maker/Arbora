@@ -99,9 +99,10 @@ function roundThinTurns(pts, rs, PA, PB, nodeOf, first, clear){
   if (tangents.size) for (const [dst, from] of [[pts, nP], [rs, nR], [PA, nA], [PB, nB]]) { dst.length = 0; for (const x of from) dst.push(x); }
   return tangents;
 }
-function buildBranches(T, p, {barkAtlas=true}={}){
+function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
   const barkScore=barkAtlas && p.species==='サクラ' && BARK2.atlas ? [] : null;
+  const barkGrade=barkStages ? [] : null;   // 樹皮の古さ（085-bark-joint.js）
   const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
   let trunkGrid;
@@ -317,7 +318,7 @@ function buildBranches(T, p, {barkAtlas=true}={}){
           const t = k / n;
           const point=new THREE.Vector3(cr(a.x, b.x, c.x, d.x, t), cr(a.y, b.y, c.y, d.y, t), cr(a.z, b.z, c.z, d.z, t));
           // サクラとマツは中心線だけ直線補間に寄せ、節の角と滑らかな太さを両立。
-          if(p.species==='サクラ' || p.species==='マツ') point.lerp(b.clone().lerp(c,t),p.species==='サクラ' ? .48 : .9);
+          if(p.species==='サクラ' || p.species==='マツ') point.lerp(b.clone().lerp(c,t),p.species==='サクラ' ? .48 : .45);
           nP.push(point);
           // 太さも曲線で補間し、節での折れ（肩）をなくす
           const ra=rs[i+1]-2*L*slope[i], rd=rs[i]+2*L*slope[i+1];
@@ -686,6 +687,13 @@ function buildBranches(T, p, {barkAtlas=true}={}){
         for(let j=0;j<S1;j++) barkScore.push(score);
       }
     }
+    if(barkGrade){
+      const years=barkRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age);
+      for(let i=0;i<pts.length;i++){
+        const grade=barkMaturity(p.species,years[i],rs[i]);
+        for(let j=0;j<S1;j++) barkGrade.push(grade);
+      }
+    }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
       trunkGrid = {pts, rs, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
@@ -724,16 +732,18 @@ function buildBranches(T, p, {barkAtlas=true}={}){
   }
   // 根（055-roots.js）
   T.rootInfo = null;
-  if (p.roots) appendRoots(T, p, FL0, { joins, pos, nor, idx, swa, swb, uvs, uv2, skI, skW, barkScore }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
+  if (p.roots) appendRoots(T, p, FL0, { joins, pos, nor, idx, swa, swb, uvs, uv2, skI, skW, barkScore, barkGrade }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
   const g = new THREE.BufferGeometry();
   const channels=[[swa,3],[swb,3],[uvs,2],[uv2,3]];
   if(barkScore) channels.push([barkScore,1]);
+  if(barkGrade) channels.push([barkGrade,1]);
   const tint=trunkGrid?.peel ? new Array(pos.length/3).fill(0) : null;
   if(tint){trunkGrid.peel.tint=tint; channels.push([tint,1]);}
   channels.push([skI,4],[skW,4]);
   if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, channels);
   if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],...channels]);
   if(barkScore) g.userData.barkScore=Float32Array.from(barkScore);
+  if(barkGrade) g.userData.barkGrade=Float32Array.from(barkGrade);
   if(tint && g.userData.junctions?.peel?.added){
     // 内皮の色だけを標準材質の頂点色へ。無地表示とベース画像には影響させない。
     const color=new Float32Array(tint.length*3);

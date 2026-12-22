@@ -772,6 +772,10 @@ function appendRoots(T, p, FL, A, sk){
         const age=p.age*(.55+.45*THREE.MathUtils.smoothstep(rs[i],.025,.165));
         for(let j=0;j<=seg;j++) A.barkScore.push(age);
       }
+      if(A.barkGrade){
+        const grade=barkMaturity(p.species,p.age*(.6+.4*THREE.MathUtils.smoothstep(rs[i],.03,.12)),rs[i]);
+        for(let j=0;j<=seg;j++) A.barkGrade.push(grade);
+      }
       // 節・荷重・扁平化を合成した実幅に緩い上限を設ける。共有輪は触らない。
       if(ring && rs[i]>0){
         const start=3*(base+i*S1);

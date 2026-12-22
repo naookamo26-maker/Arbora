@@ -165,6 +165,8 @@ function generate(p, quick = false){
     clearPineForks(tree);
     steerPineLimbs(tree);
   }
+  // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
+  if(p.species==='マツ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc);
   sculptTree(tree,p);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
     (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));

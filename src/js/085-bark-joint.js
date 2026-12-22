@@ -38,10 +38,45 @@ function woodRenderUV(g){
   return g;
 }
 
+// 樹皮の古さ（0：若い樹皮、1：古い樹皮）。枝ができてからの年数と太さの両方で決める。
+// [年数の下限, 上限, 半径の下限, 上限]。0.5 を境に樹皮の画像を替える
+const BARK_AGING = { 'サクラ':[17,42,.035,.13], 'マツ':[7,26,.022,.085], 'ケヤキ':[22,58,.05,.19], 'スギ':[5,20,.018,.07] };
+function barkMaturity(species,years,radius){
+  const a=BARK_AGING[species];
+  if(!a) return 1;
+  const s=THREE.MathUtils.smoothstep;
+  return Math.sqrt(s(years,a[0],a[1])*s(radius,a[2],a[3]));
+}
+// 面を古い樹皮・若い樹皮の順に並べ替え、2つの材質に分ける。UVと頂点は共有したままなので、頂点も切れ目も増えない。
+// 境目は太さの線でそろわないよう、場所ごとのむらで前後させる
+function groupBarkStages(g){
+  const grade=g.userData.barkGrade;
+  if(!grade) return g;
+  delete g.userData.barkGrade;
+  const ids=g.index.array, pos=g.attributes.position.array, J=g.userData.junctions;
+  const base=J?.controlPoints??grade.length, seams=J?.seamSources;
+  const at=v=>grade[v<base ? v : seams[v-base]];
+  const wave=(x,y,z)=>Math.sin(x*9.1+1.7*Math.sin(y*7.3+z*3.1))*Math.sin(y*11.7+1.3*Math.sin(z*8.9+x*2.3))+
+    .6*Math.sin(z*23.3+x*17.9)*Math.sin(y*27.1-z*5.3);
+  const out=new ids.constructor(ids.length), young=[];
+  let n=0;
+  for(let i=0;i<ids.length;i+=3){
+    const a=ids[i],b=ids[i+1],c=ids[i+2], mean=(at(a)+at(b)+at(c))/3;
+    const old=mean>.95 || mean>.05 && mean+.16*wave(
+      (pos[3*a]+pos[3*b]+pos[3*c])/3,(pos[3*a+1]+pos[3*b+1]+pos[3*c+1])/3,(pos[3*a+2]+pos[3*b+2]+pos[3*c+2])/3)>.5;
+    if(old){ out[n++]=a; out[n++]=b; out[n++]=c; } else young.push(a,b,c);
+  }
+  out.set(young,n);
+  g.setIndex(new THREE.BufferAttribute(out,1));
+  if(n) g.addGroup(0,n,0);
+  if(young.length) g.addGroup(n,young.length,1);
+  return g;
+}
+
 // 元の反復UVで形状・高さ・接合を確定してから、表示とFBX用にだけ配置する。
 // The single repeating image material uses the ordinary UVs; retain the atlas helper for explicit atlas experiments.
 function woodMaterialGeometry(t,p){
-  const g=woodRenderUV(buildBranches(t,p,{barkAtlas:false}));
+  const g=groupBarkStages(woodRenderUV(buildBranches(t,p,{barkAtlas:false,barkStages:true})));
   // Geometry-independent display UV scaling after the shape/height pipeline. Cherry uses
   // 0.8m rather than the original 0.4m material tile; FBX sees the same coordinates.
   const tileScale={sakura:.5,keyaki:.35/.8,sugi:.45/.8}[BARK2_OF[p.species]];
