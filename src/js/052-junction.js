@@ -926,6 +926,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       for(let pass=0;pass<2;pass++) relax(pos,.3,local);
     }
   }
+  if(trunk.slim) slimStem(grids,pos,idx,start,blend);
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -1287,13 +1288,99 @@ function supportForks(grids,pos,idx,start,blend,upper){
       const depth=envelope-distance;
       if(depth<=0) continue;
       // 隆起の両端で変位の勾配をゼロに近づける。
-      const lift=.53*r*Math.tanh(depth/(.53*r))*smooth(depth,0,.18*r);
+      const lift=(trunk.slim ? 0 : .53)*r*Math.tanh(depth/(.53*r))*smooth(depth,0,.18*r);
       const delta=lift*(1-upper[id])*width*(1-smooth(y,h-r*.7,h+.5*r))*smooth(y,-4*r,-r);
       if(delta>best){best=delta;move.copy(radial);}
     }
     if(best>0){ v.addScaledVector(move,best).toArray(pos,3*id); blend.add(id); }
   }
   return forks;
+}
+
+// 根張りの上から最初の分かれ目まで、幹の太さを全身の釣り合いで整える。枝の付け根・枝襟・荷重の稜は
+// 別々に幹を太らせるので、重なると中腹が根元より太い、こぶのある幹に見える。方位ごとに外形を高さで測り、
+// 根元の太さを超え、しかも上の枝へ開いていく弧からもはみ出す分だけを、軸へ向けて引っ込める。
+function slimStem(grids,pos,idx,start,blend){
+  const trunk=grids[0], R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep;
+  const limbs=grids.filter(g=>g!==trunk && !g.root && !g.parentLimb && g.origin && g.radius>=.26*R).map(g=>g.origin.y);
+  if(!limbs.length) return;
+  const fork=Math.min(...limbs), low=2.4*R, high=fork+.8*R;
+  const axis=trunk.pts.filter(q=>q.y>=0 && q.y<=fork+1e-6);
+  if(axis.length<2 || fork<low+2*R) return;
+  const center=y=>{
+    let i=1;
+    while(i<axis.length-1 && axis[i].y<y) i++;
+    const a=axis[i-1], b=axis[i], t=THREE.MathUtils.clamp((y-a.y)/Math.max(1e-6,b.y-a.y),0,1);
+    return [a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t];
+  };
+  const step=.22*R, rows=Math.ceil((high-low)/step)+1, cols=32, near=2.7*R;
+  let grid=new Float64Array(rows*cols);
+  const seen=new Set(), list=[];
+  for(let i=start;i<idx.length;i++){
+    const v=idx[i];
+    if(seen.has(v)) continue;
+    seen.add(v);
+    const y=pos[3*v+1];
+    if(y<low-step || y>high+step) continue;
+    const [cx,cz]=center(y), x=pos[3*v]-cx, z=pos[3*v+2]-cz, d=Math.hypot(x,z);
+    if(d>near || d<1e-6) continue;
+    const row=(y-low)/step, col=(Math.atan2(z,x)/(2*Math.PI)+1)*cols;
+    list.push([v,row,col,d,x/d,z/d]);
+    const a=Math.round(row), b=Math.round(col)%cols;
+    if(a>=0 && a<rows) grid[a*cols+b]=Math.max(grid[a*cols+b],d);
+  }
+  const at=(a,b)=>THREE.MathUtils.clamp(a,0,rows-1)*cols+(b+cols)%cols;
+  // 頂点の無い升は周りの値で埋める。
+  for(let pass=0;pass<12 && grid.includes(0);pass++) grid=grid.map((r,k)=>{
+    if(r) return r;
+    const a=Math.floor(k/cols), b=k%cols;
+    let sum=0, n=0;
+    for(const [u,w] of [[1,0],[-1,0],[0,1],[0,-1]]){ const q=grid[at(a+u,b+w)]; if(q){sum+=q;n++;} }
+    return n ? sum/n : 0;
+  });
+  const blur=(field,passes)=>{
+    for(let pass=0;pass<passes;pass++) field=field.map((_,k)=>{
+      const a=Math.floor(k/cols), b=k%cols;
+      let sum=0;
+      for(let u=-1;u<=1;u++) for(let w=-1;w<=1;w++) sum+=field[at(a+u,b+w)]*(2-Math.abs(u))*(2-Math.abs(w));
+      return sum/16;
+    });
+    return field;
+  };
+  grid=blur(grid,2);
+  let base=0;
+  for(let a=0;a<4;a++) for(let b=0;b<cols;b++) base+=grid[a*cols+b]/(4*cols);
+  let scale=new Float64Array(rows*cols).fill(1), rim=new Float64Array(rows*cols);
+  for(let b=0;b<cols;b++){
+    // 下側の凸包：根元から枝の出口まで、内へ反った弧だけが残る。
+    const hull=[];
+    for(let a=0;a<rows;a++){
+      const r=grid[a*cols+b];
+      while(hull.length>1){
+        const [p,q]=hull.slice(-2);
+        if((q[1]-p[1])*(a-p[0])>=(r-p[1])*(q[0]-p[0])) hull.pop(); else break;
+      }
+      hull.push([a,r]);
+    }
+    for(let a=0,k=1;a<rows;a++){
+      while(k<hull.length-1 && hull[k][0]<a) k++;
+      const [p,q]=[hull[k-1],hull[k]], arc=p[1]+(q[1]-p[1])*(a-p[0])/(q[0]-p[0]);
+      const r=grid[a*cols+b], stem=(.5*base+.5*Math.min(grid[b],base))*Math.exp(-.016*a*step/R);
+      scale[a*cols+b]=Math.min(1,Math.max(arc,stem)/r);
+      rim[a*cols+b]=Math.min(r,Math.max(arc,stem));
+    }
+  }
+  scale=blur(scale,2); rim=blur(rim,2);
+  for(const [v,row,col,d,x,z] of list){
+    const a=Math.floor(row), b=Math.floor(col), t=row-a, u=col-b;
+    const read=f=>(f[at(a,b)]*(1-u)+f[at(a,b+1)]*u)*(1-t)+(f[at(a+1,b)]*(1-u)+f[at(a+1,b+1)]*u)*t;
+    // 付け根の輪が幹の面から小さく突き出る所は、升の平均には出ない。外形より外の分を直に引っ込める。
+    const target=d*read(scale), over=Math.max(0,target-1.015*read(rim));
+    const shift=(target-.85*over-d)*(1-smooth(d,1.9*R,near))*smooth(row,-1,3)*(1-smooth(row,rows-4,rows-1));
+    if(Math.abs(shift)<1e-5) continue;
+    pos[3*v]+=x*shift; pos[3*v+2]+=z*shift;
+    blend.add(v);
+  }
 }
 
 // 接ぎ目をまたいで、面の大きさによらず同じ実寸範囲から法線を推定する。
