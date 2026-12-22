@@ -107,6 +107,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
   let trunkGrid;
   const joins = [], limbAt = new Map();
+  const loose = [], chainOf = new Array(T.n).fill(null);   // 一体の面に入らない枝と、節から枝への対応（053-seat-branches.js）
   const FRM = new Array(T.n), turned = new Map();   // turned：角を丸めてずれた節の、新しい中心
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
   let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
@@ -268,19 +269,22 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         const e = d.clone().addScaledVector(ax, -ax.dot(d));
         if (e.lengthSq() < 1e-6) e.copy(PF.N); e.normalize();
         const off = Math.max(0, Rt * 0.97 - r0);
-        const c1 = pts[0].clone().addScaledVector(e, off), p0 = c1.clone().addScaledVector(ax, -back), p2 = pts[1];
-        const nP = [p0], nR = [r0], nA = [PA[0]], nB = [PB[0]];
+        const c1 = pts[0].clone().addScaledVector(e, off), p2 = pts[1];
+        // 出発点は、折れ曲がった親の中にも必ず収まるように、親の実際の軸へ寄せて細くする
+        const p0 = pts[0].clone().lerp(V(pv), back / Math.max(1e-6, pts[0].distanceTo(V(pv)))).addScaledVector(e, off * .35);
+        const rI = r0 * .72;
+        const nP = [p0], nR = [rI], nA = [PA[0]], nB = [PB[0]];
         for (let k = 1; k < nI; k++) {
           const t = k / nI, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t;
           nP.push(new THREE.Vector3().addScaledVector(p0, a).addScaledVector(c1, b).addScaledVector(p2, c));
-          nR.push(r0 + (rs[1] - r0) * t);
+          nR.push(rI + (rs[1] - rI) * THREE.MathUtils.smoothstep(t, 0, .8));
           nA.push(PA[0].map((v, q) => v + (PA[1][q] - v) * t)); nB.push(PB[0].map((v, q) => v + (PB[1][q] - v) * t));
         }
         pts.splice(0, 1, ...nP); rs.splice(0, 1, ...nR); PA.splice(0, 1, ...nA); PB.splice(0, 1, ...nB);
         // 親の模様のまま節の高さまで保ち（親の中に隠れている間）、そこから親の太さの1.5倍＋枝の太さの間で枝の模様へ移す
         J = { PF, c: V(parent), L0: back, Lb: back + Rt * 1.5 + rb };
       }
-      if (!W && !J) rs[0] = Math.min(Rt * 0.9, rb * 1.45);  // 親の中心から太めに出して、出口をなめらかに
+      if (!W && !J) rs[0] = Math.min(Rt * 0.72, rb * 1.45);  // 親の中心から太めに出して、出口をなめらかに
 
     }
     // 太い幹と枝は、節の間を曲線（Catmull-Rom）で2〜3分割して、折れ線のカクつきをなくす
@@ -384,7 +388,16 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         v.clone().sub(pts[i-1]).angleTo(pts[i+1].clone().sub(v)) > THIN_TURN);
       for (const arr of [pts, rs, PA, PB]) { const f = arr.filter((_, i) => keep[i]); arr.length = 0; arr.push(...f); }
     }
-    const turns = prune || FL ? null : roundThinTurns(pts, rs, PA, PB, nodeOf, Math.max(1, collarRings), J ? J.Lb : 0);
+    // 親の軸に埋め込んだ枝（J）は、曲線が終わる最初の節から丸める。ここを残すと、二股のすぐ先の折れで枝が帯のように潰れる
+    const turns = prune || FL ? null : roundThinTurns(pts, rs, PA, PB, nodeOf, J && !W ? Math.max(1, pts.findIndex(v => nodeOf.has(v))) : Math.max(1, collarRings), W ? J.Lb : 0);
+    // 付け根の筒の口を丸く閉じる。親が細い所や曲がった所では、開いた口が親の外から見えるため
+    let dome = 0;
+    if (parent >= 0 && !W && !prune && !joined && rs[0] >= 0.012 && pts.length > 2) {
+      const back = pts[0].clone().sub(pts[1]).normalize(), r = rs[0], end = pts[0].clone();
+      for (const [t, m] of [[.45, .84], [.8, .45], [.9, .02]]) {
+        pts.unshift(end.clone().addScaledVector(back, t * r)); rs.unshift(r * m); PA.unshift(PA[0]); PB.unshift(PB[0]); dome++;
+      }
+    }
     if (turns) for (const v of turns.keys()) if (nodeOf.has(v)) turned.set(nodeOf.get(v), v);
     // 軽量化(2)：断面の角数を太さで変える。細い枝は3〜4角形、太い枝ほど滑らかに
     // 断面の角数は太さで決める（辺の長さが約8cmになるように）。上限は「断面の分割数」の2倍
@@ -392,8 +405,9 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     // 枝に沿った縦の稜線（折り目）に見える
     const fineSeg = THREE.MathUtils.smoothstep((SPECIES[p.species]?.knob ?? 1) * relief, 1, 2.5) * THREE.MathUtils.smoothstep(r0, 0.08, 0.16);
     const segThick = Math.min(Math.round(p.radial * (2 + 2 * fineSeg)), Math.max(5, Math.round(2 * Math.PI * r0 / (0.08 - 0.035 * fineSeg))));
-    const baseSegments = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : 4) : J ? (r0 >= 0.04 ? segThick : 4) : r0 < 0.03 ? 3 : r0 < 0.06 ? 4 : segThick;
-    const seg=prune ? 24 : sites?.length ? Math.max(baseSegments,FL?(cherryAge?40:48):28) : baseSegments;
+    const baseSegments = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : r0 >= .02 ? 5 : 4) : J ? (r0 >= 0.04 ? Math.max(6, segThick) : r0 >= .02 ? 6 : 4) : r0 < 0.02 ? 3 : r0 < .03 ? 5 : r0 < 0.06 ? 6 : segThick;
+    // 一体の面に入る枝は、四角い断面のまま接合部をならすと平たくつぶれる
+    const seg=prune ? 24 : joined && !FL && !sites?.length ? Math.max(8, baseSegments) : sites?.length ? Math.max(baseSegments,FL?(cherryAge?40:48):28) : baseSegments;
     if (parent < 0) trunkSeg = seg;
     // 幹と太い枝の凸凹：実際の幹は同じ太さの円柱ではなく、ふくらみやくびれ、断面のゆがみ（楕円や稜）がある。
     // (1) 長さ方向のふくらみとくびれ（太さに比例した波長の2つのノイズ）
@@ -734,11 +748,15 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       continue;
     }
     if(reverseUV) for(let k=base*2;k<uvs.length;k++) uvs[k]=-uvs[k];
+    const chain={base,S1,dome,parent:chainOf[parent],center:[T.px[parent],T.py[parent],T.pz[parent]],r:T.rad[s],R:T.rad[parent],idx:[idx.length,0]};
+    for(let node=s;node>=0;node=T.cont[node]) chainOf[node]=chain;
+    loose.push(chain);
     for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {
       const a = base + i*S1 + j, b = a + 1, c = a + S1, d = b + S1;
       if(prune && i===pts.length-2) idx.push(a,b,base+(i+1)*S1);
       else idx.push(a, b, c, b, d, c); // 外向きが表になる巻き順
     }
+    chain.idx[1]=idx.length;
   }
   // 根（055-roots.js）
   T.rootInfo = null;
@@ -751,6 +769,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   if(tint){trunkGrid.peel.tint=tint; channels.push([tint,1]);}
   channels.push([skI,4],[skW,4]);
   if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, channels);
+  if (g.userData.junctions) seatBranches(loose, pos, uvs, idx, g.userData.junctions.start, trunkGrid.tile);
   if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],...channels]);
   if(barkScore) g.userData.barkScore=Float32Array.from(barkScore);
   if(barkGrade) g.userData.barkGrade=Float32Array.from(barkGrade);
