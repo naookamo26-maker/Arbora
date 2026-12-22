@@ -8,7 +8,8 @@ function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
  const hist=new Uint32Array(256);for(let i=0;i<hh.length;i+=4)hist[hh[i]]++;
  const rngOf=n=>{let x=(n|0)+0x6d2b79f5|0;return()=>{x=x+0x6d2b79f5|0;let t=Math.imul(x^x>>>15,1|x);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
  const quant=p=>{let ct=0;for(let i=0;i<256;i++){ct+=hist[i];if(ct>=p*R*R)return i/255}return 1};
- const low=quant(.27),high=quant(.72);
+ const low=quant(.27),high=quant(.72),rankOf=new Float32Array(256);{let ct=0;for(let i=0;i<256;i++){rankOf[i]=(ct+hist[i]/2)/(R*R);ct+=hist[i]}}
+ const barkAt=(x,y)=>hh[(Math.floor(frac(-y)*R)%R*R+Math.floor(frac(x)*R)%R)*4];   // 樹皮の高さ（0〜255）。板の上ほど大きい
  const pA=sourceWood.attributes.position,nA=sourceWood.attributes.normal,uA=sourceWood.attributes.uv,ids=sourceWood.index.array;
  // Interpolate skin influence and the original wind attributes over clipped edges.
  const sa=sourceWood.attributes, attr=(a,i,k)=>a?.array[i*a.itemSize+k]??0;
@@ -36,24 +37,32 @@ function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
   const wet=1-sm(hy,.05,.85),shade=sm(n.x*shadeX+n.z*shadeZ,-.55,.75),top=sm(n.y,.05,.75);
   const broad=.68*sn(x*3.1+4,y*2.3+1,z*3.1+7)+.32*sn(x*9,y*7,z*9);
   // 根の筋が立つ樹種では、乾きやすい筋の背を避けて谷に集める。背にもむらの濃い所だけは残す
-  const settle=1-dryRidge*(1-sm(dent+.55*(broad-.5),.12,.62))*(.62+.38*sm(y,.03,.35));
-  const place=settle*sm(.50*wet+.24*top*wet+.30*dent*(.35+.65*wet)+.22*shade*(.3+.7*wet)+.70*(broad-.5),.20,.84);
+  const fray=.6*sn(x*15+2,y*11,z*15+6)+.4*sn(x*31,y*23+9,z*31);
+  const settle=1-dryRidge*(1-sm(dent+.55*(broad-.5)+.75*(fray-.5),-.02,.88))*(.62+.38*sm(y,.03,.35));
+  const place=settle*sm(.50*wet+.24*top*wet+.30*dent*(.35+.65*wet)+.22*shade*(.3+.7*wet)+.70*(broad-.5),.10,1);
   if(place<=0)return 0;
-  const u=frac(uv.x),v=frac(-uv.y),h=hh[(Math.floor(v*R)%R*R+Math.floor(u*R)%R)*4]/255,crack=1-sm(h,low,high);
+  const h=barkAt(uv.x,uv.y)/255,crack=1-sm(h,low,high);
   const grain=.55*sn(x*46,y*46,z*46)+.45*sn(x*103,y*103,z*103);
-  return place*(.72+.22*crack+.44*grain)*1.12*maturity*density*sm(y,-.02,.08)*(1-sm(hy,.85,1.35))*(1-sm(y,maxHeight-Math.min(.15,maxHeight*.25),maxHeight))}
+  return place*(.52+.42*crack+.24*fray+.38*grain)*1.12*maturity*density*sm(y,-.02,.08)*(1-sm(hy,.85,1.35))*(1-sm(y,maxHeight-Math.min(.15,maxHeight*.25),maxHeight))}
 
  // 骨の重みは、実際に面へ使う頂点だけで計算する
  class Spot{constructor(p,n,uv,dent,bind){this.p=p;this.n=n;this.uv=uv;this.dent=dent;this.bind=bind;this.w=mossW(p,n,uv,dent)}get binding(){return this.bound??=this.bind()}}
  const vCache=new Map(),mixV=(a,b,t)=>new Spot(a.p.clone().lerp(b.p,t),a.n.clone().lerp(b.n,t).normalize(),a.uv.clone().lerp(b.uv,t),lerp(a.dent,b.dent,t),()=>mixBinding(a.binding,b.binding,t));
 function sv(i){let v=vCache.get(i);if(v)return v;let p=new THREE.Vector3().fromBufferAttribute(pA,i),n=new THREE.Vector3().fromBufferAttribute(nA,i).normalize(),uv=new THREE.Vector2().fromBufferAttribute(uA,i);v=new Spot(p,n,uv,hollow(i),()=>vertexBinding(i));vCache.set(i,v);return v}
- const pos=[],norm=[],uvs=[],ind=[],bindings=[],levels=[];
+ const pos=[],norm=[],uvs=[],ind=[],bindings=[],levels=[],colors=[],tones=[];
+ // 苔の色（0：谷や日陰の暗い緑、1：上面や日なたの明るい黄緑）と、枯れて茶色くなった割合。位置と形だけで決めるので、UVの継ぎ目で途切れない
+ function shade(p,n,dent){const {x,y,z}=p,patch=.6*sn(x*3.7+11,y*3.7+5,z*3.7+2)+.4*sn(x*11+3,y*11,z*11+8);
+  const tone=.42+1.15*(patch-.5)+.24*sm(n.y,-.1,.8)+.14*sm(-n.x*shadeX-n.z*shadeZ,-.3,.8)-.34*dent;
+  return {tone:Math.min(1,Math.max(0,tone)),dry:sm(sn(x*5.3+21,y*5.3+17,z*5.3+4),.62,.86)}}
+ const DARK=[.78,.80,.82],LIGHT=[1.75,1.62,1.05],DRY=[1.7,1.08,1.1];
  // 苔の濃さを4段階に分け、樹皮の面に沿って切り出す。UVは樹皮と同じ。段階の境目は同じ頂点を通るので隙間が出ない
  const COVER=[.20,.36,.52,.68];
- const lift=w=>.0006+.0034*sm(w,.36,1);
+ // 濃い所ほど厚く、こんもりと盛る。縁は樹皮の面に戻る
+ const lift=(w,p)=>.0006+sm(w,.38,.85)*(.0022+.0062*sm(.65*sn(p.x*8,p.y*8,p.z*8)+.35*sn(p.x*19,p.y*19,p.z*19),.28,.72));
 function addShell(th,end){
  const cache=new Map(),begin=ind.length;
- function add(v){const p=v.p.clone().addScaledVector(v.n,lift(v.w)),key=[p.x,p.y,p.z,v.uv.x,v.uv.y,v.n.x,v.n.y,v.n.z].map(x=>Math.round(x*100000)).join(',');let id=cache.get(key);if(id===undefined){id=pos.length/3;cache.set(key,id);pos.push(p.x,p.y,p.z);norm.push(v.n.x,v.n.y,v.n.z);uvs.push(v.uv.x,v.uv.y);bindings.push(v.binding);levels.push(v.w)}return id}
+ function add(v){const p=v.p.clone().addScaledVector(v.n,lift(v.w,v.p)),key=[p.x,p.y,p.z,v.uv.x,v.uv.y,v.n.x,v.n.y,v.n.z].map(x=>Math.round(x*100000)).join(',');let id=cache.get(key);if(id===undefined){id=pos.length/3;cache.set(key,id);pos.push(p.x,p.y,p.z);norm.push(v.n.x,v.n.y,v.n.z);uvs.push(v.uv.x,v.uv.y);bindings.push(v.binding);levels.push(v.w);
+   const {tone,dry}=shade(v.p,v.n,v.dent),full=sm(v.w,.36,.76);tones.push(tone,dry);for(let k=0;k<3;k++)colors.push(lerp(1,lerp(lerp(DARK[k],LIGHT[k],tone),DRY[k],.75*dry),full))}return id}
  function clip(poly,edge,sign){let result=[];for(let i=0;i<poly.length;i++){let a=poly[i],b=poly[(i+1)%poly.length],va=(a.w-edge)*sign,vb=(b.w-edge)*sign;if(va>=0)result.push(a);if((va<0&&vb>=0)||(va>=0&&vb<0)){let p=mixV(a,b,va/(va-vb));p.w=edge;result.push(p)}}return result}
  for(let i=0;i<ids.length;i+=3){
   const a=ids[i],b=ids[i+1],c=ids[i+2],mn=Math.min(pA.getY(a),pA.getY(b),pA.getY(c)),mx=Math.max(pA.getY(a),pA.getY(b),pA.getY(c));if(mn>Math.min(maxHeight,.30+1.05*spread)||mx<.01)continue;
@@ -64,28 +73,41 @@ function addShell(th,end){
  return ind.length-begin;
 }
  // 短い毛。表面に沿って寝かせた細い三角形1枚ずつ。苔の薄い所から短くまばらに生え、濃い所ほど長く密になる。
- // UVは毛だけの色見本（横：色、縦：根元から先）を指す。場所ごとの色むらはここで付けるので、模様の継ぎ目が出ない
+ // UVは毛だけの色見本（横：色、縦：根元から先）を指す。場所ごとの色むらは下の苔と同じ式（shade）で決める
+// 盛り上がりに合わせて面の向きを作り直す。薄い所は樹皮の凹凸のまま残す
+function reliefNormals(){
+ const spots=new Map(),at=i=>[0,1,2].map(k=>Math.round(pos[3*i+k]*50000)).join(),near=levels.map((_,i)=>{const k=at(i);let v=spots.get(k);if(!v)spots.set(k,v=new THREE.Vector3());return v});
+ const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
+ for(let i=0;i<ind.length;i+=3){a.fromArray(pos,3*ind[i]);b.fromArray(pos,3*ind[i+1]).sub(a);c.fromArray(pos,3*ind[i+2]).sub(a);b.cross(c);for(let k=0;k<3;k++)near[ind[i+k]].add(b)}
+ for(const v of spots.values())v.normalize();
+ for(let i=0;i<levels.length;i++)a.fromArray(norm,3*i).lerp(near[i],.85*sm(levels[i],.40,.70)).normalize().toArray(norm,3*i);
+}
 function addPile(count){
  const rnd=rngOf(seed),a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),n=new THREE.Vector3(),t=new THREE.Vector3(),q=new THREE.Vector3(),area=[],level=i=>(levels[ind[i]]+levels[ind[i+1]]+levels[ind[i+2]])/3;
  let total=0;
  for(let i=0;i<count;i+=3){a.fromArray(pos,3*ind[i]);b.fromArray(pos,3*ind[i+1]);c.fromArray(pos,3*ind[i+2]);total+=area[i/3]=b.sub(a).cross(c.sub(a)).length()/2*(.06+.94*sm(level(i),.34,.74))}
  if(!total)return 0;
- const blades=Math.min(46000,total*42000),per=blades/total,begin=ind.length;let owed=rnd();
+ const blades=Math.min(60000,total*56000),per=blades/total,begin=ind.length;let owed=rnd();
  for(let i=0;i<count;i+=3)for(owed+=area[i/3]*per;owed>=1;owed--){
   let r=Math.sqrt(rnd()),s=rnd();const k=[1-r,r*(1-s),r*s],at=(src,m,out)=>{for(let e=0;e<m;e++)out[e]=k[0]*src[m*ind[i]+e]+k[1]*src[m*ind[i+1]+e]+k[2]*src[m*ind[i+2]+e];return out};
+  // 毛も割れの底から先に埋め、高い板は苔が濃い所まで残す
+  const [u,v]=at(uvs,2,[]);if(rankOf[barkAt(u,v)]>.06+1.06*sm(level(i),.24,.86)+.16*(rnd()-.5))continue;
   a.fromArray(at(pos,3,[]));n.fromArray(at(norm,3,[])).normalize();
-  const angle=rnd()*2*Math.PI,full=sm(level(i),.30,.95),long=(.004+.009*full)*(.6+.8*rnd()),wide=(.0009+.0011*full)*(.7+.6*rnd());
+  // 数cmの束ごとに向きと長さをそろえ、束の間に濃淡を作る
+  const tuft=sn(a.x*41+7,a.y*41,a.z*41),angle=(1.3*sn(a.x*13,a.y*13+5,a.z*13)+tuft+.55*rnd())*2*Math.PI,full=sm(level(i),.30,.95),long=(.005+.012*full)*(.45+.7*tuft+.5*rnd()),wide=(.0009+.0011*full)*(.7+.6*rnd());
   // 向きはばらけさせつつ、全体としては下へ垂らす
   t.set(Math.cos(angle),-.55,Math.sin(angle)).addScaledVector(n,-t.dot(n)).normalize();q.crossVectors(n,t);
-  const id=pos.length/3,tip=.35+.35*rnd(),tone=Math.min(.98,Math.max(.02,.48+1.25*(.6*sn(a.x*5+3,a.y*5+9,a.z*5)+.4*sn(a.x*17,a.y*17,a.z*17)-.5)+.36*(rnd()-.5)));
-  for(const [x,y,z,v] of [[wide,0,-.001,0],[-wide,0,-.001,0],[0,long*Math.sqrt(1-tip*tip),long*tip,1]]){b.copy(a).addScaledVector(q,x).addScaledVector(t,y).addScaledVector(n,z);pos.push(b.x,b.y,b.z);norm.push(n.x,n.y,n.z);uvs.push(tone,v);bindings.push(bindings[ind[i]]);levels.push(1)}
+  const id=pos.length/3,tip=Math.min(.45+.4*rnd(),.0099/long),[own,dry]=at(tones,2,[]);
+  const tone=rnd()<.7*dry+.02 ? .86+.12*rnd() : .02+.74*Math.min(1,Math.max(0,own+.5*(tuft-.5)+.34*(rnd()-.5)));
+  for(const [x,y,z,v] of [[wide,0,-.001,0],[-wide,0,-.001,0],[0,long*Math.sqrt(1-tip*tip),long*tip,1]]){b.copy(a).addScaledVector(q,x).addScaledVector(t,y).addScaledVector(n,z);pos.push(b.x,b.y,b.z);norm.push(n.x,n.y,n.z);uvs.push(tone,v);bindings.push(bindings[ind[i]]);colors.push(1,1,1)}
   ind.push(id,id+1,id+2);
  }
  return ind.length-begin;
 }
  const counts=COVER.map((th,k)=>addShell(th,COVER[k+1]??Infinity));
+ reliefNormals();
  counts.push(addPile(ind.length));
- const shell=new THREE.BufferGeometry();shell.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));shell.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));shell.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));shell.setIndex(ind);shell.computeBoundingSphere();setBindings(shell,bindings);
+ const shell=new THREE.BufferGeometry();shell.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));shell.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));shell.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));shell.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));shell.setIndex(ind);shell.computeBoundingSphere();setBindings(shell,bindings);
  counts.reduce((start,n,k)=>{if(n)shell.addGroup(start,n,k);return start+n},0);
  shell.userData.mossBuildMs=performance.now()-started;
  return shell;

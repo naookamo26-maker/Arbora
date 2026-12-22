@@ -43,11 +43,11 @@ function imageBarkGet(name){
       const [map,normal,orm0,ao,rough]=await Promise.all([loadBarkCanvas(d.color),d.normal?loadBarkCanvas(d.normal):null,d.orm?loadBarkCanvas(d.orm):null,d.ao?loadBarkCanvas(d.ao):null,d.rough?loadBarkCanvas(d.rough):null]);
       let orm=orm0;
       if(name==='matsuImage'){
-        // クロマツの灰褐色に合わせ、明るい板の赤みを抑える（彩度62%）。割れの奥の赤茶は80%で残す。明るさは変えない
+        // クロマツの灰褐色に合わせ、赤みを抑える（彩度は明るい板で32%、割れの奥で60%）。残した色も赤紫から灰茶へ寄せる。明るさは変えない
         const ctx=map.getContext('2d'), p=ctx.getImageData(0,0,1024,1024), a=p.data;
         for(let i=0;i<a.length;i+=4){
-          const l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], s=.8-.18*THREE.MathUtils.smoothstep(l,45,110);
-          for(let c=0;c<3;c++) a[i+c]=Math.round(l+s*(a[i+c]-l));
+          const l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], s=.60-.28*THREE.MathUtils.smoothstep(l,45,110);
+          for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*[1.01,1.01,.94][c]));
         }
         ctx.putImageData(p,0,0);
         orm=document.createElement('canvas');orm.width=orm.height=1024;

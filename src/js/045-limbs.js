@@ -454,7 +454,7 @@ function steerPineLimbs({n,px,py,pz,dx,dy,dz,par,cont,kids,rad}){
 }
 
 // 太い枝や幹が1つの節だけで急に折れると、同じ太さの管を継いだように見える。
-// 曲がりの半径が太さの約6倍より小さい節を、前後の節と一緒に少しずつ寄せて丸める。
+// 曲がりの半径が枝の半径の約11倍（最大0.9m。幹や太い主枝は6倍）より小さい所を、前後の節と一緒に少しずつ寄せて丸める。
 // 折れの向きと枝の行き先は残し、側枝は付け根と同じだけ動かす。付け根・先端・細い枝は変えない。
 function easeThickTurns(tree,guided){
   const {n,px,py,pz,par,dx,dy,dz,cont,rad,broken}=tree;
@@ -466,30 +466,39 @@ function easeThickTurns(tree,guided){
     const nodes=start ? [par[start],start] : [start];
     for(let i=cont[start];i>=0;i=cont[i]) nodes.push(i);
     const last=nodes.length-1;
-    if(last<3 || rad[start]<.03) continue;
+    if(last<3 || rad[start]<.02) continue;
     const X=nodes.map(i=>[px[i],py[i],pz[i]]);
     const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
     // 地際の向きは根張りの断面と合わせてあるので、最初の節間は動かさない。
     const first=start ? 1 : 2;
-    for(let pass=0;pass<24;pass++){
-      const next=X.map(q=>q.slice());
+    // 先に隣どうしの節で太い折れを丸め、次に、枝だけ、節が詰まった所の急な曲がりを丸める
+    for(let pass=0;pass<72;pass++){
+      const wide=pass>=24;
+      const next=X.map(q=>q.slice()), arc=[0];
+      for(let k=1;k<=last;k++) arc.push(arc[k-1]+dist(X[k-1],X[k]));
       let change=0;
       for(let k=first;k<last;k++){
-        const i=nodes[k], w=smooth(rad[i],.03,.075);
+        const i=nodes[k], w=wide ? smooth(rad[i],.02,.055)*(1-smooth(rad[i],.12,.2)) : smooth(rad[i],.03,.075);
         if(!w || broken?.has(i)) continue;
-        const a=X[k-1],b=X[k],c=X[k+1], l=dist(a,b), r=dist(b,c);
+        // 節が詰まった所では隣どうしの角度が小さくても急に曲がるので、枝の直径ほど離れた節と比べる
+        const span=wide ? 2*rad[i] : 0;
+        let p=k-1, q=k+1;
+        while(p>0 && arc[k]-arc[p]<span) p--;
+        while(q<last && arc[q]-arc[k]<span) q++;
+        const a=X[p],b=X[k],c=X[q], l=dist(a,b), r=dist(b,c);
         if(Math.min(l,r)<1e-5) continue;
         let dot=0;
         for(let j=0;j<3;j++) dot+=(b[j]-a[j])*(c[j]-b[j]);
         const angle=Math.acos(Math.max(-1,Math.min(1,dot/(l*r))));
-        const limit=Math.max(.22,Math.min(.6,(l+r)/2/(6*rad[i])));
+        const bend=wide ? Math.min(.9,11*rad[i]) : 6*rad[i];   // 許す曲がりの半径
+        const limit=Math.max(wide ? .13 : .22,Math.min(wide ? .5 : .6,(l+r)/2/bend));
         if(angle<=limit) continue;
         const pull=.5*w*(1-limit/angle), t=l/(l+r);
         for(let j=0;j<3;j++) next[k][j]=b[j]+(a[j]+(c[j]-a[j])*t-b[j])*pull;
         change=Math.max(change,dist(next[k],b));
       }
       for(let k=first;k<last;k++) X[k]=next[k];
-      if(change<1e-4) break;
+      if(change<1e-4){ if(wide) break; pass=23; }
     }
     nodes.forEach((i,k)=>{
       if(k<first) return;

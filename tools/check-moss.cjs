@@ -32,6 +32,14 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
  // 表面から浮いた塊にしない（毛先まで含めて2cm以内）
  let far=0;for(let i=0;i<a.attributes.position.count;i++){const p=a.attributes.position,y=p.getY(i);far=Math.max(far,Math.hypot(p.getX(i),p.getZ(i))-(.50-.13*y/3))}
  assert.ok(far<.02,'苔の厚み '+far);
+ // 毛は樹皮の割れの底から先に生え、高い板には少ない。色は場所ごとに変わる
+ {const blades=a.groups[4],shell=a.groups[0].count+a.groups[1].count+a.groups[2].count+a.groups[3].count,mid=y=>y>.9&&y<1.8;let deep=0,high=0;
+  const P=a.attributes.position;
+  for(let i=blades.start;i<blades.start+blades.count;i+=3){const v=a.index.array[i],y=P.getY(v);if(!mid(y))continue;
+   const u=(Math.atan2(P.getX(v),P.getZ(v))/(2*Math.PI)+1)%1,w=((-y/3)%1+1)%1,h=hh[(Math.floor(w*1024)*1024+Math.floor(u*1024)%1024)*4];if(h<90)deep++;if(h>155)high++}
+  assert.ok(deep>2*high,`割れの底 ${deep}・板の上 ${high}`);
+  const tint=a.attributes.color,g=new Set();for(let i=a.groups[3].start;i<a.groups[3].start+a.groups[3].count;i++)g.add(tint.getY(a.index.array[i]).toFixed(1));
+  assert.ok(shell>0&&g.size>=4,'色むら '+g.size);}
  a.computeBoundingBox();assert.ok(a.boundingBox.max.y<=3.1);
  console.log('Opaque moss geometry deterministic, young tree excluded, source and skinning valid:',a.index.count/3,'triangles');
  a.dispose();b.dispose();young.dispose();source.dispose();
