@@ -187,7 +187,7 @@ function generate(p, quick = false){
   // ケヤキは幹の続きのような太い主枝だけを丸める。節ごとに折れたままだと、老木で腸詰めのように見える。
   if(p.species==='ケヤキ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.05,.12,false);
   if(p.species==='ケヤキ' && !p.crown){
-    combLimbs(tree,THREE.MathUtils.smoothstep(p.age,46,78),!!p.sim?.tc);
+    combLimbs(tree,THREE.MathUtils.smoothstep(p.age,15,60),!!p.sim?.tc);
     curveTwigs(tree,p);
   }
   massTwigs(tree,p,src);
@@ -284,7 +284,7 @@ function shapeYear(p){
   // 幹の太さの目標だけに掛けると、対数の補間で幹ばかり太くなり、枝が細く見えた（ユーザーの指摘）
   { const m = p.trunkThick ?? 1;
     if (Math.abs(m - 1) > 1e-3) for (let i = 0; i < n; i++) rad[i] *= 1 + (m - 1) * THREE.MathUtils.smoothstep(rad[i], p.twig * 1.5, p.twig * 6); }
-  if(p.species==="ケヤキ") balanceLimbArea(rad,kids);
+  if(p.species==="ケヤキ") balanceLimbArea(rad,kids,1.08,1);
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   if(p.species==="マツ") bendOldPine({n,px,py,pz,par,dx,dy,dz,order:T.order},p);
   if(p.species==="サクラ" && !p.crown && !p.sim?.tc) spreadCherryArms({n,px,py,pz,par,dx,dz,cont,rad,kids},p.age);
