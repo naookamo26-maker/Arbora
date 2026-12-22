@@ -594,7 +594,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
         if(!w) continue;
         plates.set(v,w*depth);
         if(!g.root){
-          const amount=w*depth*smooth(pos[3*v+1],.42,.88);
+          const amount=w*depth*smooth(pos[3*v+1],.10,.42);
           if(amount) scales.set(v,[amount*(1-profile.mature),amount*profile.mature]);
         }
       }
@@ -627,7 +627,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       for(let j=0;j<g.seg;j++){
         const v=g.at(i,j);
         if(pos[3*v+1]>0)
-          mask.set(v,weight*smooth(pos[3*v+1],0,0.32));
+          mask.set(v,weight*smooth(pos[3*v+1],0,plates ? .16 : .32));   // 松の割れは土の際まで続く
         if(cherry && mask.has(v)){
           const zone=exit*smooth(pos[3*v+1],.22,.75);
           cherry.set(v,gain*(.38+.62*zone));
@@ -912,7 +912,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   profile.clear();
   if(soil && !soil.rock) supportRootForks(grids,pos,blend,soil);
   if(soil && !soil.rock && collar && trunk.pineMaturity) liftPineRoots(trunk,soil,pos,idx,start,blend,grids);
-  if(collar && trunk.cherryShoulder){
+  if(collar && (trunk.cherryShoulder || (trunk.barkName==='matsu' && trunk.pineSupport))){
     const flutes=fluteTrunk(trunk,grids,pos,adj.keys());
     // 稜の曲線は残し、頂点ごとのむらだけを軽くならす。
     if(flutes){
@@ -966,6 +966,15 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   if(!active.length) return shadeCollar();
   const limit=pos.length/3+42000;
+  // 松は縦の割れをまたぐ辺だけを細かく分け、板の面の三角形は増やさない。
+  const ridged=plates && (trunk.pineMaturity||0)>.3 ? barkHeightSampler(trunk.barkName) : null;
+  function crossesFissure(a,b,span){
+    if(span<.026) return false;
+    const uv=channels[2][0], u0=uv[2*a],v0=uv[2*a+1],u1=uv[2*b],v1=uv[2*b+1];
+    if(Math.hypot(u1-u0,v1-v0)>2.5*span/grids[0].tile) return false;   // UVの継ぎ目をまたぐ辺
+    const h0=ridged(u0,v0), h1=ridged(u1,v1);
+    return [.25,.5,.75].some(t=>Math.abs(ridged(u0+(u1-u0)*t,v0+(v1-v0)*t)-h0-(h1-h0)*t)>.0028);
+  }
   for(let pass=0;pass<7;pass++){
     count=pos.length/3;
     mid.clear();
@@ -981,7 +990,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
         : grids[0].barkName==='matsu'
         ? .054+.036*(1-w)+.035*smooth(pos[3*a+1]+pos[3*b+1],2,18)
         : 0.018+0.058*(1-w)+0.075*smooth(pos[3*a+1]+pos[3*b+1],4,13);
-      if(A.fromArray(pos,3*a).distanceToSquared(B.fromArray(pos,3*b))<=step*step) return;
+      const span=A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
+      if(span<=(ridged && w>.3 && crossesFissure(a,b,span) ? .5 : 1)*step) return;
       split(a,b);
       const v=mid.get(key(a,b));
 
@@ -1022,6 +1032,15 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     limitAt[a]=Math.min(limitAt[a],span);
     limitAt[b]=Math.min(limitAt[b],span);
   }
+  // 短い辺が一つおきに並ぶ谷では、頂点ごとの上限の差が横じわになる。松の深い割れでは上限を周囲とならす。
+  if(plates) for(let pass=0;pass<4;pass++){
+    const sum=new Float32Array(limitAt.length), links=new Uint16Array(limitAt.length);
+    for(const i of active) for(let j=0;j<3;j++){
+      const a=idx[i+j], b=idx[i+(j+1)%3];
+      sum[a]+=limitAt[b]; links[a]++;
+    }
+    for(let v=0;v<sum.length;v++) if(links[v]) limitAt[v]=.35*limitAt[v]+.65*sum[v]/links[v];
+  }
   // 高さ自体を短辺で切ると板の中に穴が開く。隣接点との高低差を制限する。
   if(plates){
     // 一つの高さ場に深さを与える。独立した断面模様・旧板・微細変位を足さない。
@@ -1032,14 +1051,14 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       const broad=scales.get(v);
       const room=broad ? smooth(broad[1],.012,.065) : 0;
       const gain=w*(.72+.28*(trunk.pineMaturity||0))+depth*22;
-      const cap=Math.min(.010+.014*room,(.30+.44*room)*limitAt[v]);
+      const cap=Math.min(.010+.026*room,(.34+.86*room)*limitAt[v]);
       plates.set(v,THREE.MathUtils.clamp(strength*h*gain,-cap,cap));
     }
     for(let pass=0;pass<3;pass++) for(const i of active) for(let j=0;j<3;j++){
       const a=idx[i+j], b=idx[i+(j+1)%3];
       const ha=plates.get(a)||0, hb=plates.get(b)||0;
       if(ha===hb) continue;
-      const limit=(scales.has(a)&&scales.has(b) ? .54 : .36)*A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
+      const limit=(scales.has(a)&&scales.has(b) ? .95 : .36)*A.fromArray(pos,3*a).distanceTo(B.fromArray(pos,3*b));
       // それぞれをゼロ方向にだけ寄せ、マスク外には広げない。
       if(ha>hb+limit){
         if(ha>0) plates.set(a,Math.max(0,hb+limit));
@@ -1067,7 +1086,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
         s.weight+=w;
       }
       for(const [v,s] of stencil) if(s.weight)
-        plates.set(v,THREE.MathUtils.lerp(plates.get(v),s.sum/s.weight,.62*s.amount));
+        plates.set(v,THREE.MathUtils.lerp(plates.get(v),s.sum/s.weight,.26*s.amount));
     }
   }
   if(cherry){
@@ -1548,7 +1567,7 @@ function barkHeightSampler(name){
     const mean=height.reduce((sum,h)=>sum+h,0)/height.length;
     const sigma=Math.sqrt(height.reduce((sum,h)=>sum+(h-mean)**2,0)/height.length);
     // 皮目中心の低振幅な若木を成木と同じ大きさまで正規化しない。
-    const amplitude={matsu:.0047,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0028,sugi:.0035}[name];
+    const amplitude={matsu:.0056,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0028,sugi:.0035}[name];
     const scale=amplitude/Math.max(1e-6,sigma);
     barkHeightCache.set(name,height.map(h=>THREE.MathUtils.clamp((h-mean)*scale,-3*amplitude,3*amplitude)));
   }

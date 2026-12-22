@@ -326,10 +326,44 @@ function BARK2_FACTORY(){
     const R=lowResolution;
     return boxBlur(full || baseHeight('sakura',R,cherrySurface(stage)),R,5);
   }
+  /* 松の縦の割れ。樹皮の画像（pine-color.jpg）の板の境目をたどった、上下端がつながる7本の線。
+     形（052 の barkHeightSampler）と画像の陰（100 の樹皮の読み込み）の両方がこれを読むので、面のくぼみと画像の割れが同じ位置に来る。
+     x：画像の上端から等間隔の32点での横位置（1/1000）。depth：同じ点での深さ（0〜9） */
+  const PINE_FISSURES=[
+    {x:[62,44,50,47,52,55,61,54,52,56,57,56,39,23,-5,-10,9,36,29,63,61,38,9,-11,-10,-21,-14,-7,18,18,22,54],depth:'66677777777873783654955778766766'},
+    {x:[153,142,135,130,128,168,194,205,212,213,217,186,164,152,141,138,147,154,152,177,185,181,171,172,169,170,177,166,151,147,149,150],depth:'78789488977598998987998898898878'},
+    {x:[313,325,326,358,420,468,477,478,466,469,485,451,393,334,319,325,322,310,318,313,303,317,338,341,328,315,323,332,319,318,311,321],depth:'66837875755587788768777766686666'},
+    {x:[467,466,467,454,413,385,354,349,356,365,384,375,395,433,456,456,465,471,477,466,463,473,482,494,502,507,515,514,494,481,469,472],depth:'76878666877785767888899986777676'},
+    {x:[794,789,789,762,717,672,659,625,606,591,584,585,583,593,592,595,602,624,631,650,690,698,707,703,716,713,709,716,750,769,778,794],depth:'78979679777777776886776688757776'},
+    {x:[672,671,651,659,709,768,800,799,805,791,780,769,768,767,750,740,740,722,709,688,628,600,584,590,618,628,631,623,628,619,641,654],depth:'66769796778888788784588557435676'},
+    {x:[939,923,920,923,927,917,916,918,898,892,890,903,908,902,900,903,915,922,933,912,895,885,881,859,838,847,852,866,890,915,928,939],depth:'77676777889988766758898776768797'},
+  ];
+  // 割れの中心からの距離で決まる深さ（0：板の面、1：一番深い底）。reach は底から板の面までの幅（タイル比）
+  function pineFissure(u,v,reach){
+    const n=32,row=((-v)%1+1)%1*n,i=Math.floor(row)%n,j=(i+1)%n,t=row-Math.floor(row);
+    let floor=0;
+    for(const {x,depth} of PINE_FISSURES){
+      const turn=x[j]-x[i], step=(turn-1000*Math.round(turn/1000))/1000;
+      let d=u-(x[i]/1000+step*t);
+      d=Math.abs(d-Math.round(d))/Math.hypot(1,step*n);
+      floor=Math.max(floor,(+depth[i]*(1-t)+ +depth[j]*t)/9*Math.exp(-((d/reach)**2)));
+    }
+    return floor;
+  }
+  // 割れで区切られた板は中央が緩く膨らみ、割れ際で落ち込む。低周波の高さは板ごとの高低差に使う
+  function pineRidges(R){
+    const low=resampleLow(pineLow(),R), H=new Float32Array(R*R);
+    const mean=low.reduce((sum,h)=>sum+h,0)/low.length, spread=Math.sqrt(low.reduce((sum,h)=>sum+(h-mean)**2,0)/low.length)||1;
+    for(let y=0,i=0;y<R;y++) for(let x=0;x<R;x++,i++){
+      const u=(x+.5)/R, v=-(y+.5)/R;
+      H[i]=.075*(low[i]-mean)/spread-.86*pineFissure(u,v,.026)-.14*pineFissure(u,v,.06);
+    }
+    return H;
+  }
   function meshHeight(name,R){
     if(name==='sakuraLegacy') return baseHeight('sakura',R);
     if(speciesName(name)==='sakura') return resampleLow(cherryLow(cherryStage(name)),R);
-    return name==='matsu' ? resampleLow(pineLow(),R) : baseHeight(name,R);
+    return name==='matsu' ? pineRidges(R) : baseHeight(name,R);
   }
   function baseHeight(name,R,surface=SP[name]){
     const H=new Float32Array(R*R),o={c:[0,0,0]};
@@ -468,7 +502,7 @@ function BARK2_FACTORY(){
     return {C:baseColor,N,O,R};
   }
   const toCanvas = (d, R, H=R) => { const c = document.createElement('canvas'); c.width=R; c.height=H; c.getContext('2d').putImageData(new ImageData(d, R, H), 0, 0); return c; };
-  return { atlas, packCherry, materialName, meshHeight, adaptMaps, toCanvas, pineScale, pinePlateHeight, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
+  return { atlas, packCherry, materialName, meshHeight, adaptMaps, toCanvas, pineFissure, pineScale, pinePlateHeight, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };

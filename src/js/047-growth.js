@@ -212,11 +212,13 @@ function formRootCollar(grid,roots,pos,R,strength,load){
   }
 }
 
-// 桜の老木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
+// 桜と松の老木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
 // 接合部を平滑化した後の頂点に使う。筋は根の向きから立ち上がり、広く空いた所には短い筋を足す。
 function fluteTrunk(trunk,grids,pos,vertices){
   const R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep, TAU=2*Math.PI;
-  const strength=(trunk.cherryShoulder||0)*smooth(R,.1,.26);
+  // 松は樹皮が厚いぶん谷を浅く、筋を広くとる。板の割れより大きな、根から続く起伏だけを受け持つ。
+  const pine=trunk.barkName==='matsu';
+  const strength=(pine ? .62*(trunk.pineSupport||0) : trunk.cherryShoulder||0)*smooth(R,.1,.26);
   if(!strength) return null;
   const wrap=a=>a-TAU*Math.round(a/TAU);
   // 同じ木では常に同じ揺れになるよう、根の向きから値を作る。
@@ -226,12 +228,12 @@ function fluteTrunk(trunk,grids,pos,vertices){
     let k=1;
     while(k<g.last && Math.hypot(g.pts[k].x,g.pts[k].z)<1.9*R) k++;
     const a=Math.atan2(g.pts[k].z,g.pts[k].x), size=smooth(g.rs[k]/R,.12,.5);
-    ribs.push({a,power:.72+.28*size,width:.19+.09*size,top:4+2.6*vary(a)+size});
+    ribs.push({a,power:.72+.28*size,width:(pine ? .25 : .19)+.09*size,top:(pine ? 3.2 : 4)+2.6*vary(a)+size});
   }
   if(ribs.length<3) return null;
   ribs.sort((p,q)=>p.a-q.a);
   for(let i=0,n=ribs.length;i<n;i++){
-    const from=ribs[i].a, gap=(ribs[(i+1)%n].a-from+TAU)%TAU, extra=Math.min(2,Math.floor(gap/.78)-1);
+    const from=ribs[i].a, gap=(ribs[(i+1)%n].a-from+TAU)%TAU, extra=Math.min(2,Math.floor(gap/(pine ? .98 : .78))-1);
     for(let k=1;k<=extra;k++){
       const a=from+gap*(k+.24*(vary(from+k)-.5))/(extra+1);
       ribs.push({a:wrap(a),power:.5+.25*vary(a),width:.16,top:2.3+1.8*vary(a+1)});
@@ -245,12 +247,15 @@ function fluteTrunk(trunk,grids,pos,vertices){
     const a=axis[i-1], b=axis[i], t=THREE.MathUtils.clamp((y-a.y)/Math.max(1e-6,b.y-a.y),0,1);
     return [a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t];
   };
+  // 松は最初の太い枝の股に届く前に谷を消す。股の向かい合う面を引き寄せると突き抜けるため。
+  let fork=Infinity;
+  if(pine) for(const g of grids) if(!g.root && g.origin && !g.parentLimb && g.radius>=.2*R) fork=Math.min(fork,g.origin.y);
   const moved=new Map();
   for(const v of vertices){
     const y=pos[3*v+1], h=y/R;
     if(h<=.02 || h>=7.6) continue;
     const [cx,cz]=center(y), x=pos[3*v]-cx, z=pos[3*v+2]-cz, d=Math.hypot(x,z);
-    const near=1-smooth(d/R,2,3.1);
+    const near=(1-smooth(d/R,2,3.1))*(fork<Infinity ? 1-smooth(y,.5*fork,.92*fork) : 1);
     if(!near || d<.3*R) continue;
     const angle=Math.atan2(z,x);
     let crest=0;
