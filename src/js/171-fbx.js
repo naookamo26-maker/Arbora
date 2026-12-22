@@ -264,21 +264,45 @@ async function fbxTextures(mat,tint){
 {
   const button=$('fbx');   // PC以外では style.css の .pc-only で隠す
   // 書き出す前に、細かさを選んで三角形の数を確かめる
-  const choice={level:3,depth:0.3};
+  const PRESETS={
+    'アップ（花びら・葉の形まで）':{level:1,amount:1,far:false},
+    '近景（手前に置く木）':{level:2,amount:1,far:false},
+    '標準（全身が見える木）':{level:3,amount:1,far:false},
+    '遠景（並木や林の奥）':{level:4,amount:1,far:true}};
+  const choice={preset:'標準（全身が見える木）',...PRESETS['標準（全身が見える木）'],depth:0.3};
+  let tooMany=false;
   async function choose(){
-    const body=K.el('div'), counts=K.el('p',{className:'hint'}), count=()=>{
-      depthCtl.show(choice.level!==4 && P.roots);
+    const body=K.el('div'), counts=K.el('p',{className:'hint'}), bloom=P.species==='サクラ' && P.blossom;
+    const count=()=>{
+      depthCtl.show(!choice.far && P.roots);
       const c=exportParts(choice).counts, n=x=>Math.round(x).toLocaleString('ja-JP'), all=c.wood+c.canopy+c.moss;
-      counts.textContent='三角形 '+n(all)+'（幹・枝・根 '+n(c.wood)+'、葉・花 '+n(c.canopy)+(c.moss?'、苔 '+n(c.moss):'')+'）'+(all>2e6?'。数が多いため、書き出しに時間がかかります':'');
+      tooMany=all>EXPORT_MAX;
+      counts.textContent='三角形 '+n(all)+'（幹・枝・根 '+n(c.wood)+'、葉・花 '+n(c.canopy)+(c.moss?'、苔 '+n(c.moss):'')+'）'+
+        (tooMany?'。多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くするか量を減らしてください'
+          :all>2e6?'。数が多いため、書き出しに時間がかかり、ファイルも大きくなります':'');
+      const ok=body.closest('.askbox')?.querySelector('button.main'); if(ok) ok.disabled=tooMany;
     };
-    K.select(body,choice,'level',{label:'細かさ',options:EXPORT_LEVELS,onChange:count});
+    // 用途を選ぶと下の3つがまとめて決まる。下を変えたら用途は「自分で選ぶ」になる
+    const own='自分で選ぶ', detail=()=>{
+      choice.preset=Object.keys(PRESETS).find(k=>Object.entries(PRESETS[k]).every(([f,v])=>choice[f]===v))||own;
+      presetCtl.update(); count();
+    };
+    const presetCtl=K.select(body,choice,'preset',{label:'用途',options:Object.fromEntries([...Object.keys(PRESETS),own].map(k=>[k,k])),
+      onChange:()=>{Object.assign(choice,PRESETS[choice.preset]);parts.forEach(c=>c.update());count();}});
+    const parts=[
+      K.select(body,choice,'level',{label:bloom?'花の形':'葉の形',options:exportShapes(bloom),onChange:detail}),
+      K.select(body,choice,'amount',{label:bloom?'花の量':'葉の量',options:EXPORT_AMOUNTS,onChange:detail}),
+      K.select(body,choice,'far',{label:'幹と枝',options:EXPORT_WOODS,onChange:detail})];
+    if(!P.leaves) parts.slice(0,2).forEach(c=>c.show(false));
     const depthCtl=K.select(body,choice,'depth',{label:'地中の根',options:ROOT_DEPTHS,onChange:count});
-    body.append(counts); count();
-    return K.ask('FBXで書き出します。用途に合わせて細かさを選んでください。',{ok:'書き出す',body});
+    body.append(counts);
+    const answer=K.ask('FBXで書き出します。用途を選ぶか、形と量を細かく選んでください。',{ok:'書き出す',body});
+    count();
+    return await answer && !tooMany;
   }
   button.onclick=async()=>{
     if(!trunk || $('busy').classList.contains('on')) return;
-    const message=$('msg'), suffix={2:'_near',3:'',4:'_far'};
+    const message=$('msg'), suffix=['_petal','_close','_near','','_far'];
     const progress=part=>{message.textContent=part+'を書き出し中…';};
     if(P.textures && bark2Name() && !barkMat.map){
       message.textContent='樹皮の材質を準備中です。表示後に再度書き出してください。';
@@ -287,7 +311,7 @@ async function fbxTextures(mat,tint){
     if(!await choose() || !trunk || $('busy').classList.contains('on')) return;
     button.disabled=true;
     try{
-      const name='Arbora_'+P.seed+suffix[choice.level]+'.fbx', parts=exportParts(choice);
+      const name='Arbora_'+P.seed+suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):'')+'.fbx', parts=exportParts(choice);
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
       const textures={Bark:await fbxTextures(barkMat,barkTint()),

@@ -1,6 +1,6 @@
 /* ---------- 書き出す形の用意 ----------
-   近景・標準：画面と同じ木部。根は地表から選んだ深さまで残す（地面の起伏に沿って測る）。
-   遠景：木部も骨格から作る細い角柱に置き換える（葉・花は 110 の4段目）。 */
+   葉・花：形（110 の5段階）と量を別々に選ぶ。画面で見える形は、どれも同じ形で書き出せる。
+   木部：画面と同じ形か、骨格から作る細い角柱（簡略）。画面と同じ形のときは、根を地表から選んだ深さまで残す（地面の起伏に沿って測る）。 */
 // 残す三角形だけの木部を作る。使わない頂点を詰め、UVの切れ目（seamSources）の対応も付け直す
 function woodSubset(geo, keep){
   const ix = geo.index.array, { position, normal, uv } = geo.attributes, J = geo.userData.junctions;
@@ -67,15 +67,25 @@ function farWood(T, species){
 }
 // 根を残す深さ（m）。傾いた地面や掘り下げた所に置いても根が途切れて見えないよう、標準は少し地中まで残す
 const ROOT_DEPTHS = { '地表まで': 0.06, '30cm下まで（標準）': 0.3, '1m下まで': 1, 'すべて': Infinity };
-function exportParts({ level, depth }){
-  const far = level === 4, geo = trunk.geometry;
+const EXPORT_AMOUNTS = { 'すべて': 1, '70%': 0.7, '50%': 0.5, '30%': 0.3, '15%': 0.15, '5%': 0.05 };
+const EXPORT_WOODS = { '画面と同じ': false, '簡略（遠くに置く木）': true };
+// 葉・花の形の名前。段の番号は 110-leaf-shapes.js と同じ
+const exportShapes = bloom => Object.fromEntries((bloom
+  ? ['丸い花びら（花びら1枚が12面）', '◇の花びら（花びら1枚が2面）', '花1輪を1面', '花2輪を1面', '花5輪を1面']
+  : ['葉の輪郭まで（一番細かい）', '葉1枚の形', '中くらい', '粗い', '一番粗い']).map((name, i) => [name, i]));
+const EXPORT_MAX = 15e6;   // これより多い三角形は、ブラウザのメモリに収まらないおそれがあるので書き出さない
+// level：葉・花の形の段。amount：残す小枝の割合。far：木部を簡略にするか。depth：残す根の深さ
+function exportParts({ level, amount = 1, far = false, depth }){
+  const geo = trunk.geometry;
   let wood = geo, moss = far ? null : mossMesh;
   if (far) wood = farWood(tree, P.species);
   else if (depth < Infinity) {
     const soil = rootSurface(derive(P)), y = geo.attributes.position, deep = v => y.getY(v) < (soil.height?.(y.getX(v), y.getZ(v)) ?? soil.groundY) - depth;
     wood = woodSubset(geo, (a, b, c) => !(deep(a) && deep(b) && deep(c)));
   }
-  const canopy = P.leaves && leaves ? { isInstancedMesh: true, count: leaves.count, geometry: sprigLod(leaves.geometry, level), getMatrixAt: (i, m) => leaves.getMatrixAt(i, m) } : null;
+  // 小枝は近いものどうしが続く順に並んでいるので、等間隔に抜けば樹冠全体がむらなく薄くなる
+  const kept = []; if (P.leaves && leaves) for (let i = 0; i < leaves.count; i++) if (Math.floor((i + 1) * amount + 1e-9) > Math.floor(i * amount + 1e-9)) kept.push(i);
+  const canopy = kept.length ? { isInstancedMesh: true, count: kept.length, geometry: sprigLod(leaves.geometry, level), getMatrixAt: (i, m) => leaves.getMatrixAt(kept[i], m) } : null;
   const tris = g => (g.index?.count ?? g.attributes.position.count) / 3;
   return { wood: { geometry: wood }, canopy, moss, counts: { wood: tris(wood), canopy: canopy ? tris(canopy.geometry) * canopy.count : 0, moss: moss ? tris(moss.geometry) : 0 } };
 }
