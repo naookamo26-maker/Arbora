@@ -1,8 +1,8 @@
-/* ---------- 樹皮テクスチャ（樹種ごとの専用生成） ----------
+/* ---------- 樹皮形状の高さフィールドと画像マップ整形 ----------
    画面に依存しない処理なので、枝のメッシュを作る Worker（131-mesh-worker.js）でも使う（052 の BARK2.meshHeight、050・055 の BARK2.tile）。
    実物の樹皮の特徴（割れ目の向きと大きさ、剥がれ方、皮目、地衣類など）を樹種ごとに組み立てる。
    1枚は実寸で約 tile m 四方。横（u）が幹の周方向、縦（v）が幹の長さ方向。継ぎ目なく繰り返す。
-   高さ・色・ラフネスを作り、法線とAOは高さから求める。 */
+   表示用の画像素材は別に保持し、この高さフィールドは形状・苔の配置にのみ使う。 */
 function BARK2_FACTORY(){
   const fr = x => x - Math.floor(x), cl = x => x < 0 ? 0 : x > 1 ? 1 : x;
   const ss = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -450,41 +450,6 @@ function BARK2_FACTORY(){
     }
     return out;
   }
-  function build(name, R){
-    if(name==='sakuraAtlas') return packCherry(atlas.tiles.map(({name,size})=>build(name,2*size)),{tune:true});
-    const stage=cherryStage(name);
-    name=speciesName(name);
-    const S=name==='sakura' ? cherrySurface(stage) : SP[name];
-    const H = new Float32Array(R * R), C = new Uint8ClampedArray(R * R * 4), RO = new Float32Array(R * R);
-    const o = { h: 0, c: [0, 0, 0], r: 0.8 };
-    for (let y = 0, i = 0; y < R; y++) { const v = (y + 0.5) / R; for (let x = 0; x < R; x++, i++) {
-      S.f((x + 0.5) / R, v, o);
-      H[i] = o.h; RO[i] = o.r;
-      C[i*4] = Math.pow(cl(o.c[0]), 1) * 255; C[i*4+1] = cl(o.c[1]) * 255; C[i*4+2] = cl(o.c[2]) * 255; C[i*4+3] = 255;
-    } }
-    const pine=name==='matsu';
-    let detail=H;
-    if(pine) finishPine(H,C,RO,R);
-    if(pine || name==='sakura'){
-      const full=R===lowResolution ? H : null;
-      detail=resampleLow(pine ? pineLow(full) : cherryLow(stage,full),R);
-      for(let i=0;i<H.length;i++) detail[i]=H[i]-detail[i];
-    }
-    const k = S.ns * R * 0.005 * (pine ? 1 : R / 1024) * 2, N = new Uint8ClampedArray(R * R * 4);
-    for (let y = 0; y < R; y++) { const yu = ((y - 1 + R) % R) * R, yd = ((y + 1) % R) * R;
-      for (let x = 0; x < R; x++) { const nx = -(detail[y*R + (x+1) % R] - detail[y*R + (x-1+R) % R]) * k, ny = (detail[yd + x] - detail[yu + x]) * k, m = 1 / Math.hypot(nx, ny, 1), j = (y*R + x) * 4;
-        N[j] = (nx*m*0.5 + 0.5) * 255; N[j+1] = (ny*m*0.5 + 0.5) * 255; N[j+2] = (m*0.5 + 0.5) * 255; N[j+3] = 255; } }
-    const B = pine ? boxBlur(detail,R,Math.max(1,Math.round(9*R/1024)),1) : boxBlur(detail, R, Math.max(2, Math.round(R / 128))), O = new Uint8ClampedArray(R * R * 4);
-    for (let i = 0; i < R * R; i++) { O[i*4] = Math.max(pine ? .25 : 0,1-Math.max(0,B[i]-detail[i])*(pine?4.5:4)) * 255; O[i*4+1] = cl(RO[i]) * 255; O[i*4+2] = 0; O[i*4+3] = 255; }
-    // 未使用の青チャンネルに、大きな溝と細部の高低差を格納する。
-    if(name==='sakura' || name==='matsu'){
-      const broad=boxBlur(detail,R,Math.max(3,Math.round(R/40)));
-      const gain=name==='sakura'?5.5:1.6;
-      for(let i=0;i<H.length;i++)
-        O[4*i+2]=255*cl(0.5+gain*(detail[i]-0.65*B[i]-0.35*broad[i]));
-    }
-    return { C, N, O, R, tile: S.tile, height: H, normalHeight: detail };
-  }
   // 同一解像度のRGBA8画像を樹皮用に変換。単独マップは赤を使用。
   // 標準ORMの青は金属度なので無視し、内部の青には高さだけを格納する。
   function adaptMaps({baseColor,normal,ao,roughness,height,orm},R){
@@ -503,7 +468,7 @@ function BARK2_FACTORY(){
     return {C:baseColor,N,O,R};
   }
   const toCanvas = (d, R, H=R) => { const c = document.createElement('canvas'); c.width=R; c.height=H; c.getContext('2d').putImageData(new ImageData(d, R, H), 0, 0); return c; };
-  return { atlas, packCherry, build, materialName, meshHeight, adaptMaps, toCanvas, pineScale, pinePlateHeight, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
+  return { atlas, packCherry, materialName, meshHeight, adaptMaps, toCanvas, pineScale, pinePlateHeight, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };

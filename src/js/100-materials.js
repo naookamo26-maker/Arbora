@@ -2,41 +2,17 @@ const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.b
 const leafMat = windPatch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), true, true);
 const MAT = { key: '' };
 // 樹皮は大きい（1024px）ので別スレッド（Worker）で作り、できたら貼り替える。その間も操作は止まらない
-function barkCanvases({C,N,O,R,H}){
-  return {map:BARK2.toCanvas(C,R,H),normal:BARK2.toCanvas(N,R,H),orm:BARK2.toCanvas(O,R,H)};
-}
-const bark2Worker = (() => {
-  try {
-    const src = `const B = (${BARK2_FACTORY.toString()})(); onmessage = e => { const r = B.build(e.data.name, e.data.R); postMessage({ name: e.data.name, C: r.C, N: r.N, O: r.O, R: r.R, H:r.H }, [r.C.buffer, r.N.buffer, r.O.buffer]); };`;
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => { const d = e.data; bark2Cache[d.name] = barkCanvases(d); delete bark2Pending[d.name]; if (bark2Name() === d.name) { MAT.key = ''; applyTextures(); } };
-    w.onerror = () => { bark2Fail = true; for (const k in bark2Pending) delete bark2Pending[k]; MAT.key = ''; applyTextures(); };
-    return w;
-  } catch (e) { return null; }
-})();
-let bark2Fail = false; const bark2Pending = {};
-function bark2Get(nm){
-  if(IMAGE_BARK[nm]) return imageBarkGet(nm);
-  if (bark2Cache[nm]) return bark2Cache[nm];
-  if (bark2Worker && !bark2Fail) {
-    if (!bark2Pending[nm]) {
-      bark2Pending[nm] = 1; bark2Worker.postMessage({ name: nm, R: 1024 });
-      // 埋め込み表示などで Worker が黙って止められている場合に備え、返事がなければこのスレッドで作る
-      setTimeout(() => { if (bark2Pending[nm] && !bark2Cache[nm]) { bark2Fail = true; for (const k in bark2Pending) delete bark2Pending[k]; MAT.key = ''; applyTextures(); } }, nm==='sakuraAtlas' ? 30000 : 15000);
-    }
-    return null;
-  }
-  const r = BARK2.build(nm, 1024);
-  return (bark2Cache[nm] = barkCanvases(r));
-}
 const bark2Cache = {};
+function bark2Get(name){ return name ? imageBarkGet(name) : null; }
 const IMAGE_BARK = {
-  matsuImage:{color:'pine-color.jpg',normal:'pine-normal.jpg',ao:'pine-ao.jpg',rough:'pine-roughness.jpg',fallback:'matsu'},
-  sakuraImage:{color:'sakura-basecolor.jpg',normal:'sakura-normal.png',orm:'sakura-orm.png',fallback:'sakura'}
+  matsuImage:{color:'pine-color.jpg',normal:'pine-normal.jpg',ao:'pine-ao.jpg',rough:'pine-roughness.jpg'},
+  sakuraImage:{color:'sakura-basecolor.jpg',normal:'sakura-normal.png',orm:'sakura-orm.png'},
+  keyakiImage:{color:'keyaki-photo.jpg',normal:'keyaki-photo-normal.png'},
+  sugiImage:{color:'sugi-photo.jpg',normal:'sugi-photo-normal.png'}
 };
 const bark2Name = () => {
   const name=BARK2_OF[P.species];
-  return name==='matsu' ? 'matsuImage' : name==='sakura' ? 'sakuraImage' : BARK2.materialName(name,P.age);
+  return name ? name+'Image' : null;
 };
 // External image sets are asynchronously decoded and cached as linear/sRGB canvases.
 // The original procedural height field and geometry are independent of this material.
@@ -47,9 +23,9 @@ function loadBarkCanvas(file){
     img.onload=()=>{
       clearTimeout(timer);
       try{
-        if(img.naturalWidth!==1024 || img.naturalHeight!==1024) throw new Error('Unexpected bark dimensions: '+file);
+        if(img.naturalWidth!==img.naturalHeight || img.naturalWidth<512) throw new Error('Unexpected bark dimensions: '+file);
         const c=document.createElement('canvas'); c.width=c.height=1024;
-        c.getContext('2d').drawImage(img,0,0); resolve(c);
+        c.getContext('2d').drawImage(img,0,0,1024,1024); resolve(c);
       }catch(err){reject(err)}
     };
     img.onerror=()=>{clearTimeout(timer);reject(new Error('Cannot load bark image: '+file));};
@@ -57,11 +33,11 @@ function loadBarkCanvas(file){
   });
 }
 function imageBarkGet(name){
-  if(bark2Cache[name]) return bark2Cache[name];
+  if(Object.hasOwn(bark2Cache,name)) return bark2Cache[name];
   if(!imageBarkPending.has(name)){
     const d=IMAGE_BARK[name];
     const job=(async()=>{
-      const [map,normal,orm0,ao,rough]=await Promise.all([loadBarkCanvas(d.color),loadBarkCanvas(d.normal),d.orm?loadBarkCanvas(d.orm):null,d.ao?loadBarkCanvas(d.ao):null,d.rough?loadBarkCanvas(d.rough):null]);
+      const [map,normal,orm0,ao,rough]=await Promise.all([loadBarkCanvas(d.color),d.normal?loadBarkCanvas(d.normal):null,d.orm?loadBarkCanvas(d.orm):null,d.ao?loadBarkCanvas(d.ao):null,d.rough?loadBarkCanvas(d.rough):null]);
       let orm=orm0;
       if(name==='matsuImage'){
         // Match approved preview: saturation 80%, preserving Rec.709 sRGB luma.
@@ -83,9 +59,9 @@ function imageBarkGet(name){
       }
       return {map,normal,orm};
     })().catch(e=>{
-      console.warn('Image bark unavailable; using procedural bark:',name,e);
+      console.warn('Image bark unavailable; using plain material:',name,e);
       imageBarkFallback.add(name);
-      return barkCanvases(BARK2.build(d.fallback,1024));
+      return null;
     }).then(value=>{
       bark2Cache[name]=value;imageBarkPending.delete(name);
       if(bark2Name()===name){MAT.key='';applyTextures();if(imageBarkFallback.has(name)) $('msg').textContent='画像樹皮を読み込めなかったため、従来の材質を表示しています。';}
@@ -98,6 +74,7 @@ function imageBarkGet(name){
 const PLAIN_COLOR = 0xbdbdbd;
 // 画面の樹皮の色。テクスチャなしは無彩色。barkTint() は書き出し（FBX）用の本来の色なので変えない
 function setMatColors(){
+  syncInnerBark(trunk?.geometry);
   barkMat.color.copy(P.textures ? barkTint() : new THREE.Color(PLAIN_COLOR));
   leafMat.color.set(P.textures ? 0xffffff : PLAIN_COLOR);
   U.uPlain.value = P.textures ? 0 : 1;
@@ -110,14 +87,14 @@ function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
   const photo = !blooming && photoLeafOn(SPECIES[P.species]);
-  const key = [P.textures, P.species, bark2Name(), blooming, photo, !!LEAFTEX.tex].join('|');
+  const key = [P.textures, P.species, bark2Name(), blooming, photo].join('|');
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
   for (const [mat, kind, rough, ns] of [[barkMat, 'bark', 0.9, 1], [leafMat, 'leaf', 0.7, 0.5]]) {
-    for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!LEAFTEX.tex || !Object.values(LEAFTEX.tex).includes(mat[k])) mat[k].dispose(); mat[k] = null; }
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!surfaceTextures.has(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
     if(P.textures && kind==='leaf' && blooming){
-      mat.map=blossomMap();
+      mat.map=surfaceTexture('cherry-blossom.jpg',true);
       mat.needsUpdate=true;
       continue;
     }
@@ -126,26 +103,20 @@ function applyTextures(){
       const B = bark2Get(bark2Name());
       if (B) {
         const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = bark2Name()==='sakuraAtlas' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-        mat.map = tex(B.map, true); mat.normalMap = tex(B.normal); mat.normalScale.set(1, 1);
-        const orm = tex(B.orm); mat.roughnessMap = orm; mat.roughness = 1; mat.aoMap = orm;
+        mat.map=tex(B.map,true);
+        if(B.normal){mat.normalMap=tex(B.normal); const strength=(bark2Name()==='keyakiImage'||bark2Name()==='sugiImage') ? .48 : 1;mat.normalScale.setScalar(strength);}
+        if(B.orm){const orm=tex(B.orm);mat.roughnessMap=orm;mat.roughness=1;mat.aoMap=orm;}
+        else mat.roughness=.89;
       }
-    } else if (P.textures && kind === 'leaf' && photo) {
-      // 写真の葉：明暗（色は「葉の色」と1枚ごとの色ムラで決める）・法線・粗さを写真素材から使う
-      const T = photoLeafTex();
-      if (T) { mat.map = T.map; mat.normalMap = T.normal; mat.normalScale.set(0.8, 0.8); mat.roughnessMap = T.rough; mat.roughness = 1; }
-    } else if (P.textures) {
-      // 写真を使わない葉の中肋と側脈。針葉は繊維を長手方向に走らせる。
-      const S=SPECIES[P.species], cv=document.createElement('canvas');
-      cv.width=cv.height=128;
-      const ctx=cv.getContext('2d'), pixels=ctx.createImageData(128,128);
-      for(let i=0;i<128*128;i++){
-        const u=Math.abs((i%128)/127-0.5), v=(i>>7)/127;
-        const vein=Math.pow(Math.max(0,Math.cos(2*Math.PI*(v-0.55*u)*(S.veins||8))),8);
-        const g=S.needle||S.kind==='conifer' ? 224+19*Math.cos(32*u) : 212+14*v+vein*14+26*Math.exp(-u*90);
-        pixels.data.set([g,g,g,255],4*i);
+    } else if(P.textures && kind==='leaf'){
+      const leaf=BARK2_OF[P.species];
+      mat.map=surfaceTexture(leaf+'-leaf.jpg',true);
+      if(photo){
+        mat.normalMap=surfaceTexture(leaf+'-leaf-normal.png',false);
+        mat.normalScale.setScalar(.36);
+        mat.roughnessMap=surfaceTexture(leaf+'-leaf-rough.jpg',false);
+        mat.roughness=1;
       }
-      ctx.putImageData(pixels,0,0);
-      mat.map=new THREE.CanvasTexture(cv); mat.map.colorSpace=THREE.SRGBColorSpace;
     }
     mat.needsUpdate = true;
   }
@@ -196,7 +167,12 @@ function checkerTexture(){
   map.needsUpdate=true;
   return map;
 }
+function syncInnerBark(geo){
+  const enabled=!!(geo?.attributes?.color && P.textures);
+  if(barkMat.vertexColors!==enabled){barkMat.vertexColors=enabled; barkMat.needsUpdate=true;}
+}
 function displayedWoodMaterial(geo){
+  syncInnerBark(geo);
   if(!uvChecker.cells) return barkMat;
   // The checker diagnoses the original repeating layout, not the packed export UV.
   // Allocate the optional attribute only when the diagnostic view is first used.

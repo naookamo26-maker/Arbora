@@ -16,9 +16,8 @@ controls.enableDamping = true; controls.target.set(0, 4, 0); controls.maxPolarAn
 const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6f8f45, 0.15); scene.add(hemi);
 // 環境光：HDRI（実際に撮影した空の明るさの画像）から、空と地面から回り込む光を作る。
 // 軽さを優先し、画素ごとに環境マップを読むのではなく、球面調和（9個の係数）にまとめたライトプローブだけを使う。
-// HDRI は Poly Haven の CC0 素材（1K）を、このページに同梱した PNG（RGBE 形式で詰めたもの）から読む。読めないときは内蔵の空で代用する
-const HDRI_BASE = 'hdri/';
-const HDRIS = { '晴れ時々くもりの空': 'kloofendal_48d_partly_cloudy_puresky_1k', '草原の昼': 'meadow_2_1k', 'なだらかな丘': 'rolling_hills_1k', '内蔵の空（HDRIなし）': '' };
+// The background is generated imagery; an inferred linear probe supplies indirect light.
+const HDRIS = { '晴れ時々くもりの空': 'sky-clouds.jpg', '草原の昼': 'sky-meadow.jpg', 'なだらかな丘': 'sky-hills.jpg', '内蔵の空（HDRIなし）': '' };
 const envProbe = new THREE.LightProbe(); envProbe.intensity = P.envLight; scene.add(envProbe);
 const ENV = { tex: null, rot: 0, status: '' };
 // 球に空を描いてキューブマップにし、ライトプローブへまとめる。
@@ -71,59 +70,57 @@ function analyzeHDR(tex){
   return { clampL, scale, rot: hdrAz - sunAz };
 }
 let hdrReq = 0;
-// 同梱の HDRI は PNG に詰めてある（上半分 = RGBE の色の仮数、下半分 = 共通の指数）。
-// アルファを使わないので、ブラウザの乗算済みアルファで値が崩れない。ここで浮動小数のテクスチャに戻す
-async function loadRGBEPng(url){
-  let bmp;
-  if (url.startsWith('data:')) {
-    // 単体HTML版：埋め込み画像は fetch を使わず画像要素で読み込む（fetch が止められる表示環境でも動くように）
-    const img = new Image(); img.src = url; await img.decode();
-    bmp = await createImageBitmap(img, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  } else {
-    const blob = await (await fetch(url)).blob();
-    bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+
+// Keep the generated background in sRGB. A separate linear, exposure-calibrated
+// approximation supplies the probe; direct light and shadows come from the sun light.
+async function imageEnvironment(file){
+  const image=new Image();
+  image.src=surfaceURL(file);
+  await image.decode();
+  const W=512,H=256,c=document.createElement('canvas');c.width=W;c.height=H;
+  const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(image,0,0,W,H);
+  const px=g.getImageData(0,0,W,H).data,f=new Float32Array(W*H*4),h=new Uint16Array(f.length);
+  const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=4*(y*W+x),j=4*((H-y-1)*W+x);
+    const r=linear(px[i]/255),g=linear(px[i+1]/255),b=linear(px[i+2]/255);
+    const L=.2126*r+.7152*g+.0722*b, gain=1+.80*THREE.MathUtils.smoothstep(L,.28,.89);
+    f[j]=r*gain;f[j+1]=g*gain;f[j+2]=b*gain;f[j+3]=1;
+    for(let k=0;k<4;k++)h[j+k]=THREE.DataUtils.toHalfFloat(f[j+k]);
   }
-  const W = bmp.width, H2 = bmp.height, H = H2 / 2, cv = document.createElement('canvas'); cv.width = W; cv.height = H2;
-  const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0);
-  const px = cx.getImageData(0, 0, W, H2).data, out = new Float32Array(W * H * 4);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (y * W + x) * 4, e = px[((y + H) * W + x) * 4], o = ((H - 1 - y) * W + x) * 4;   // 下の行から並べる（flipY なし）
-    const f = e ? Math.pow(2, e - 136) : 0;
-    out[o] = (px[i] + 0.5) * f; out[o+1] = (px[i+1] + 0.5) * f; out[o+2] = (px[i+2] + 0.5) * f; out[o+3] = 1;
-  }
-  // 表示用は半精度（なめらかに補間できる）。解析用に単精度も残す
-  const half = new Uint16Array(out.length); for (let i = 0; i < out.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.min(out[i], 65000));
-  const tex = new THREE.DataTexture(half, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
-  tex.magFilter = THREE.LinearFilter; tex.userData.f = out; tex.needsUpdate = true; return tex;
+  const tex=new THREE.DataTexture(h,W,H,THREE.RGBAFormat,THREE.HalfFloatType);
+  tex.magFilter=tex.minFilter=THREE.LinearFilter;tex.generateMipmaps=false;tex.userData.f=f;tex.needsUpdate=true;
+  const background=new THREE.Texture(image);
+  background.mapping=THREE.EquirectangularReflectionMapping;
+  background.colorSpace=THREE.SRGBColorSpace;background.needsUpdate=true;
+  return {tex,background};
 }
 async function setHDRI(name){
-  const file = HDRIS[name], req = ++hdrReq;   // 続けて切り替えたときは最後の選択だけを使う
-  if (!file) { envMat.uniforms.useMap.value = 0; ENV.status = '内蔵の空'; updateProbe(); applyBackground(); return; }
-  ENV.status = '読み込み中…'; refreshEnvStatus();
-  try {
-    // 単体HTML版では、HDRIの画像をページに埋め込んである（window.__HDRI__）
-    const tex = await loadRGBEPng((window.__HDRI__ && window.__HDRI__[file]) || HDRI_BASE + file + '.rgbe.png');
-    if (req !== hdrReq) { tex.dispose(); return; }
-    tex.mapping = THREE.EquirectangularReflectionMapping; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
-    if (ENV.tex) ENV.tex.dispose();
-    const a = analyzeHDR(tex);
-    ENV.tex = tex; ENV.rot = a.rot;
-    envMat.uniforms.map.value = tex; envMat.uniforms.useMap.value = 1; envMat.uniforms.rot.value = a.rot; envMat.uniforms.clampL.value = a.clampL; envMat.uniforms.scale.value = a.scale;
-    ENV.status = 'HDRI：' + name;
-  } catch (e) {
-    if (req !== hdrReq) return;
-    console.warn('HDRI を読み込めませんでした', e);
-    envMat.uniforms.useMap.value = 0; ENV.status = 'HDRI を読み込めず、内蔵の空を使用中';
+  const file=HDRIS[name],req=++hdrReq;
+  if(!file){envMat.uniforms.useMap.value=0;ENV.status='内蔵の空';updateProbe();applyBackground();return;}
+  ENV.status='読み込み中…';refreshEnvStatus();
+  try{
+    const {tex,background}=await imageEnvironment(file);
+    if(req!==hdrReq){tex.dispose();background.dispose();return;}
+    const a=analyzeHDR(tex);ENV.tex?.dispose();ENV.background?.dispose();
+    ENV.tex=tex;ENV.background=background;
+    envMat.uniforms.map.value=tex;envMat.uniforms.useMap.value=1;
+    envMat.uniforms.rot.value=0;envMat.uniforms.clampL.value=a.clampL;envMat.uniforms.scale.value=a.scale*1.08; // lift diffuse shadow fill without changing the sun or exposure
+    ENV.status=name;
+  }catch(e){
+    if(req!==hdrReq)return;
+    console.warn('Backdrop unavailable',e);
+    envMat.uniforms.useMap.value=0;ENV.status='背景の画像を読み込めませんでした';
   }
-  updateProbe(); applyBackground(); refreshEnvStatus();
+  updateProbe();applyBackground();refreshEnvStatus();
 }
 let refreshEnvStatus = () => {};
 // 背景に HDRI を出すかどうか（出さないときは従来の空のグラデーション）
 function applyBackground(){
   const on = P.hdriBg && envMat.uniforms.useMap.value > 0.5 && ENV.tex;
-  if (on) { scene.background = ENV.tex; scene.backgroundIntensity = envMat.uniforms.scale.value * 1.1; scene.backgroundRotation.set(0, -ENV.rot, 0); }
+  if(on){scene.background=ENV.background;scene.backgroundIntensity=1;scene.backgroundRotation.set(0,0,0);}
   else applyTheme();
-  sky.visible = !on;
+  sky.visible = false;
 }
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
 sun.position.set(8, 16, 6); sun.castShadow = true;
@@ -150,55 +147,31 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.Sha
 }));
 sky.renderOrder = -1; scene.add(sky);
 // 4m四方の草と枯れ葉を一度だけ描く。細い葉はミップマップで遠景に馴染ませる。
-function forestFloorTile(){
- const n=1024,c=document.createElement('canvas');c.width=c.height=n;
- const g=c.getContext('2d'),r=rng(3892),tones=['#3d342b','#544638','#806c53','#988367','#655442'];
- const wrap=(x,y,w,draw)=>{for(const u of [0,x<w?n:x>n-w?-n:null])for(const v of [0,y<w?n:y>n-w?-n:null])if(u!==null&&v!==null)draw(x+u,y+v)};
- g.fillStyle='#675746';g.fillRect(0,0,n,n);
- for(let i=0;i<26000;i++){const x=r()*n,y=r()*n,b=.25+4.1*r()**3;g.globalAlpha=.10+r()*.38;g.fillStyle=tones[Math.floor(r()*tones.length)];wrap(x,y,b*1.5,(u,v)=>{g.beginPath();g.ellipse(u,v,b*1.5,b,.45,0,6.283);g.fill()})}
- for(let i=0;i<105;i++){const x=r()*n,y=r()*n,b=.8+5.6*r()**2,a=r()*6.283;g.globalAlpha=.19+r()*.29;wrap(x,y,b+2,(u,v)=>{g.fillStyle='#423b32';g.beginPath();g.ellipse(u,v+.65,b*1.14,b*.65,a,0,6.283);g.fill();g.fillStyle='#91877a';g.beginPath();for(let j=0;j<7;j++){const t=a+j*6.283/7,d=b*(.73+.23*Math.cos(j*17.7+a));g.lineTo(u-.3+Math.cos(t)*d,v-.55+Math.sin(t)*d*.65)}g.closePath();g.fill()})}
- const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;
+// Opaque image materials are bundled by the offline build; no drawn texture fallback.
+const surfaceMaps=new Map(),surfaceTextures=new Set();
+function surfaceURL(file){return window.__SURFACETEX__?.[file] || 'surface/'+file;}
+function surfaceTexture(file,srgb){
+ const key=file+'|'+srgb;
+ if(surfaceMaps.has(key))return surfaceMaps.get(key);
+ let done;
+ const ready=new Promise(resolve=>{done=resolve;});
+ const t=new THREE.TextureLoader().load(surfaceURL(file),()=>done(true),undefined,()=>{console.warn('Material image unavailable:',file);done(false);});
+ t.userData.ready=ready;
+ if(srgb)t.colorSpace=THREE.SRGBColorSpace;
+ t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+ surfaceMaps.set(key,t);surfaceTextures.add(t);return t;
 }
 const ground = (() => {
-  const canvas=document.createElement('canvas'), size=768;
-  canvas.width=canvas.height=size;
-  const ctx=canvas.getContext('2d'), random=rng(934);
-  ctx.fillStyle='#788254';
-  ctx.fillRect(0,0,size,size);
-  const palette=['#3c5030','#566b38','#82934e','#657940','#a0a65f','#b7ac72','#5c613b'];
-  for(let i=0;i<12000;i++){
-    const x=size*random(),y=size*random(),angle=6.28*random();
-    const color=palette[Math.floor(random()*palette.length)];
-    const blade=5+12*random();
-    // 境界に掛かる株は反対側にも描く。
-    const path=new Path2D();
-    for(let j=0;j<6;j++){
-      const a=angle+2.6*(random()-0.5),len=blade*(0.45+random()*0.55);
-      const u=Math.cos(a),v=Math.sin(a),w=0.45+random()*0.95;
-      path.moveTo(-w*v,w*u);
-      path.quadraticCurveTo(len*u*0.5-2*w*v,len*v*0.5+2*w*u,len*u,len*v);
-      path.lineTo(w*v,-w*u);path.closePath();
-    }
-    ctx.fillStyle=color;
-    for(const dx of [0,x<20?size:x>size-20?-size:null]){
-      for(const dy of [0,y<20?size:y>size-20?-size:null]){
-        if(dx===null||dy===null) continue;
-        ctx.setTransform(1,0,0,1,x+dx,y+dy);
-        ctx.fill(path);
-      }
-    }
-  }
-  const map=new THREE.CanvasTexture(canvas);
+  const map=surfaceTexture('ground-grass.jpg',true);
   map.wrapS=map.wrapT=THREE.RepeatWrapping;
-  map.colorSpace=THREE.SRGBColorSpace;
-  map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
   const g=new THREE.PlaneGeometry(3000,3000);
   g.rotateX(-Math.PI/2);
   const uv=g.attributes.uv;
   for(let i=0;i<uv.count;i++) uv.setXY(i,(uv.getX(i)-0.5)*750,(uv.getY(i)-0.5)*750);
   const material=new THREE.MeshStandardMaterial({map,bumpMap:map,bumpScale:0.006,roughness:1});
-  const radius={value:1},floor={value:forestFloorTile()},quality={value:1};
+  const radius={value:1},floor={value:new THREE.Texture()},quality={value:1};
   material.userData.floorQuality=quality;
+  floor.value.colorSpace=THREE.SRGBColorSpace;floor.value.wrapS=floor.value.wrapT=THREE.RepeatWrapping;
   material.userData.soilTile={texture:floor.value,fallback:floor.value.image,image:null};
   const soilImage=new Image();
   soilImage.onload=()=>{

@@ -119,15 +119,12 @@ def build_offline(src):
     code = code[:m.start()] + mesh_worker(embedded=f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n').rstrip('\n') + code[m.end():]
     assert not re.search(r'^\s*import\s', code, re.M), '未対応の import があります（build.py の imp に追加）'
 
-    hdri = {p.name[:-len('.rgbe.png')]: 'data:image/png;base64,' + base64.b64encode(p.read_bytes()).decode()
-            for p in sorted((ASSETS / 'hdri').glob('*.rgbe.png'))}
-    leaftex = {p.name: 'data:image/jpeg;base64,' + base64.b64encode(p.read_bytes()).decode()
-               for p in sorted((ASSETS / 'leaf').glob('*.jpg'))}
+    surftex = {p.name: 'data:image/' + ('jpeg' if p.suffix == '.jpg' else 'png') + ';base64,' + base64.b64encode(p.read_bytes()).decode()
+               for p in sorted((ASSETS / 'surface').iterdir()) if p.suffix in ('.jpg', '.png')}
     barktex = {p.name: 'data:image/' + ('jpeg' if p.suffix == '.jpg' else 'png') + ';base64,' + base64.b64encode(p.read_bytes()).decode()
                for p in sorted((ASSETS / 'bark').iterdir()) if p.suffix in ('.jpg', '.png')}
     groundtex = 'data:image/jpeg;base64,' + base64.b64encode((ASSETS / 'ground' / 'neutral-soil.jpg').read_bytes()).decode()
-    bundle = ('window.__HDRI__ = ' + json.dumps(hdri) + ';\n'
-      + 'window.__LEAFTEX__ = ' + json.dumps(leaftex) + ';\n'
+    bundle = ('window.__SURFACETEX__ = ' + json.dumps(surftex) + ';\n'
       + 'window.__GROUNDTEX__ = ' + json.dumps(groundtex) + ';\n'
       + 'window.__BARKTEX__ = ' + json.dumps(barktex) + ';\n'
       + f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n'
@@ -146,7 +143,7 @@ def main():
     DIST.mkdir(exist_ok=True)
     page = build_main()
     (DIST / 'index.html').write_text(page)
-    for d in ('hdri', 'leaf', 'bark', 'ground'):
+    for d in ('surface', 'bark', 'ground'):
         shutil.copytree(ASSETS / d, DIST / d, dirs_exist_ok=True)
     print('dist/index.html', round(len(page.encode()) / 1024, 1), 'KB')
     if '--main' not in args:

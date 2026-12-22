@@ -44,9 +44,10 @@ function woodMaterialGeometry(t,p){
   const g=woodRenderUV(buildBranches(t,p,{barkAtlas:false}));
   // Geometry-independent display UV scaling after the shape/height pipeline. Cherry uses
   // 0.8m rather than the original 0.4m material tile; FBX sees the same coordinates.
-  if(BARK2_OF[p.species]==='sakura'){
+  const tileScale={sakura:.5,keyaki:.35/.8,sugi:.45/.8}[BARK2_OF[p.species]];
+  if(tileScale){
     const uv=g.attributes.uv;
-    for(let i=0;i<uv.array.length;i++) uv.array[i]*=.5;
+    for(let i=0;i<uv.array.length;i++) uv.array[i]*=tileScale;
     uv.needsUpdate=true;
   }
   return g;

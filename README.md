@@ -31,14 +31,13 @@ npm run serve              # http://localhost:8766/ で dist を開く
 ```
 
 - `src/index.html`・`src/style.css`・`src/js/*.js`（ファイル名の順）をつなげて `dist/index.html` を作ります。JS は1つの `<script type="module">` になり、ファイル同士は同じスコープを共有します。
-- オフライン版は、three.js・HDRI・葉テクスチャをすべて1つの通常の `<script>` に埋め込んだ単体 HTML です（Teams などの埋め込み表示でも動くよう、importmap や data URL のモジュールは使いません）。
+- オフライン版は、three.js・背景画像・マテリアル画像をすべて1つの通常の `<script>` に埋め込んだ単体 HTML です（Teams などの埋め込み表示でも動くよう、importmap や data URL のモジュールは使いません）。
 
 構成・仕様・守ること・公開のしかたは [HANDOFF.md](HANDOFF.md) にまとめています。
 
 ## 素材
 
-- HDRI：Poly Haven（CC0）
-- 葉の写真：ambientCG「LeafSet024」（CC0）
+- 葉、花、樹皮の一部、草、背景には生成画像を使用。背景の画像と直接光を分け、環境光は画像から線形光へ変換した近似です。
 
 ### 共有用ダウンロードページ
 
