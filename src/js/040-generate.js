@@ -170,6 +170,7 @@ function generate(p, quick = false){
       simCache.wood = W;
     }
   }
+  const src=tree.src;
   delete tree.src; delete tree.supportLimit;
   if (!p.conifer) tree.axisLength = axisLength(simCache.st, p.age);
   if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
@@ -179,6 +180,7 @@ function generate(p, quick = false){
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
   if(p.species==='マツ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc);
+  massTwigs(tree,p,src);
   sculptTree(tree,p);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
     (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));

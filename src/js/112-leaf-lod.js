@@ -167,6 +167,11 @@ function colorLeaves(){
       THREE.MathUtils.clamp(hsl.s + 0.06 * t + (q[1] + wl * (R()-0.5)) * P.leafVar, 0, 1),
       THREE.MathUtils.clamp(hsl.l * (1 + 0.28 * t) + (q[2] + wl * (R()-0.5)) * P.leafVar * 1.5, 0, 1));
     if(P.species==='サクラ' && P.blossom) c.setRGB(1-0.03*(q[2]+0.5),0.925+q[1]*0.14,0.955+q[1]*0.07+q[2]*0.04);
+    if(P.species==='サクラ' && P.blossom && ao){
+      // 花の塊の下側と奥は、まわりの花の照り返しで赤みのある陰になる
+      const lit=THREE.MathUtils.smoothstep(ao.getZ(i)+.9*(ao.getX(i)-.6),-.55,.6), k=.62*(1-lit)*P.sunTint*2;
+      c.r*=1-.20*k; c.g*=1-.42*k; c.b*=1-.27*k;
+    }
     leaves.setColorAt(i, c);
   }
   leaves.instanceColor.needsUpdate = true;

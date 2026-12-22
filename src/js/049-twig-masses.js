@@ -1,0 +1,115 @@
+/* ---------- 桜の小枝の塊 ----------
+   大枝から分かれた枝ごとに、枝の長さと樹冠の広さから大小の平たい塊を決める。塊に届かない細い側枝は枯れ落ちたとみなして除き、
+   塊と塊の間に空と大枝を見せる。花も塊へ寄せる（060-leaf-placement.js）。太さは除く前の値のままで、大枝の形は変わらない。
+   返す tree.masses：節ごとの塊の中の濃さ weight（0〜1）、塊の番号 id、塊の外に残す花の割合 gap */
+const MASS_DROP = .045;  // 除く側枝の付け根の半径の上限（m）
+const MASS_CORE = .8;  // 塊を作らない樹冠の内側（広がりに対する比）
+const MASS_SIZE = .36;  // 塊の半径の上限（広がりに対する比）
+const MASS_SPACE = 1.45;   // 塊どうしの間隔（半径の和に対する比）
+const MASS_EDGE = 1.6;     // この範囲（半径比）に塊のある枝先には、輪郭用の塊を足さない
+const MASS_FLAT = 2;   // 塊の平たさ（幅÷高さ）
+// src：成長シミュレーションの節の番号。塊の大きさをこの番号で決め、樹齢が進んでも塊が入れ替わりにくいようにする
+function massTwigs(T,p,src){
+  if(p.species!=='サクラ' || p.crown || p.sim?.tc) return;
+  const mature=THREE.MathUtils.smoothstep(p.age,18,36);
+  if(!mature) return;
+  const kept=twigMasses(T,p.seed,src);
+  if(!kept.length) return;
+  const weight=new Float32Array(T.n), id=new Int32Array(T.n);
+  const wave=(x,y,z)=>Math.sin(3.1*x+1.7*Math.sin(2.3*y+z))*Math.sin(2.7*z+1.3*Math.sin(2.9*x-y))+.5*Math.sin(6.3*y+4.1*x)*Math.sin(5.7*z-3.3*y);
+  for(let i=0;i<T.n;i++){
+    const x=T.px[i], y=T.py[i], z=T.pz[i];
+    let best=9;
+    kept.forEach((c,k)=>{ const d=Math.hypot(x-c.x,(y-c.y)*MASS_FLAT,z-c.z)/c.r; if(d<best){ best=d; id[i]=k; } });
+    weight[i]=1-THREE.MathUtils.smoothstep(best+.13*wave(x,y,z),.86,1.16);
+  }
+  T.masses={weight,id,gap:1-.94*mature};
+  // 塊に届かない細い側枝。枝の続き（cont）は残し、太い切り口を作らない
+  const top=weight.slice(), drop=new Uint8Array(T.n);
+  for(let i=T.n-1;i>0;i--){
+    if(T.broken?.has(i)) top[i]=1;
+    top[T.par[i]]=Math.max(top[T.par[i]],top[i]);
+  }
+  for(let i=1;i<T.n;i++){
+    const q=T.par[i];
+    drop[i]=drop[q] || (T.cont[q]!==i && T.rad[i]<MASS_DROP && top[i]<.2*mature) ? 1 : 0;
+  }
+  // 除いた細い枝の長さ（半径2cm未満）。花の総数は除く前の枝の長さで決め、塊へ回す
+  let lost=0;
+  for(let i=1;i<T.n;i++) if(drop[i] && T.rad[i]<.02){ const q=T.par[i]; lost+=Math.hypot(T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]); }
+  T.masses.lost=lost;
+  dropNodes(T,drop);
+}
+// 塊の中心と半径。大きく外側の塊から選び、重なる塊は除く
+function twigMasses(T,seed,src){
+  const ids=[];
+  for(let i=1;i<T.n;i++) if(T.rad[i]<.03) ids.push(i);
+  if(ids.length<50) return [];
+  let cx=0, cy=0, cz=0, spread=0;
+  for(const i of ids){ cx+=T.px[i]; cy+=T.py[i]; cz+=T.pz[i]; }
+  cx/=ids.length; cy/=ids.length; cz/=ids.length;
+  for(const i of ids) spread+=(T.px[i]-cx)**2+(T.py[i]-cy)**2+(T.pz[i]-cz)**2;
+  spread=Math.sqrt(spread/ids.length);
+  const chance=(i,k)=>rng(seed*17+3+(src?.[i]??i)*31+k)();
+  const size=Float32Array.from({length:T.n},(_,i)=>spread*(.42+.55*chance(i,0)**1.4));
+  const reach=new Float32Array(T.n), acc=new Float64Array(T.n*5);
+  for(let i=T.n-1;i>0;i--){
+    const q=T.par[i], a=5*i, x=T.px[i], y=T.py[i], z=T.pz[i];
+    if(T.rad[i]<.03){ acc[a]++; acc[a+1]+=x; acc[a+2]+=y; acc[a+3]+=z; acc[a+4]+=x*x+y*y+z*z; }
+    for(let k=0;k<5;k++) acc[5*q+k]+=acc[a+k];
+    reach[q]=Math.max(reach[q],reach[i]+Math.hypot(x-T.px[q],y-T.py[q],z-T.pz[q]));
+  }
+  // 根元側から見て、初めて塊の長さに収まった枝を候補にする
+  const inside=new Uint8Array(T.n), found=[];
+  for(let i=1;i<T.n;i++){
+    if(inside[T.par[i]]){ inside[i]=1; continue; }
+    if(reach[i]>size[i]) continue;
+    inside[i]=1;
+    const n=acc[5*i];
+    if(n<5) continue;
+    const x=acc[5*i+1]/n, y=acc[5*i+2]/n, z=acc[5*i+3]/n;
+    // 樹冠の内側と下側は塊を作らず、外側の塊の間から幹と大枝を見せる
+    const out=Math.hypot(x-cx,y-cy,z-cz)/spread+.35*(y-cy)/spread;
+    if(out<MASS_CORE) continue;
+    const r=THREE.MathUtils.clamp(1.5*Math.sqrt(Math.max(0,acc[5*i+4]/n-x*x-y*y-z*z)),.09*spread,MASS_SIZE*spread);
+    found.push({x,y,z,n,r,rank:r*(.6+.4*Math.min(1.3,out))});
+  }
+  found.sort((a,b)=>b.rank-a.rank||b.n-a.n);
+  const kept=[];
+  // 2巡目は小さい塊にして、残った広い空きを埋める（枝の少ない老木で、大枝だけの所が広がりすぎないように）
+  for(const scale of [1,.6]) for(const f of found){
+    const c={...f,r:f.r*scale};
+    if(kept.every(k=>Math.hypot(c.x-k.x,(c.y-k.y)*MASS_FLAT,c.z-k.z)>MASS_SPACE*(c.r+k.r))) kept.push(c);
+  }
+  // 樹冠の輪郭に突き出た枝先には、必ず小さめの塊を付ける
+  const outer=[];
+  for(const i of ids){
+    const d=Math.hypot(T.px[i]-cx,(T.py[i]-cy)*MASS_FLAT,T.pz[i]-cz)/spread;
+    if(d>1.3) outer.push([d,i]);
+  }
+  outer.sort((a,b)=>b[0]-a[0]);
+  for(const [,i] of outer){
+    const x=T.px[i], y=T.py[i], z=T.pz[i];
+    if(kept.some(k=>Math.hypot(x-k.x,(y-k.y)*MASS_FLAT,z-k.z)<MASS_EDGE*k.r)) continue;
+    const r=spread*(.1+.1*chance(i,1)), f=1-.6*r/Math.hypot(x-cx,y-cy,z-cz);
+    kept.push({x:cx+(x-cx)*f,y:cy+(y-cy)*f,z:cz+(z-cz)*f,r});
+  }
+  return kept;
+}
+// 印を付けた節を除き、番号を詰める。枝先の数だけ数え直し、太さは変えない
+function dropNodes(T,drop){
+  const n=T.n, map=new Int32Array(n).fill(-1), keep=[];
+  for(let i=0;i<n;i++) if(!drop[i]){ map[i]=keep.length; keep.push(i); }
+  if(keep.length===n) return;
+  const pick=a=>a.constructor.from(keep,i=>a[i]);
+  for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light']) if(T[k]) T[k]=pick(T[k]);
+  for(const k of ['weight','id']) T.masses[k]=pick(T.masses[k]);
+  T.par=pick(T.par).map(q=>q<0 ? -1 : map[q]);
+  T.cont=pick(T.cont).map(c=>c<0 ? -1 : map[c]);
+  T.kids=pick(T.kids).map(a=>a.map(c=>map[c]).filter(c=>c>=0));
+  if(T.broken) T.broken=new Map([...T.broken].map(([i,v])=>[map[i],v]));
+  T.scars=remapScars(T,map);
+  T.n=keep.length;
+  T.tips=new Int32Array(T.n);
+  for(let i=T.n-1;i>=0;i--){ if(!T.kids[i].length) T.tips[i]=1; if(i) T.tips[T.par[i]]+=T.tips[i]; }
+}

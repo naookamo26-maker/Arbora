@@ -3,6 +3,7 @@
    数は三角形の予算ではなく細い枝の長さと樹冠の広さで決め、描く細かさは距離に応じて変える（112-leaf-lod.js）。 */
 const BLOOM_UNIT = 0.1;    // 花の小枝の座標の単位（m）
 const SPRIG_MAX = 48000;   // 置く小枝の数の上限（針葉樹は 58000）
+const BLOOM_GAP = .06;     // 花の塊の外に残す花の割合
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
 function leafMatrices(tree, p){
@@ -93,15 +94,18 @@ function leafMatrices(tree, p){
   }
   const room=i=>blooming ? THREE.MathUtils.clamp(Math.sqrt(crowd/(wood.get(cellOf(i))||1)),0.7,3) : 1;
   // 満開時は若い短枝の周囲にも房を重ね、枝ごとに花の濃淡を作る。
+  // 小枝の塊（049-twig-masses.js）の外は花を減らし、塊の間に空と枝を見せる
+  const mass=blooming ? tree.masses : null;
+  const full=i=>mass && i<mass.weight.length ? mass.gap+(1-mass.gap)*mass.weight[i] : 1;
   const bloomWeight=i=>(isSpur(i) ? 2.8 : 1)*(1+0.23*Math.sin(clumpOf[i]*1.73+p.seed));
-  const rawOf=i=>T.sprouts?.has(i) ? 2*p.leafAmount : rawBase(i)*(blooming ? bloomWeight(i)*room(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
-  let sum = 0, nodes = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) { sum += rawOf(i); nodes += room(i); }
+  const rawOf=i=>T.sprouts?.has(i) ? 2*p.leafAmount : rawBase(i)*(blooming ? bloomWeight(i)*room(i)*full(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
+  let sum = 0, nodes = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) { sum += rawOf(i); nodes += room(i)*full(i); }
   // 小枝の数：細い枝1mあたりの本数（SPECIES の sprigs）を基準にし、枝の少ない老木では樹冠の広さも見て補う
   const SP = SPECIES[p.species], broad = !blooming && !p.needle;
   let want = sum;
   if (T.young) {
     let w = 0; for (let i = 1; i < T.n; i++) w = Math.max(w, Math.hypot(T.px[i], T.pz[i]));
-    const byLength = thin * SP.sprigs;
+    const byLength = (thin + (blooming && tree.masses ? .8*tree.masses.lost : 0)) * SP.sprigs;
     want = Math.max(byLength, Math.sqrt(byLength * SP.sprigArea * Math.PI * w * w)) * p.leafAmount / baseShape.leafAmount;
   }
   want = Math.min(want, T.young ? SPRIG_MAX : 58000);
@@ -116,7 +120,8 @@ function leafMatrices(tree, p){
     n.crossVectors(n, t).normalize(); b.crossVectors(t, n);
     // 樹冠全体の枚数制限で萌芽が裸にならないよう、先端に最低一房を残す。
     const tip=T.sprouts?.has(i) && !T.kids[i].length;
-    const raw=Math.max(tip?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i));
+    const lone=mass && !T.kids[i].length && T.rad[i]<.02;   // 塊の外に残した枝先にも花束を1つ付ける
+    const raw=Math.max(tip||lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i));
     const per = Math.floor(raw) + (R() < raw % 1 ? 1 : 0);
     for (let m = 0; m < per; m++, k++) {
       const th = k * GOLDEN;
@@ -164,7 +169,7 @@ function leafMatrices(tree, p){
         m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);
       }else m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
       if (p.crown && p.crownS * crownMargin(p.crown, m4.elements[12] / p.crownS, m4.elements[13] / p.crownS, m4.elements[14] / p.crownS) < -1.5) continue;   // 輪郭から大きくはみ出す葉だけ付けない（縁は枝先の葉のままにする）
-      m4.node = i; m4.clump = clumpOf[i];
+      m4.node = i; m4.clump = clumpOf[i]; if(mass) m4.mass=mass.id[i]??-1;
       if(tree.leafRest){
         const q=T.par[i], u=pine ? 0.96*f : f;
         if(tree.leafYaw?.[i]){
@@ -192,6 +197,13 @@ function leafMatrices(tree, p){
   for (const m of out) { let c = cen.get(m.clump); if (!c) cen.set(m.clump, c = [0, 0, 0, 0]); c[0] += m.elements[12]; c[1] += m.elements[13]; c[2] += m.elements[14]; c[3]++; }
   let gx = 0, gy = 0, gz = 0; for (const m of out) { gx += m.elements[12]; gy += m.elements[13]; gz += m.elements[14]; }
   if (out.length) { gx /= out.length; gy /= out.length; gz /= out.length; }
+  const hearts=new Map();
+  for(const m of out) if(m.mass>=0){
+    let c=hearts.get(m.mass); if(!c) hearts.set(m.mass,c=[0,0,0,0]);
+    for(let k=0;k<3;k++) c[k]+=m.elements[12+k];
+    c[3]++;
+  }
+  for(const c of hearts.values()) for(let k=0;k<3;k++) c[k]/=c[3];
   const ids = new Map(); let nid = 0;
   for (const [key, c] of cen) { c[0] /= c[3]; c[1] /= c[3]; c[2] /= c[3]; ids.set(key, nid++); }
   const v = new THREE.Vector3(), w = new THREE.Vector3();
@@ -200,8 +212,13 @@ function leafMatrices(tree, p){
     // 房の法線：房の中心から外へ向く向き（房が丸い塊として光る）。樹冠全体の外向きと上向きも少し混ぜる
     v.set(e[12] - c[0], e[13] - c[1], e[14] - c[2]); const l = v.length();
     if (l > 1e-4) v.multiplyScalar(1 / l); else v.set(0, 1, 0);
-    w.set(e[12] - gx, (e[13] - gy) * 0.6, e[14] - gz).normalize();
-    v.multiplyScalar(c[3] > 2 ? 1 : 0.3).addScaledVector(w, 0.45).add(new THREE.Vector3(0, 0.25, 0)).normalize();
+    const b=hearts.get(m.mass);
+    if(b){
+      // 大きな塊の丸みでも光を受け、上側は明るく下側は陰になる
+      w.set(e[12]-b[0],1.3*(e[13]-b[1]),e[14]-b[2]);
+      v.multiplyScalar(.35).addScaledVector(w,1.5/(w.length()||1));
+    }
+    v.multiplyScalar(c[3] > 2 ? 1 : 0.3).addScaledVector(w.set(e[12] - gx, (e[13] - gy) * 0.6, e[14] - gz).normalize(), 0.45).add(new THREE.Vector3(0, 0.25, 0)).normalize();
     m.cn = [v.x, v.y, v.z]; m.cid = ids.get(m.clump);
   }
   return out;

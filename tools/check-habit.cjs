@@ -62,6 +62,13 @@ for(const species of ['サクラ','マツ']){
       }
       console.log('花のない枝先',(100*bare/tips).toFixed(1)+'%');
       assert.ok(bare/tips<.03,'花のない枝先 '+seed);
+      // 小枝の塊（049）：花が塊に集まり、大小の差があり、節を詰めたあとも親が必ず前に来る
+      const {weight,id}=t.masses, counts=new Map();
+      assert.ok(weight.length===t.n && id.length===t.n && t.par.every((q,i)=>q<i) && t.kids.every((a,i)=>a.every(c=>t.par[c]===i)));
+      for(const m of flowers) counts.set(id[m.node],(counts.get(id[m.node])||0)+1);
+      const sizes=[...counts.values()].sort((a,b)=>b-a), dense=flowers.filter(m=>weight[m.node]>.5).length/flowers.length;
+      console.log('花の塊',sizes.length,'塊の中の花',(100*dense).toFixed(0)+'%');
+      assert.ok(dense>.8 && sizes.length>=20 && sizes[0]>6*sizes[sizes.length>>1],'花の塊 '+seed);
       assert.ok(flowers.length>0 && flowers.length*count/3<1450000);
       assert.ok(flowers.every(m=>m.elements.every(Number.isFinite)));
       assert.notEqual(geo,speciesLeafGeo(p));
