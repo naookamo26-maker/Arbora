@@ -94,13 +94,13 @@ const UIKit = (() => {
     return d;
   }
   // ページ内の確認窓。Artifact の中やアプリでは confirm()／alert() が使えない（エラーや無視になる）ので自前で出す
-  function ask(text, { ok = 'OK', cancel = 'キャンセル', danger = false } = {}) {
+  function ask(text, { ok = 'OK', cancel = 'キャンセル', danger = false, body } = {}) {
     return new Promise(resolve => {
       const okB = el('button', { type: 'button', textContent: ok, className: danger ? 'danger' : 'main' });
       const row = el('div', { className: 'btnrow' });
       if (cancel) row.append(el('button', { type: 'button', textContent: cancel, onclick: () => done(false) }));
       row.append(okB);
-      const box = el('div', { className: 'askbox', role: 'alertdialog' }, el('p', { textContent: text }), row);
+      const box = el('div', { className: 'askbox', role: 'alertdialog' }, el('p', { textContent: text }), body, row);
       const back = el('div', { className: 'askback' }, box);
       okB.onclick = () => done(true);
       back.onclick = e => { if (e.target === back) done(false); };

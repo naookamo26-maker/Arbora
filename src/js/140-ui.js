@@ -143,7 +143,7 @@ const foliage=K.section(crownUI,'葉と花');
 // 作ってある葉は隠す・出すだけで、木は作り直さない（130-rebuild.js の setLeavesShown）
 K.toggle(foliage,P,'leaves',{label:'葉・花を表示',onChange:()=>{syncOptions();setLeavesShown();}});
 const amountCtl=slider(foliage,'leafAmount',0,2.5,'葉の量');
-const sizeCtl=slider(foliage,'leafSize',0.05,0.6,'葉の大きさ（m）');
+const sizeCtl=slider(foliage,'leafSize',0.02,0.6,'葉の大きさ（m）',undefined,0.005);
 const outlineUI=K.section(crownUI,'樹冠の輪郭');
 outlineUI.append(K.el('p',{className:'hint',textContent:'正面から見た外形を描くと、その内側だけで枝を育てます（広葉樹のみ）。'}));
 K.button(outlineUI,'輪郭を描く',()=>{ rootEditor.close(); UI.reveal('crown',$('sketch')); SK.open(); },{main:true});
@@ -174,6 +174,8 @@ K.toggle(displayUI,P,'textures',{label:'テクスチャ',onChange:()=>{ applyTex
 K.select(displayUI,uvChecker,'cells',{label:'UVチェッカー',options:{
   'オフ':0,'矢印 3×3':3,'矢印 6×6':6,'矢印 12×12':12
 },onChange:updateChecker});
+// 書き出す形を画面で確かめる（112-leaf-lod.js）
+K.select(displayUI,leafView,'level',{label:'葉・花の細かさ',options:{'距離で自動':-1,...EXPORT_LEVELS}});
 K.toggle(displayUI,P,'wire',{label:'ワイヤーフレーム',onChange:applyShading});
 K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
 // 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）
@@ -200,7 +202,7 @@ function syncOptions(){
   blossomCtl.show(cherry);
   petalCtl.show(bloom && P.leaves);
   amountCtl.name(bloom?'花の量':'葉の量').show(P.leaves);
-  sizeCtl.show(P.leaves && !bloom);
+  sizeCtl.name(conifer?'小枝の長さ（m）':P.species==='マツ'?'針葉の長さ（m）':'葉の大きさ（m）').show(P.leaves && !bloom);
   pruneCtl.show(P.veteran); woundHint.hidden=!P.veteran;
   for(const c of rootCtls) c.show(P.roots);
   rootEditUI.hidden=!P.roots;

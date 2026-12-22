@@ -59,27 +59,28 @@ async function rebuild(){
   let lc = 0;
   if (P.leaves) {
     const ms = leafMatrices(tree, Q);
+    let across = 0; for (let i = 0; i < tree.n; i++) across = Math.max(across, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
+    const ranges = groupLeaves(ms, across * 2);
     lc = ms.length;
     if (lc) {
-      leafGeo = speciesLeafGeo(SPECIES[P.species]);
-      const lg = leafGeo.clone(), LA = new Float32Array(lc * 3), LB = new Float32Array(lc * 3), LP = new Float32Array(lc * 2), PR = rng(P.seed * 7 + 1);
+      const lg = speciesLeafGeo().clone(), LA = new Float32Array(lc * 3), LB = new Float32Array(lc * 3), LP = new Float32Array(lc * 2), PR = rng(P.seed * 7 + 1);
       const CN = new Float32Array(lc * 3), CID = new Int32Array(lc);
       ms.forEach((m, i) => { for (let c = 0; c < 3; c++) { LA[i*3+c] = tree.swA[m.node*3+c]; LB[i*3+c] = tree.swB[m.node*3+c]; CN[i*3+c] = m.cn[c]; } LP[i*2] = tree.rig.leafBone(m.node); LP[i*2+1] = PR() * Math.PI * 2; CID[i] = m.cid; });
       { const AC = new Float32Array(lc * 4); for (let i = 0; i < lc; i++) { AC[i*4] = 1; AC[i*4+1] = CN[i*3]; AC[i*4+2] = CN[i*3+1]; AC[i*4+3] = CN[i*3+2]; }
         lg.setAttribute('aAO', new THREE.InstancedBufferAttribute(AC, 4)); }   // x: 自己遮蔽（あとで焼き込む）、yzw: 房の法線
       lg.setAttribute('aA', new THREE.InstancedBufferAttribute(LA, 3)); lg.setAttribute('aB', new THREE.InstancedBufferAttribute(LB, 3)); lg.setAttribute('aSk', new THREE.InstancedBufferAttribute(LP, 2));   // x: 骨の番号、y: そよぎの位相
-      leaves = new THREE.InstancedMesh(lg, leafMat, lc); leaves.userData.cid = CID;
+      leaves = new THREE.InstancedMesh(lg, leafMat, lc); leaves.userData.cid = CID; leaves.userData.unit = P.species === 'サクラ' && P.blossom ? BLOOM_UNIT : P.leafSize;
       ms.forEach((m, i) => leaves.setMatrixAt(i, m));
       leaves.castShadow = leaves.receiveShadow = true; leaves.customDepthMaterial = depthMat(true);
       colorLeaves();
-      buildLeafChunks();
+      buildLeafChunks(ranges);
     }
   }
   // 自己遮蔽を焼き込む
   {
     const ms = [];
     if (leaves) for (let i = 0; i < leaves.count; i++) { const m = new THREE.Matrix4(); leaves.getMatrixAt(i, m); ms.push(m); }
-    const aoAt = bakeAO(tree, ms, leaves ? geoArea(leafGeo) : 0);
+    const aoAt = bakeAO(tree, ms, leaves ? geoArea(sprigLod(leaves.geometry, 2)) : 0);
     const tp = trunk.geometry.attributes.position, ta = new Float32Array(tp.count);
     const tn = trunk.geometry.attributes.normal;
     for (let i = 0; i < tp.count; i++) ta[i] = aoAt(tp.getX(i) + tn.getX(i) * 0.15, tp.getY(i) + tn.getY(i) * 0.15, tp.getZ(i) + tn.getZ(i) * 0.15);
@@ -98,14 +99,15 @@ async function rebuild(){
   // 樹木のみ。葉と花はインスタンス数を掛け、影・地面・人型は含めない。
   const triangles=g=>(g.index?.count ?? g.attributes.position.count)/3;
   const woodTris=triangles(trunk.geometry),mossTris=mossMesh?triangles(mossMesh.geometry):0,tris=woodTris+mossTris;
-  const allCanopyTris=leaves ? triangles(leaves.geometry)*leaves.count : 0;
+  // 葉・花は細かさが距離で変わるので、標準の書き出しと同じ全景の形で数える
+  const canopyAt=l=>leaves ? leaves.geometry.userData.lods[l].count/3*leaves.count : 0, allCanopyTris=canopyAt(3);
   const genTime=Math.round(performance.now() - t0) + ' ms（骨格 ' + Math.round(t1 - t0) + '・枝 ' + Math.round(t2 - t1) + (meshBuilder.inWorker ? '' : '・同じスレッド') + '）';
   const marks=geo.userData.woundViews||[];
   // 葉・花を隠したときも作り直さずに数字だけ書き直せるように、表示は関数にしておく（setLeavesShown）
   showTreeStats = () => {
     const shown = P.leaves, canopyTris = shown ? allCanopyTris : 0;
     measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m　△ '+(tris+canopyTris).toLocaleString('ja-JP');
-    const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', woodTris],['苔の三角形',mossTris],['葉・花の三角形',canopyTris], [P.species==='サクラ' && P.blossom ? '花房' : '葉', shown ? lc : 0], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', genTime], ['別スレッド', meshWorkerInfo.status]];
+    const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', woodTris],['苔の三角形',mossTris],['葉・花の三角形',canopyTris],['葉・花の三角形（遠景）',shown ? canopyAt(4) : 0], [P.species==='サクラ' && P.blossom ? '花の小枝' : '葉の小枝', shown ? lc : 0], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', genTime], ['別スレッド', meshWorkerInfo.status]];
     if(tree.wounds){
       rows.push(['枯れ枝',tree.wounds.filter(w=>w.dry).length+' 本'],['剪定跡',marks.filter(w=>w.pruned).length+' か所'],
         ['空洞',marks.filter(w=>w.depth>.3*w.size).length+' か所'],['傷の周囲の萌芽',tree.wounds.filter(w=>w.bud).length+' 本']);

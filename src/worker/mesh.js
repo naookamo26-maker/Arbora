@@ -11,20 +11,20 @@ function previewOf(id, p, leaf){
   Object.assign(P, p);
   const Q = derive(P), t = generate(Q, true);
   const skeleton = skeletonMatrices(t, Q);   // 根も同じ円柱で足す
-  // 葉・花：本番と同じ配置（leaf は画面側から渡す葉1つの三角形数。null なら葉は出さない）
-  const leaves = leaf ? leafCardMatrices(leafMatrices(t, Q, leaf.tri)) : new Float32Array(0);
+  // 葉・花：本番と同じ配置（leaf が false なら葉は出さない）
+  const leaves = leaf ? leafCardMatrices(leafMatrices(t, Q)) : new Float32Array(0);
   postMessage({ id, preview: true, ...skeleton, leaves }, [skeleton.matrices.buffer, leaves.buffer]);
 }
 // 候補の一覧（165-candidates.js）：P の値（シード違い）で骨格を作り、小さな絵のための2Dの線と葉の点を返す
-function thumbOf(id, p, leafTri){
+function thumbOf(id, p, leaf){
   Object.assign(P, p);
-  const Q = derive(P), d = thumbData(generate(Q), Q, leafTri);
+  const Q = derive(P), d = thumbData(generate(Q), Q, leaf);
   postMessage({ id, thumb: true, ...d }, [d.seg.buffer, d.leaves.buffer]);
 }
 onmessage = e => {
   const { id, tree, p } = e.data;
   if (e.data.thumb) {
-    try { thumbOf(id, p, e.data.leafTri); } catch (err) { postMessage({ id, thumb: true, error: String((err && err.stack) || err) }); }
+    try { thumbOf(id, p, e.data.leaf); } catch (err) { postMessage({ id, thumb: true, error: String((err && err.stack) || err) }); }
     return;
   }
   if (e.data.preview) {

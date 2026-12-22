@@ -68,34 +68,21 @@ const treePreview = (() => {
     if (waiting) send();
   }
   /* ---------- 葉・花の簡易表示 ----------
-     本番と同じ配置に、色だけの板（葉の形の外接矩形）を1枚ずつ置く。テクスチャ・形・風は省く */
+     本番と同じ配置に、遠景用の形（110 の4段目）を色だけで置く。テクスチャ・風は省く */
   let cards = null, cardKey = '';
   const cardMat = new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: 0.9, side: THREE.DoubleSide });
   const blooming = () => P.species === 'サクラ' && P.blossom;
-  // 葉1つの三角形数と板の大きさ（葉の形から測る。樹種と満開で変わる）
-  function leafInfo(){
-    if (!P.leaves) return null;
-    const g = speciesLeafGeo(SPECIES[P.species], P);
-    g.computeBoundingBox();
-    const b = g.boundingBox;
-    return { tri: g.attributes.position.count / 3, box: [b.min.x, b.max.x, b.min.y, b.max.y, (b.min.z + b.max.z) / 2] };
-  }
-  function cardGeo(info){
-    const [x0, x1, y0, y1, z] = info.box, w = (x1 - x0) * 0.8, h = (y1 - y0) * 0.8;   // 外接矩形そのままだと葉より重く見えるので少し小さく
-    return new THREE.PlaneGeometry(w, h).translate((x0 + x1) / 2, (y0 + y1) / 2, z);
-  }
   function withLeaves(r, t, Q){
-    const info = leafInfo();
-    r.leaves = info ? leafCardMatrices(leafMatrices(t, Q, info.tri)) : new Float32Array(0);
+    r.leaves = P.leaves ? leafCardMatrices(leafMatrices(t, Q)) : new Float32Array(0);
     return r;
   }
   function drawCards(arr){
-    const n = arr.length / 16, info = n ? leafInfo() : null;
-    if (!info) { if (cards) cards.visible = false; return; }
-    const key = P.species + ':' + blooming() + ':' + info.box.join(',');
+    const n = arr.length / 16;
+    if (!n) { if (cards) cards.visible = false; return; }
+    const key = P.species + ':' + blooming();
     if (!cards || cards.instanceMatrix.count < n || key !== cardKey) {
       if (cards) { scene.remove(cards); cards.geometry.dispose(); cards.dispose(); }
-      cards = new THREE.InstancedMesh(cardGeo(info), cardMat, Math.ceil(n * 1.3));
+      cards = new THREE.InstancedMesh(sprigLod(speciesLeafGeo(), 4), cardMat, Math.ceil(n * 1.3));
       cards.frustumCulled = false; cards.castShadow = cards.receiveShadow = true;
       scene.add(cards);
       cardKey = key;
@@ -143,9 +130,7 @@ const treePreview = (() => {
     const p = waiting; waiting = null;
     sentId = ++seq; inflight = { id: sentId, p };
     if (p.quiet) valid = sentId;   // 温めるだけの依頼は表示しない
-    let leaf = null;
-    try { const i = leafInfo(); leaf = i && { tri: i.tri }; } catch (e) { console.error(e); }
-    try { worker.postMessage({ id: sentId, preview: true, p: p.p, leaf: p.quiet ? null : leaf }); }
+    try { worker.postMessage({ id: sentId, preview: true, p: p.p, leaf: !p.quiet && P.leaves }); }
     catch (e) { console.error(e); waiting = p; fail(); }
   }
   // ドラッグ中の値で骨格を作る。前の依頼が終わるまでは最新の値だけを待たせる

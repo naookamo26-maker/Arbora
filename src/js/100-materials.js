@@ -86,7 +86,7 @@ function barkTint(){
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
-  const photo = !blooming && photoLeafOn(SPECIES[P.species]);
+  const photo = !blooming && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim';   // 広葉樹だけが法線・粗さの画像を持つ
   const key = [P.textures, P.species, bark2Name(), blooming, photo].join('|');
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;

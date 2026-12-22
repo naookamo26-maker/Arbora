@@ -1,4 +1,4 @@
-const fs=require('node:fs'), assert=require('node:assert/strict');
+const THREE=require('three'), fs=require('node:fs'), assert=require('node:assert/strict');
 const dir=__dirname+'/../src/js/';
 const read=f=>fs.readFileSync(dir+f,'utf8');
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(read).join('\n');
@@ -6,7 +6,7 @@ const shapes=read('110-leaf-shapes.js').split('const LEAFTEX')[0];
 const {supportLongBranches,spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {supportLongBranches,spreadCherryArms,roundGrowthTurns,newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
 // 二葉の基部を共有し、先端は分かれる。
 const needles=pineShootGeo().attributes.position;
-for(let i=0;i<144;i+=6){
+for(let i=0;i<660;i+=6){
   assert.equal(needles.getY(i),needles.getY(i+3));
   assert.ok(Math.hypot(needles.getX(i+2)-needles.getX(i+5),needles.getZ(i+2)-needles.getZ(i+5))>0);
 }
@@ -40,15 +40,31 @@ for(const species of ['サクラ','マツ']){
       for(let i=1;i<t.n;i++) assert.ok(t.rad[i]<=t.rad[t.par[i]]);
     }else{
       const bloom={...p,blossom:true};
-      const geo=speciesLeafGeo(SPECIES[species],bloom);
+      const geo=speciesLeafGeo(bloom);
       assert.ok(!geo.attributes.color && geo.attributes.uv.count===geo.attributes.position.count && geo.attributes.normal.array.every(Number.isFinite));
       const flowers=leafMatrices(t,bloom);
       console.log('満開の花房',seed,flowers.length);
-      // 1房111三角形。標準個体は140万三角形の予算をほぼ使い切る。
-      if(seed===defaults.seed) assert.ok(flowers.length*geo.attributes.position.count/3>1.35e6,'満開時の花房密度');
-      assert.ok(flowers.length>0 && flowers.length*geo.attributes.position.count/3<1450000);
+      // 花の量は三角形数ではなく花弁の面積（m²）で見る。作り直す前の標準個体は 840 m²（実寸の4倍の花 12,563 房）。
+      const {start,count}=geo.userData.lods[3],p3=geo.attributes.position,[a,b,c]=[0,1,2].map(()=>new THREE.Vector3());
+      let area=0;for(let i=start;i<start+count;i+=3){a.fromBufferAttribute(p3,i);b.fromBufferAttribute(p3,i+1).sub(a);c.fromBufferAttribute(p3,i+2).sub(a);area+=b.cross(c).length()/2;}
+      const total=flowers.reduce((s,m)=>s+area*Math.hypot(m.elements[4],m.elements[5],m.elements[6])**2,0);
+      console.log('花弁の面積',total.toFixed(0),'m²');
+      if(seed===defaults.seed) assert.ok(total>840,'満開時の花房密度');
+      // 満開時は花のない細い枝を残さない：半径2cm未満の枝先のうち、花の小枝が30cm以内にないもの
+      const cells=new Map(),cell=(x,y,z)=>[x,y,z].map(v=>Math.floor(v/.3)).join();
+      for(const {elements:e} of flowers){const k=cell(e[12],e[13],e[14]);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(e);}
+      let tips=0,bare=0;
+      for(let i=1;i<t.n;i++) if(!t.kids[i].length && t.rad[i]<.02){
+        tips++;let hit=false;
+        for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)
+          hit||=(cells.get(cell(t.px[i]+x*.3,t.py[i]+y*.3,t.pz[i]+z*.3))||[]).some(e=>Math.hypot(e[12]-t.px[i],e[13]-t.py[i],e[14]-t.pz[i])<.3);
+        if(!hit)bare++;
+      }
+      console.log('花のない枝先',(100*bare/tips).toFixed(1)+'%');
+      assert.ok(bare/tips<.03,'花のない枝先 '+seed);
+      assert.ok(flowers.length>0 && flowers.length*count/3<1450000);
       assert.ok(flowers.every(m=>m.elements.every(Number.isFinite)));
-      assert.notEqual(geo,speciesLeafGeo(SPECIES[species],p));
+      assert.notEqual(geo,speciesLeafGeo(p));
     }
     const leaves=leafMatrices(t,p);
     assert.ok(leaves.length>0);
@@ -62,7 +78,7 @@ for(const species of ['サクラ','マツ']){
         }
         assert.ok(bands.every(count=>count>leaves.length*0.08),bands.join(','));
       }
-      assert.ok(leaves.length*needles.count/3<=1400000);
+      assert.ok(leaves.length*speciesLeafGeo(p).userData.lods[3].count/3<=1400000);
       assert.ok(leaves.every(m=>Math.abs(m.elements[1])<1e-7));
     }
     for(const m of leaves){

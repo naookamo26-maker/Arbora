@@ -131,6 +131,20 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   assert.throws(()=>other.treeProject.restore(treeProject.save()));
 }
 {
+  // 葉の大きさが実寸でなかった頃のデータは、標準値に対する倍率を保って換算する。新しいデータはそのまま
+  const {P,treeProject,speciesDefaults}=fresh(), now=speciesDefaults(P.species).leafSize, old=.115;
+  for(const [size,want] of [[old,now],[old*2,now*2]]){
+    const file=JSON.parse(treeProject.save()), snap=JSON.parse(treeProject.snapshot());
+    delete file.foliage; delete snap.foliage;
+    file.base.leafSize=snap.base.leafSize=size;
+    treeProject.restore(JSON.stringify(file)); assert.ok(Math.abs(P.leafSize-want)<1e-9);
+    treeProject.load(JSON.stringify(snap)); assert.ok(Math.abs(P.leafSize-want)<1e-9);
+    const again=treeProject.snapshot(); treeProject.load(again); treeProject.restore(treeProject.save());
+    assert.ok(Math.abs(P.leafSize-want)<1e-9,'二重に換算しない');
+  }
+  console.log('以前の葉の大きさの換算 OK');
+}
+{
   // 自動保存・戻す：別の樹種の状態から読み込んでも、保存していない値（根の本数・色）が前の樹種のまま残らない
   const a=fresh();
   for(const species of ['マツ','スギ','ケヤキ','サクラ']){
