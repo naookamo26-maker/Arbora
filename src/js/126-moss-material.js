@@ -69,7 +69,7 @@ function mossyBarks(map,normal){
  mossBarkCache.set(map,list);return list;
 }
 // 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
-const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.6};
+const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.95};
 const mossHeightCache=new Map();
 function mossBarkField(name,age,assets){
  if(name==='matsu')return assets.height;

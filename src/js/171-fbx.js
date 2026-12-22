@@ -323,7 +323,7 @@ async function fbxTextures(mat,tint){
       const name='Arbora_'+P.seed+suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):'')+'.fbx', parts=exportParts(choice);
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
-      const white=new THREE.Color(0xffffff), textures={Leaves:await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' ? 0xffffff : P.leafColor))};
+      const white=new THREE.Color(0xffffff), textures={Leaves:await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor))};
       for(const [geometry,names,mats,tint] of [[parts.wood.geometry,FBX_BARKS,BARK_MATS,barkTint()],[parts.moss?.geometry,FBX_MOSS,MOSS_MATS,white]])
         for(const k of new Set(geometry ? geometry.groups.length ? geometry.groups.map(g=>g.materialIndex) : [0] : [])) textures[names[k]]=await fbxTextures(mats[k],tint);
       progress('幹・枝・根');

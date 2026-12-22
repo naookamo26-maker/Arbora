@@ -11,7 +11,7 @@ const IMAGE_BARK = {
   matsuImage:{color:'pine-color.jpg',normal:'pine-normal.jpg',ao:'pine-ao.jpg',rough:'pine-roughness.jpg'},
   sakuraImage:{color:'sakura-basecolor.jpg',normal:'sakura-normal.png',orm:'sakura-orm.png'},
   keyakiImage:{color:'keyaki-basecolor.jpg',normal:'keyaki-normal.png',orm:'keyaki-orm.png'},
-  sugiImage:{color:'sugi-photo.jpg',normal:'sugi-photo-normal.png'}
+  sugiImage:{color:'sugi-basecolor.jpg',normal:'sugi-normal.png',orm:'sugi-orm.png'}
 };
 const bark2Name = () => {
   const name=BARK2_OF[P.species];
@@ -127,13 +127,41 @@ function pineLeafMap(){
   pineLeafMaps.set(P.leafColor,t);surfaceTextures.add(t);
   return t;
 }
-const BARK_NORMAL={matsuImage:1.3,sugiImage:.48};
+/* 杉の小枝の画像。左の4分の1が針葉2色（下が基部、先はわずかに黄ばむ）、中央の半分が針葉で覆われた枝の面、右端の下半分が若い軸、上半分が雄花。
+   枝の面は、先を向いた針葉を1本ずつ描き、奥を暗くする。遠目に1枚の帯で描いても、のっぺりした笹の葉に見えないようにする */
+const cedarLeafMaps=new Map();
+function cedarLeafMap(){
+  if(cedarLeafMaps.has(P.leafColor)) return cedarLeafMaps.get(P.leafColor);
+  const c=document.createElement('canvas'), size=256, g=c.getContext('2d'), R=rng(91);
+  c.width=c.height=size;
+  const mix=(hex,to,k)=>'#'+new THREE.Color(hex).lerp(new THREE.Color(to),k).getHexString(), base=P.leafColor;
+  [mix(base,'#24381f',.35),mix(base,'#7f9048',.12)].forEach((tone,k)=>{
+    const f=g.createLinearGradient(0,size,0,0);
+    f.addColorStop(0,mix(tone,'#1d2c18',.45));f.addColorStop(.35,tone);f.addColorStop(.85,mix(tone,'#a3ad62',.12));f.addColorStop(1,'#7c7f45');
+    g.fillStyle=f;g.fillRect(k*size/8,0,size/8,size);
+  });
+  g.fillStyle=mix(base,'#18240f',.55);g.fillRect(size/4,0,size/2,size);
+  g.save();g.beginPath();g.rect(size/4,0,size/2,size);g.clip();
+  for(let i=0;i<230;i++){   // 根元側から順に重ねる
+    const y=size*(1.04-1.1*i/230), side=R()*2-1, x=size*(.5+.13*side), len=26+12*R(), lean=(.75*side+.25*(R()-.5))*len;
+    const f=g.createLinearGradient(x,y,x+lean,y-len), tone=mix(mix(base,'#24381f',.25*R()),'#8a9a4c',.30*R());
+    f.addColorStop(0,mix(tone,'#18240f',.45));f.addColorStop(.6,tone);f.addColorStop(1,mix(tone,'#a3ad62',.3));
+    g.fillStyle=f;g.beginPath();g.moveTo(x-3.2,y);g.quadraticCurveTo(x+lean*.75-3,y-len*.45,x+lean,y-len);g.quadraticCurveTo(x+lean*.75+4,y-len*.35,x+3.2,y);g.fill();
+  }
+  g.restore();
+  g.fillStyle='#7f7a42';g.fillRect(.75*size,0,size/4,size/2);
+  g.fillStyle=mix(base,'#4a4526',.45);g.fillRect(.75*size,size/2,size/4,size/2);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+  cedarLeafMaps.set(P.leafColor,t);surfaceTextures.add(t);
+  return t;
+}
+const BARK_NORMAL={matsuImage:1.3};
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
   const photo = !blooming && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim';   // 広葉樹だけが法線・粗さの画像を持つ
-  const pine = P.species==='マツ';
-  const key = [P.textures, P.species, bark2Name(), blooming, photo, pine ? P.leafColor : ''].join('|');
+  const drawn = P.species==='マツ' ? pineLeafMap : P.species==='スギ' ? cedarLeafMap : null;   // 葉の色から描く画像
+  const key = [P.textures, P.species, bark2Name(), blooming, photo, drawn ? P.leafColor : ''].join('|');
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
   for (const [mat, kind, rough, ns] of [...BARK_MATS.map(m => [m, 'bark', 0.9, 1]), [leafMat, 'leaf', 0.7, 0.5]]) {
@@ -156,7 +184,7 @@ function applyTextures(){
       }
     } else if(P.textures && kind==='leaf'){
       const leaf=BARK2_OF[P.species];
-      mat.map=pine ? pineLeafMap() : surfaceTexture(leaf+'-leaf.jpg',true);
+      mat.map=drawn ? drawn() : surfaceTexture(leaf+'-leaf.jpg',true);
       if(photo){
         mat.normalMap=surfaceTexture(leaf+'-leaf-normal.png',false);
         mat.normalScale.setScalar(.36);

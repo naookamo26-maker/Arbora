@@ -1,14 +1,14 @@
 // 平滑化後の実寸に合わせて樹皮UVを緩和。切れ目の両側を別の点として解く。
 // 点と面は番号で扱い、値は型付き配列に並べる（同じ近傍を100回以上読むため、オブジェクトをたどるより速い）。
-function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5){
+function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,cut=null){
   // 点：木部の頂点番号と元のUV。同じ頂点でUVが違う点は nextAt でつなぐ
-  const vertexOf=[], startU=[], startW=[], nextAt=[];
+  const vertexOf=[], startU=[], startW=[], sideOf=[], nextAt=[];
   const lookup=new Int32Array(pos.length/3).fill(-1);
-  function corner(v,u,w){
+  function corner(v,u,w,side){
     for(let p=lookup[v];p>=0;p=nextAt[p])
-      if(Math.abs(startU[p]-u)<1e-6 && Math.abs(startW[p]-w)<1e-6) return p;
+      if(sideOf[p]===side && Math.abs(startU[p]-u)<1e-6 && Math.abs(startW[p]-w)<1e-6) return p;
     const p=vertexOf.length;
-    vertexOf.push(v); startU.push(u); startW.push(w); nextAt.push(lookup[v]);
+    vertexOf.push(v); startU.push(u); startW.push(w); sideOf.push(side); nextAt.push(lookup[v]);
     lookup[v]=p;
     return p;
   }
@@ -17,9 +17,12 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5)
     if(!weight[idx[i]]&&!weight[idx[i+1]]&&!weight[idx[i+2]]) continue;
     const chart=charts.get(i);
     rawFaces.push(i);
+    // cut：縦に切り開く区画。区画の境目では、同じ頂点でも別の点にする。
+    const sector=cut ? cut.sector(...[0,2].map(k=>(pos[3*idx[i]+k]+pos[3*idx[i+1]+k]+pos[3*idx[i+2]+k])/3)) : 0;
+    const open=cut ? [0,1,2].map(j=>cut.open(pos[3*idx[i+j]],pos[3*idx[i+j]+1],pos[3*idx[i+j]+2])) : null;
     for(let j=0;j<3;j++){
       const v=idx[i+j];
-      rawCorners.push(corner(v,chart?chart[2*j]:uv[2*v],chart?chart[2*j+1]:uv[2*v+1]));
+      rawCorners.push(corner(v,chart?chart[2*j]:uv[2*v],chart?chart[2*j+1]:uv[2*v+1],open?.[j]?sector:0));
     }
   }
   const n=vertexOf.length, W=new Float64Array(n);
@@ -30,6 +33,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5)
     W[p]=weight[v]||0;
     for(let j=0;j<3;j++) P[3*p+j]=pos[3*v+j];
   }
+  const foot=cut ? unrollFoot(cut,P,rawCorners,sideOf,X,tile) : null;
   const A=new THREE.Vector3(),B=A.clone(),normal=A.clone(),along=A.clone(),across=A.clone();
   const addTo=(data,p,v,s)=>{ data[3*p]+=v.x*s; data[3*p+1]+=v.y*s; data[3*p+2]+=v.z*s; };
   const normalizeAt=(data,i)=>{
@@ -53,6 +57,15 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5)
     along.copy(A).multiplyScalar(W0[c]-W0[a]).addScaledVector(B,W0[a]-W0[b]);
     across.copy(B).multiplyScalar(U0[b]-U0[a]).addScaledVector(A,U0[a]-U0[c]);
     along.add(across.cross(normal)).normalize();
+    // 裾が広がる所の元のUVは中央の列へ寄るので、横の向きを幹の周方向に取り直す。
+    if(foot?.[a]){
+      const x=(P[3*a]+P[3*b]+P[3*c])/3, y=(P[3*a+1]+P[3*b+1]+P[3*c+1])/3, z=(P[3*a+2]+P[3*b+2]+P[3*c+2])/3, amount=cut.follow(x,y,z);
+      if(amount){
+        across.set(-z,0,x);across.addScaledVector(normal,-across.dot(normal)).normalize();
+        if(across.dot(along)<0) across.negate();
+        along.lerp(across,amount).normalize();
+      }
+    }
     for(let j=0;j<3;j++){
       const p=rawCorners[3*k+j];
       addTo(N,p,normal,area);
@@ -110,6 +123,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5)
   // 円筒の縦の切れ目は整数タイルだけ離れたまま移動させる。
   const seams=[];
   for(let p=0;p<n;p++) for(let q=nextAt[p];q>=0;q=nextAt[q]){
+    if(sideOf[p]!==sideOf[q] && sideOf[p] && sideOf[q]) continue;
     const d=Math.round(U0[p]-U0[q]);
     if(d && Math.abs(U0[p]-U0[q]-d)<1e-6 && Math.abs(W0[p]-W0[q])<1e-6) seams.push([p,q,d]);
   }
@@ -194,6 +208,16 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5)
     }
     if(!changed && pass>=0) break;
   }
+  // 谷で切り開いた所は、片側の面に自分のUVを持たせる。
+  if(cut){
+    const own=new Int32Array(lookup.length).fill(-1);
+    for(let k=0;k<faceCount;k++){
+      if(charts.has(faceIndex[k])) continue;
+      const ps=[0,1,2].map(j=>corners[3*k+j]);
+      if(ps.some(p=>own[vertexOf[p]]>=0 && own[vertexOf[p]]!==p)) charts.set(faceIndex[k],new Array(6));
+      else for(const p of ps) own[vertexOf[p]]=p;
+    }
+  }
   for(let k=0;k<faceCount;k++){
     const chart=charts.get(faceIndex[k]);
     for(let j=0;j<3;j++){
@@ -201,4 +225,31 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5)
       (chart||uv)[to]=X[p]; (chart||uv)[to+1]=Y[p];
     }
   }
+}
+
+// 裾の区画ごとに、主根の列を中心にして横へ開いた座標を初期値にする。上の端では元のUVへつなぐ。
+// 戻り値は幹の面の点に 1。根の面はUVが別なので触らない。
+function unrollFoot(cut,P,corners,sideOf,X,tile){
+  const n=sideOf.length, group=Int32Array.from({length:n},(_,i)=>i);
+  const find=i=>{ while(group[i]!==i) i=group[i]=group[group[i]]; return i; };
+  for(let k=0;k<corners.length;k+=3) for(const j of [1,2]) group[find(corners[k+j])]=find(corners[k]);
+  const stem=new Set(), trunk=new Uint8Array(n), sums=new Map();
+  for(let p=0;p<n;p++) if(P[3*p+1]>cut.top && Math.hypot(P[3*p],P[3*p+2])<1.5*cut.radius) stem.add(find(p));
+  const key=p=>2*sideOf[p]+(X[p]<cut.wrap/2 ? 0 : 1);
+  const unrolled=p=>cut.turn(sideOf[p],P[3*p],P[3*p+2])*Math.hypot(P[3*p],P[3*p+2])/tile;
+  for(let p=0;p<n;p++){
+    if(!stem.has(find(p))) continue;
+    trunk[p]=1;
+    if(!sideOf[p] || P[3*p+1]<.8*cut.top) continue;
+    const s=sums.get(key(p))||[0,0];
+    s[0]+=X[p]-unrolled(p); s[1]++;
+    sums.set(key(p),s);
+  }
+  const next=X.slice();
+  for(let p=0;p<n;p++){
+    const s=trunk[p] && sideOf[p] && sums.get(key(p));
+    if(s) next[p]=THREE.MathUtils.lerp(unrolled(p)+s[0]/s[1],X[p],THREE.MathUtils.smoothstep(P[3*p+1],.7*cut.top,cut.top));
+  }
+  X.set(next);
+  return trunk;
 }

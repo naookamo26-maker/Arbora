@@ -290,40 +290,72 @@ function pineShootGeo(){
 }
 
 /* ---------- スギ ----------
-   長さ約45cmの小枝。鎌形の短い針葉が密に巡る、ひも状の枝が左右と上下に出る。先はゆるく垂れる */
+   長さ約45cmの小枝。軸と、左右・上下に出る細い枝のどれも、鎌形の短い針葉（約1.8cm）が5列の螺旋で覆い、ひも状になる。
+   枝はいったん垂れてから先が上を向く。下の枝はさらに分かれ、数本の先に雄花の房が付く。
+   UVは cedarLeafMap（100-materials.js）：左から針葉2色（v=0 が基部）、ひも状の枝の面、右端が軸と雄花の色 */
+const CEDAR_STEM_UV=[.88,.2], CEDAR_CONE_UV=[.88,.7];
 function cedarSprigGeo(){
-  const S=triSoup(),lods=[],R=rng(523),uv=[[.3,0],[.7,0],[.5,1]];
-  const mainAt=t=>V3(0,t*.98,.05*Math.sin(3*t)-.1*t*t), ropes=[{at:mainAt,len:1,n:26}];
-  for(let k=0;k<10;k++){
-    const t=.08+k*.082,sd=k%2?1:-1,o=mainAt(t),len=(.36-.2*t)*(.85+.3*R()),a=.75+.2*R(),lift=(R()-.35)*.5;
-    const d=V3(sd*Math.sin(a),Math.cos(a),lift).normalize();
-    ropes.push({at:s=>o.clone().addScaledVector(d,s*len).add(V3(0,s*s*len*.18,-s*s*len*.1)),len,n:Math.round(4+len*22)});
+  const S=triSoup(),lods=[],R=rng(523);
+  const mainAt=t=>V3(.035*Math.sin(5*t),t*.98,.05*Math.sin(3*t)-.15*t*t+.07*t**4), ropes=[{at:mainAt,len:1}];
+  // o から向き d へ伸び、垂れてから先が起きる枝
+  const rope=(o,d,len,droop,fine)=>ropes.push({at:s=>o.clone().addScaledVector(d,s*len).add(V3(0,s*s*len*.24,(-.42*s*(1-.55*s)*droop+.05*s*s)*len)),len,fine});
+  const SIDES=12;
+  for(let k=0;k<SIDES;k++){
+    const t=.05+k*.071,sd=k%2?1:-1,len=(.40-.25*t)*(.82+.34*R()),a=.72+.26*R(),lift=[.42,-.12,-.38][k%3]+.2*(R()-.5);
+    rope(mainAt(t),V3(sd*Math.sin(a),Math.cos(a),lift).normalize(),len,.8+.5*R());
+    const from=ropes.at(-1);
+    if(k<8) for(const [at,turn] of [[.34,1],[.58,-1]]){
+      const b=a-turn*(.62+.2*R());
+      rope(from.at(at),V3(sd*Math.sin(b),Math.cos(b),lift*.5+.3*(R()-.5)).normalize(),len*(.42-.16*at),.6,true);
+    }
   }
-  const strip=(a,b,w,turn)=>{   // 先の細い帯（2面）
-    const d=V3().subVectors(b,a),x=V3(d.y,-d.x,0).normalize(),z=V3().crossVectors(d,x).normalize(),s=x.multiplyScalar(Math.cos(turn)).addScaledVector(z,Math.sin(turn)).multiplyScalar(w);
-    const m=V3().lerpVectors(a,b,.45),l=V3().subVectors(m,s),r=V3().addVectors(m,s);
-    S.tri(a,r,l,uv[0],[.7,.5],[.3,.5]);S.tri(l,r,b,[.3,.5],[.7,.5],uv[2]);
+  const frame=(q,t)=>{
+    const o=q.at(t),d=q.at(Math.min(1,t+.05)).sub(q.at(Math.max(0,t-.05))).normalize();
+    const x=V3().crossVectors(d,V3(0,0,1)).normalize(),z=V3().crossVectors(x,d);
+    return {o,d,out:az=>x.clone().multiplyScalar(Math.cos(az)).addScaledVector(z,Math.sin(az))};
+  };
+  // 鎌形の針葉。外へ出てから先が枝の向きへ曲がる。simple は三角形1枚
+  const needle=(q,t,az,l,w,simple)=>{
+    const {o,d,out}=frame(q,t),e=out(az),side=V3().crossVectors(e,d).multiplyScalar(w),u=.125*Math.floor(2*R());
+    const tip=o.clone().addScaledVector(e,l*.60).addScaledVector(d,l*.82),m=o.clone().addScaledVector(e,l*.42).addScaledVector(d,l*.34);
+    const p=(c,k)=>c.clone().addScaledVector(side,k),U=(x,v)=>[u+.02+.085*x,v];
+    if(simple){ S.tri(p(o,-1),p(o,1),tip,U(0,.1),U(1,.1),U(.5,.95)); return; }
+    S.tri(o,p(m,1),p(m,-1),U(.5,.02),U(1,.45),U(0,.45));S.tri(p(m,-1),p(m,1),tip,U(0,.45),U(1,.45),U(.5,.98));
+  };
+  // 針葉をまとめた帯。片側の縁を先へずらし、のこぎりの歯のような輪郭にする
+  const strip=(q,t0,t1,w,turn)=>{
+    const a=q.at(t0),b=q.at(t1),{o,out}=frame(q,t0+.42*(t1-t0)),{o:o2}=frame(q,t0+.62*(t1-t0)),e=out(turn).multiplyScalar(w);
+    const l=o.sub(e),r=o2.add(e);
+    S.tri(a,r,l,[.5,0],[.74,.62],[.26,.42]);S.tri(l,r,b,[.26,.42],[.74,.62],[.5,1]);
+  };
+  // 雄花：枝先の葉のわきに集まる小さな楕円
+  const cones=(q,L)=>{
+    for(let i=0;i<(L?1:6);i++){
+      const t=L?.80:.70+.045*i,{o,d,out}=frame(q,t),e=out(i*2.4),c=o.clone().addScaledVector(e,L?0:.012),r=L?.017:.0085,h=L?.12:.030;
+      const n=V3().addVectors(d,e.clone().multiplyScalar(L?0:.5)).normalize(),x=V3().crossVectors(n,e).normalize(),z=V3().crossVectors(x,n),tip=c.clone().addScaledVector(n,h);
+      const ring=k=>c.clone().addScaledVector(n,h*.45).addScaledVector(x,r*Math.cos(k*2.094)).addScaledVector(z,r*Math.sin(k*2.094));
+      for(let k=0;k<3;k++){ S.tri(c,ring(k+1),ring(k),...Array(3).fill(CEDAR_CONE_UV)); S.tri(ring(k),ring(k+1),tip,...Array(3).fill(CEDAR_CONE_UV)); }
+    }
   };
   for(let L=0;L<LOD_COUNT;L++){
     const start=S.pos.length/3;
     ropes.forEach((q,k)=>{
-      const a=q.at(0),b=q.at(1);
       if(L===0){
-        for(let i=0;i<q.n;i++){
-          const t=(i+.5)/q.n,o=q.at(t),d=q.at(Math.min(1,t+.05)).sub(q.at(Math.max(0,t-.05))).normalize();
-          const x=V3().crossVectors(d,V3(0,0,1)).normalize(),z=V3().crossVectors(x,d),az=i*2.39996;
-          const out=x.clone().multiplyScalar(Math.cos(az)).addScaledVector(z,Math.sin(az)),side=V3().crossVectors(out,d),l=.05*(1-.35*t);
-          S.tri(o.clone().addScaledVector(side,-.0085),o.clone().addScaledVector(side,.0085),o.clone().addScaledVector(out,l*.62).addScaledVector(d,l*.8),...uv);
-        }
-        for(let i=0;i<2;i++) addStem(S,q.at(i/2),q.at((i+1)/2),.0075,3,uv[2]);
-      }else if(L===1){strip(a,b,.023,0);strip(a,b,.023,1.57);}
-      else if(L===2) strip(a,b,.044,.5+k);
-      else if(L===3){const w=V3(.042*Math.cos(k),0,.042*Math.sin(k));S.tri(V3().subVectors(a,w),V3().addVectors(a,w),V3().lerpVectors(a,b,1.08),...uv);}
-      else if(k<4&&k!==1) strip(k?q.at(-.1):a,k?a.clone().lerp(b,1.6):b,.08,.4*k);
+        const n=Math.round(8+q.len*120);
+        for(let i=0;i<n;i++){ const t=(i+.5)/n; needle(q,t,i*2.5133+.25*Math.sin(i*1.7),.046*(1-.35*t**3)*(.85+.3*R()),.0044); }
+        for(let i=0;i<2;i++) addStem(S,q.at(i/2),q.at((i+1)/2),.0048*(k?1:1.6),3,CEDAR_STEM_UV);
+      }else if(L===1){
+        const n=Math.round(3+q.len*24);
+        for(let i=0;i<n;i++){ const t=(i+.5)/n; needle(q,t,i*2.5133,.048*(1-.3*t**3),.0088,true); }
+        strip(q,0,1,.011,.4+k); if(!q.fine) strip(q,0,1,.011,1.97+k);
+      }else if(L===2){ if(!q.fine){ strip(q,0,k?.70:.45,.029,.5+k); strip(q,k?.42:.3,1.04,.025,1.7+k); } }
+      else if(L===3){ if(!q.fine){ const {o,out}=frame(q,.35),e=out(.6+k).multiplyScalar(.034); S.tri(q.at(0).sub(e),o.add(e),q.at(1.08),[.3,0],[.7,.3],[.5,1]); } }
+      else if([0,3,4].includes(k) || q===ropes[7]) strip(q,k?-.1:0,k?1.5:1,.075,.4*k);
+      if(L<2 && [1,7,13].includes(k)) cones(q,L);
     });
     lods.push({start,count:S.pos.length/3-start});
   }
-  return S.geometry(lods,.1);
+  return S.geometry(lods,.13);
 }
 
 const SPRIGS = {
