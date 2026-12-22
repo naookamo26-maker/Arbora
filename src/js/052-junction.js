@@ -367,9 +367,11 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     const u=Math.fround(f?f[0]:uv[2*a]),v=Math.fround(f?f[1]:uv[2*a+1]);
     const x=Math.fround(f?f[2]:uv[2*b])-u,y=Math.fround(f?f[3]:uv[2*b+1])-v;
     const z=Math.fround(f?f[4]:uv[2*c])-u,w=Math.fround(f?f[5]:uv[2*c+1])-v;
-    if(x*w>y*z && Math.max(Math.abs(x),Math.abs(z),Math.abs(x-z))<=0.6) continue;
     A.fromArray(pos,3*a);
     B.fromArray(pos,3*b).sub(A); C.fromArray(pos,3*c).sub(A);
+    // 縦にも、辺の実寸の何倍も引き伸ばされた面は展開し直す
+    const tall=Math.max(Math.abs(y),Math.abs(w),Math.abs(y-w)), size=Math.max(B.length(),C.length(),B.distanceTo(C))/trunk.tile;
+    if(x*w>y*z && Math.max(Math.abs(x),Math.abs(z),Math.abs(x-z))<=0.6 && tall<=3*size+.25) continue;
     // 修復面もVを鉛直上向きの接平面投影へ。水平面では元のUVの流れを使う。
     N.crossVectors(B,C).normalize();
     U.set(N.z,0,-N.x);
@@ -701,6 +703,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     }else for(const v of mid.values()) blend.add(v);
   }
   triangulate(end);
+  const formed=pos.slice(), belongs=limbVertices(grids,mid,count);   // ならす前の形と頂点の持ち主。細った枝を戻すのに使う（053-fill-necks.js）
   const zero=new THREE.Vector3();
   for(const [edge,v] of mid){
     const a=Math.floor(edge/count), b=edge%count;
@@ -900,6 +903,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(const [v,d] of collars) point(v).add(d).toArray(pos,3*v);
   unfoldForks(pos,idx,start,blend,forks,upper);
   if(trunk.barkName==='matsu' || trunk.cherryShoulder) filletForks(pos,idx,start,blend,forks,upper);
+  fillNecks(grids,pos,idx,start,blend,formed,belongs);   // ならしで細った枝の付け根を戻す（053-fill-necks.js）
   if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
   const soil=grids.find(g=>g.ring)?.ground;
   // 接地線を固定し、幹の共有輪と地下には影響させない。
