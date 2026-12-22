@@ -1,7 +1,7 @@
 /* ---------- 風（頂点シェーダー） ----------
    幹と主枝の大きくゆっくりした揺れは骨（085-wind-bones.js）が受け持つ。
    ここでは、その上に細い枝と葉を細かく速くそよがせる。葉は InstancedMesh なので、骨の行列もここで読む（aSk.x が骨の番号） */
-const U = { uBloom: { value: 0 }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uBranch: { value: P.branchSway }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 } };
+const U = { uBloom: { value: 0 }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uBranch: { value: P.branchSway }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 } };
 const setDir = d => { const a = THREE.MathUtils.degToRad(d); U.uDir.value.set(Math.cos(a), 0, Math.sin(a)); }; setDir(P.windDir);
 // 突風の強弱（0.4〜1）。uGust が大きいほど強弱の差が大きい。CPU 側（windGustJS）と同じ式
 const WIND_GUST_GLSL = `float windGust(float t){ float g = 0.5 + 0.5 * sin(t * 0.31) * sin(t * 0.17 + 1.0) + 0.25 * sin(t * 0.53 + 2.0); return 1.0 - uGust * 0.6 * clamp(1.0 - g, 0.0, 1.0); }
@@ -16,13 +16,13 @@ const WIND_BONE_GLSL = `mat4 windBone(float i){
 function windPatch(mat, leaf, trans){
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uBranch; uniform float uLeaf; uniform vec3 uDir;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute vec2 aSk; uniform highp sampler2D uBones;\n' + WIND_BONE_GLSL : '') + 'uniform float uGust;\n' + WIND_GUST_GLSL + sh.vertexShader.replace('#include <project_vertex>', `
+    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uBranch; uniform float uLeaf; uniform vec3 uDir;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute vec2 aSk; uniform vec3 uEye; uniform float uNear; uniform highp sampler2D uBones;\n' + WIND_BONE_GLSL : '') + 'uniform float uGust;\n' + WIND_GUST_GLSL + sh.vertexShader.replace('#include <project_vertex>', `
       ${trans ? '// 葉：自己遮蔽(x)と房の法線(yzw)を1つの属性・1つのvaryingにまとめて渡す（GPUごとの上限に余裕を残す）\n      vec3 cnW = aAO.yzw; vAC = vec4(aAO.x, dot(cnW, cnW) > 1e-6 ? normalize(normalMatrix * cnW) : vec3(0.0));' : 'vAO = aAO;'}
       vec4 wp = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         wp = instanceMatrix * wp;
       #endif
-      ${leaf ? '// 1) 骨：葉が付く枝の骨と一緒に動く（枝メッシュは SkinnedMesh の skinning で同じ骨に乗っている）\n      wp = windBone(aSk.x) * wp;' : ''}
+      ${leaf ? '// 1) 骨：葉が付く枝の骨と一緒に動く（枝メッシュは SkinnedMesh の skinning で同じ骨に乗っている）\n      wp = windBone(aSk.x < 0.0 ? -aSk.x - 1.0 : aSk.x) * wp;' : ''}
       // 2) 細い枝のそよぎ（親の揺れを含む。骨の通る幹・主枝では aA・aB が 0）。骨より速く細かく揺らす
       //    以前は枝ごとにばらばらな向きの A·sin + B·cos で揺らしていたため、房ごとに楕円を描いてねじれるように見えた。
       //    いまは aA・aB の長さだけを「柔らかさ」（付け根からの長さと親の分を足したもの）として使い、
@@ -40,7 +40,8 @@ function windPatch(mat, leaf, trans){
         float face = 0.25 + 0.75 * abs(dot(ln, uDir)); // 風を正面に受ける葉ほどよく揺れる
         wp.xyz += (uDir * 0.6 + vec3(0.0, 1.0, 0.0)) * (uWind * gust * uLeaf * face * 0.05 * position.y * sin(uTime * 2.6 + aSk.y));` : ''}
       vec4 mvPosition = modelViewMatrix * wp;
-      gl_Position = projectionMatrix * mvPosition;`).replace('#include <worldpos_vertex>', `
+      gl_Position = projectionMatrix * mvPosition;
+      ${leaf && !mat.isMeshDepthMaterial ? '// 手元の小枝は別に細かい形で描く（112-leaf-lod.js の closeUp。aSk.x が負）。同じ小枝をここでは描かない\n      if (aSk.x >= 0.0 && distance(instanceMatrix[3].xyz, uEye) < uNear) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);' : ''}`).replace('#include <worldpos_vertex>', `
       // 影を受ける側の位置にも風の変位を反映する（影を落とす側とずれないように）
       #if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
         vec4 worldPosition = modelMatrix * wp;

@@ -8,19 +8,19 @@
 let trunk = null, leaves = null, tree = null, lastTime = 0;
 let leafChunks = [];
 const leafView = { level: -1 };   // -1：距離で自動。2〜4：書き出しと同じ段に固定（環境 → 表示）
-const LOD_PX = [26, 9, 3, 0.9];   // 葉・花がこの画素数より大きく見えるときに 0・1・2・3 段目を使う
+const LOD_PX = [16, 9, 3, 0.9];   // 葉・花がこの画素数より大きく見えるときに 0・1・2・3 段目を使う
 const LOD_SHADOW = 2;
-const CHUNK_TRIS = 3.6e5;         // 1区画を手元の形で描いたときの三角形数の上限（区画に入れる小枝は最大600）
+const CHUNK_MAX = 600;            // 1区画に入れる小枝の数の上限
+const CLOSE_SHARE = 0.35;         // 三角形の予算のうち、手元の小枝（0段目）に使ってよい割合
 const lodBudget = () => isMobile() ? 0.9e6 : 1.4e6;
 // 葉の行列を区画の順に並べ替える。戻り値は区画ごとの [始まり, 数]
-function groupLeaves(ms, width, near){   // near：小枝1つの、手元の形の三角形数
-  const max = Math.min(600, Math.floor(CHUNK_TRIS / near));
+function groupLeaves(ms, width){
   const cell = Math.max(1.6, width / 7), key = m => { const e = m.elements; return Math.floor(e[12] / cell) + ',' + Math.floor(e[13] / cell) + ',' + Math.floor(e[14] / cell); };
   const cells = new Map(); for (const m of ms) { const k = key(m); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(m); }
   const ranges = []; let o = 0;
-  // 数の多い区画は長い辺の真ん中で分ける。1区画が大きいと、手元の細かい形がそれだけで三角形の上限を使い切る
+  // 数の多い区画は長い辺の真ん中で分ける
   const put = list => {
-    if (list.length > max) {
+    if (list.length > CHUNK_MAX) {
       const size = [12, 13, 14].map(a => { let lo = Infinity, hi = -Infinity; for (const m of list) { const v = m.elements[a]; if (v < lo) lo = v; if (v > hi) hi = v; } return hi - lo; });
       const a = 12 + size.indexOf(Math.max(...size)), half = list.length >> 1;
       list.sort((p, q) => p.elements[a] - q.elements[a]);
@@ -32,7 +32,10 @@ function groupLeaves(ms, width, near){   // near：小枝1つの、手元の形�
   for (const list of cells.values()) put(list);
   return ranges;
 }
-function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geometry.dispose(); m.dispose(); } leafChunks = []; }
+function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geometry.dispose(); m.dispose(); } leafChunks = [];
+  if (closeUp) { scene.remove(closeUp); closeUp.geometry.dispose(); closeUp.dispose(); closeUp = null; }
+  U.uNear.value = 0;
+}
 function buildLeafChunks(ranges){
   lodScale = 1;
   clearLeafChunks(); if (!leaves) return;
@@ -48,10 +51,19 @@ function buildLeafChunks(ranges){
     m.userData = { off: o, lod: 3 }; m.onAfterShadow();
     leafChunks.push(m); scene.add(m);
   }
+  // 手元の小枝用。区画ではなく1本ずつ選ぶので、上限の小さいスマホでも目の前の花や葉は一番細かい形になる
+  const n = Math.min(leaves.count, Math.ceil(1.4e6 * CLOSE_SHARE / (lods[0].count / 3))), cg = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(g.attributes)) cg.setAttribute(k, a.isInstancedBufferAttribute ? new THREE.InstancedBufferAttribute(new Float32Array(n * a.itemSize), a.itemSize) : a);
+  cg.setDrawRange(lods[0].start, lods[0].count);
+  closeUp = new THREE.InstancedMesh(cg, leaves.material, n);
+  closeUp.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+  closeUp.count = 0; closeUp.visible = false; closeUp.frustumCulled = false; closeUp.receiveShadow = true;   // 影は区画の側が落とす
+  scene.add(closeUp);
   syncLeafChunks();
 }
 function syncLeafChunks(){
   if (!leaves) return;
+  closeKey = '';
   for (const m of leafChunks) {
     const o = m.userData.off, c = m.count;
     m.instanceMatrix.array.set(leaves.instanceMatrix.array.subarray(o * 16, (o + c) * 16)); m.instanceMatrix.needsUpdate = true;
@@ -65,13 +77,46 @@ function syncLeafChunks(){
 const EXPORT_LEVELS = { '近景（手前に置く木）': 2, '標準（全身が見える木）': 3, '遠景（並木や林の奥）': 4 };
 let lodScale = 1, lodRaised = 0;   // 予算に合わせた細かさの倍率（1が本来）と、最後に細かくした時刻
 const lodFrustum = new THREE.Frustum(), lodMatrix = new THREE.Matrix4();
+let closeUp = null, closeKey = '';
+const closeBall = new THREE.Sphere();
+// 視点に近い小枝を近い順に選び、closeUp に0段目の形で並べる。区画の側は、同じ小枝をシェーダーで消す（uEye から uNear 以内）。
+// far：花・葉が LOD_PX[0] 画素より大きく見える距離。戻り値は使った三角形の数
+function updateCloseUp(far, budget){
+  const g = leaves.geometry, tris = g.userData.lods[0].count / 3, max = Math.min(closeUp.instanceMatrix.count, Math.floor(budget * CLOSE_SHARE / tris));
+  const E = leaves.instanceMatrix.array, eye = camera.position, near = [];
+  if (leafView.level < 0 && leafChunks[0].visible) for (const m of leafChunks) {
+    if (eye.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius > far) continue;
+    for (let i = m.userData.off, e = i + m.count; i < e; i++) {
+      const d = Math.hypot(E[i*16+12] - eye.x, E[i*16+13] - eye.y, E[i*16+14] - eye.z);
+      if (d >= far) continue;
+      closeBall.center.set(E[i*16+12], E[i*16+13], E[i*16+14]); closeBall.radius = 0.6;   // 小枝の長さと風で動く分
+      if (lodFrustum.intersectsSphere(closeBall)) near.push([d, i]);
+    }
+  }
+  near.sort((a, b) => a[0] - b[0]);
+  // 数が上限を超えるときは、最後に入る小枝と次の小枝の間で区切る
+  U.uEye.value.copy(eye);
+  U.uNear.value = near.length > max ? (near[max - 1][0] + near[max][0]) / 2 : near.length ? far : 0;
+  if (near.length > max) near.length = max;
+  const ids = near.map(v => v[1]).sort((a, b) => a - b), key = ids.join();
+  closeUp.count = ids.length; closeUp.visible = ids.length > 0;
+  if (key !== closeKey) {
+    closeKey = key;
+    const put = (to, from) => { if (!from) return; const n = from.itemSize; ids.forEach((id, k) => { for (let c = 0; c < n; c++) to.array[k*n+c] = from.array[id*n+c]; }); to.needsUpdate = true; };
+    put(closeUp.instanceMatrix, leaves.instanceMatrix); put(closeUp.instanceColor, leaves.instanceColor);
+    for (const [k, a] of Object.entries(g.attributes)) if (a.isInstancedBufferAttribute) put(closeUp.geometry.attributes[k], a);
+    const sk = closeUp.geometry.attributes.aSk; for (let k = 0; k < ids.length; k++) sk.array[k*2] = -sk.array[k*2] - 1;   // 負の番号：手元用の印（080-wind.js）
+  }
+  return ids.length * tris;
+}
 // 毎フレーム、描く前に呼ぶ（180-loop.js）
 function updateLeafLod(){
   if (!leaves || !leafChunks.length) return;
   const { lods, feature } = leaves.geometry.userData, size = feature * leaves.userData.unit;
-  const px = size * canvas.clientHeight * BASE_DPR / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), budget = lodBudget();
+  const px = size * canvas.clientHeight * BASE_DPR / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   camera.updateMatrixWorld();
   lodFrustum.setFromProjectionMatrix(lodMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const budget = lodBudget() - updateCloseUp(px / LOD_PX[0], lodBudget());
   const list = leafChunks.map(m => ({ m, seen: lodFrustum.intersectsSphere(m.boundingSphere),
     d: Math.max(0.3, camera.position.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius * 0.6) }));
   // 倍率 k で各区画の段を決め、画面に入る三角形の合計を返す
@@ -79,7 +124,7 @@ function updateLeafLod(){
     let total = 0;
     for (const c of list) {
       const now = c.m.userData.lod, v = px * k / c.d;
-      let l = 0;
+      let l = 1;   // 0段目は closeUp が受け持つ
       if (leafView.level >= 0) l = leafView.level;
       else while (l < 4 && v < LOD_PX[l] * (now <= l ? 0.85 : 1)) l++;   // 境目で行き来しないよう、粗くするときは少し待つ
       c.l = l; if (c.seen) total += lods[l].count / 3 * c.m.count;
