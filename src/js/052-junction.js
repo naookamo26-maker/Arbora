@@ -739,17 +739,32 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     }
   }
   const tmp=new Float64Array(pos.length);
-  function relax(data,weight,mask=null){
+  // 隣接点を1本の配列に並べておく。何十回も読むので、Map をたどるより速い。adj を変えたら rings を空に戻す。
+  let rings=null;
+  function packRings(){
+    const vertices=[], offsets=[0], links=[];
     for(const [v,around] of adj){
       if(!around.length) continue;
-      for(let j=0;j<3;j++){
-        let sum=0;
-        for(const u of around) sum+=data[3*u+j];
-        const w=mask ? weight*mask[v] : outer.has(v)?weight*0.25:weight;
-        tmp[3*v+j]=data[3*v+j]+(sum/around.length-data[3*v+j])*w*(1-.83*upper[v]);
-      }
+      vertices.push(v);
+      for(const u of around) links.push(3*u);
+      offsets.push(links.length);
     }
-    for(const [v,around] of adj) if(around.length) for(let j=0;j<3;j++) data[3*v+j]=tmp[3*v+j];
+    return {vertices:Int32Array.from(vertices), offsets:Int32Array.from(offsets), links:Int32Array.from(links)};
+  }
+  function relax(data,weight,mask=null){
+    rings??=packRings();
+    const {vertices,offsets,links}=rings, src=Float64Array.from(data);
+    for(let k=0;k<vertices.length;k++){
+      const v=vertices[k], from=offsets[k], to=offsets[k+1];
+      let x=0, y=0, z=0;
+      for(let q=from;q<to;q++){ const u=links[q]; x+=src[u]; y+=src[u+1]; z+=src[u+2]; }
+      const w=mask ? weight*mask[v] : outer.has(v)?weight*0.25:weight;
+      const keep=1-.83*upper[v], i=3*v, count=to-from;
+      tmp[i]=src[i]+(x/count-src[i])*w*keep;
+      tmp[i+1]=src[i+1]+(y/count-src[i+1])*w*keep;
+      tmp[i+2]=src[i+2]+(z/count-src[i+2])*w*keep;
+    }
+    for(const v of vertices) for(let j=3*v;j<3*v+3;j++) data[j]=tmp[j];
   }
   // 細分化した幹の下部は稜の形状を保ち、地際と枝の接合部は十分にならす。
   const relief=new Map();
@@ -791,6 +806,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       for(let j=0;j<3;j++) added.get(idx[i+j])?.push(idx[i+(j+1)%3]);
     }
     for(const [v,ring] of added){adj.set(v,ring);outer.add(v);}
+    rings=null;
   }
   // 補正した付け根を親側の面へなじませる。
   for(let pass=0;pass<7;pass++) relax(pos,0.36);
@@ -1249,9 +1265,9 @@ function supportForks(grids,pos,idx,start,blend,upper){
 // 対向する枝の裏面を混ぜないように、法線の向きと接平面からの距離で重み付けする。
 function fairForkSurface(forks,pos,nor,idx,start,upper){
   if(!forks.length) return;
-  const space=new Map(), scope=new Map(), V=i=>new THREE.Vector3().fromArray(pos,3*i);
   const step=Math.max(...forks.map(f=>f.r))*1.65;
-  const cell=(x,y,z)=>x+16384*y+268435456*z;
+  const cellKey=(x,y,z)=>x+16384*y+268435456*z;
+  const cells=new Map(), points=[], radii=[], amounts=[];
   const seen=new Uint8Array(pos.length/3);
   for(let i=start;i<idx.length;i++){
     const v=idx[i];
@@ -1269,33 +1285,59 @@ function fairForkSurface(forks,pos,nor,idx,start,upper){
     }
     if(!radius) continue;
     const a=Math.floor(x/step), b=Math.floor(y/step), c=Math.floor(z/step);
-    const key=cell(a,b,c);
-    if(!space.has(key)) space.set(key,[]);
-    const vertex={v,a,b,c,p:V(v),n:new THREE.Vector3().fromArray(nor,3*v),radius,amount};
-    space.get(key).push(vertex);
-    if(amount) scope.set(v,vertex);
+    const key=cellKey(a,b,c);
+    let cell=cells.get(key);
+    if(!cell) cells.set(key,cell={a,b,c,members:[],from:0,to:0});
+    cell.members.push(points.length);
+    points.push(v); radii.push(radius); amounts.push(amount);
   }
-  const offset=new THREE.Vector3(), mean=new THREE.Vector3();
-  for(const {v,a,b,c,p,n,radius,amount} of scope.values()){
-    const cutoff=radius*1.64;
-    mean.set(0,0,0);
-    let sum=0;
-    for(let x=a-1;x<=a+1;x++) for(let y=b-1;y<=b+1;y++) for(let z=c-1;z<=c+1;z++){
-      const list=space.get(cell(x,y,z));
-      if(!list) continue;
-      for(const neighbor of list){
-        offset.subVectors(neighbor.p,p);
-        const d=offset.lengthSq()/(cutoff*cutoff), cos=neighbor.n.dot(n);
-        if(d>=1 || cos<0.15) continue;
-        const h=n.dot(offset), w=(1-d)**3*cos*Math.exp(-18*(h/cutoff)**2);
-        mean.addScaledVector(neighbor.n,w);
-        sum+=w;
-
-      }
+  // 格子ごとに位置と法線（6個ずつ）を続けて並べ、近傍を順に読む。書き込み先とは別の写しなので処理順に依存しない。
+  const data=new Float64Array(6*points.length), member=new Int32Array(points.length);
+  let n=0;
+  for(const cell of cells.values()){
+    cell.from=n;
+    for(const k of cell.members){
+      const v=points[k];
+      for(let j=0;j<3;j++){ data[6*n+j]=pos[3*v+j]; data[6*n+3+j]=nor[3*v+j]; }
+      member[n++]=k;
     }
-    if(sum>0){
-
-      offset.copy(n).lerp(mean.normalize(),0.98*amount*(1-(upper[v]||0))).normalize().toArray(nor,3*v);
+    cell.to=n;
+  }
+  const mean=new THREE.Vector3(), normal=new THREE.Vector3();
+  for(const cell of cells.values()){
+    const around=[];
+    for(let x=cell.a-1;x<=cell.a+1;x++) for(let y=cell.b-1;y<=cell.b+1;y++) for(let z=cell.c-1;z<=cell.c+1;z++){
+      const other=cells.get(cellKey(x,y,z));
+      if(other) around.push(other);
+    }
+    for(let i=cell.from;i<cell.to;i++){
+      const k=member[i], amount=amounts[k];
+      if(!amount) continue;
+      const px=data[6*i], py=data[6*i+1], pz=data[6*i+2], nx=data[6*i+3], ny=data[6*i+4], nz=data[6*i+5];
+      const cutoff=radii[k]*1.64, reach=cutoff*cutoff;
+      let mx=0, my=0, mz=0, sum=0;
+      for(const other of around){
+        // 格子の箱ごと範囲の外なら、中の点を調べない（丸め誤差のぶん少し広く取る）。
+        const gx=Math.max(other.a*step-px,px-(other.a+1)*step,0);
+        const gy=Math.max(other.b*step-py,py-(other.b+1)*step,0);
+        const gz=Math.max(other.c*step-pz,pz-(other.c+1)*step,0);
+        if(gx*gx+gy*gy+gz*gz>reach*1.000001) continue;
+        for(let q=6*other.from;q<6*other.to;q+=6){
+          const x=data[q]-px, y=data[q+1]-py, z=data[q+2]-pz;
+          const d=(x*x+y*y+z*z)/reach;
+          if(d>=1) continue;
+          const ox=data[q+3], oy=data[q+4], oz=data[q+5];
+          const cos=ox*nx+oy*ny+oz*nz;
+          if(cos<0.15) continue;
+          const h=nx*x+ny*y+nz*z, w=(1-d)**3*cos*Math.exp(-18*(h/cutoff)**2);
+          mx+=ox*w; my+=oy*w; mz+=oz*w;
+          sum+=w;
+        }
+      }
+      if(!(sum>0)) continue;
+      const v=points[k];
+      mean.set(mx,my,mz).normalize();
+      normal.set(nx,ny,nz).lerp(mean,0.98*amount*(1-(upper[v]||0))).normalize().toArray(nor,3*v);
     }
   }
 }
@@ -1371,7 +1413,7 @@ function unfoldForks(pos,idx,start,blend,forks,upper){
 // 短辺を縮約する。離れた表面を近さだけで結合しない。
 function cleanForkEdges(pos,idx,start,blend,forks,charts){
   const size=pos.length/3, scale=new Float32Array(size);
-  const faces=[], neighbors=new Map();
+  const faces=[];
   for(const v of blend){
     for(const {origin:q,r} of forks){
       const dy=pos[3*v+1]-q.y;
@@ -1383,31 +1425,44 @@ function cleanForkEdges(pos,idx,start,blend,forks,charts){
   for(let i=start;i<idx.length;i+=3){
     if(scale[idx[i]] || scale[idx[i+1]] || scale[idx[i+2]]) faces.push(i);
   }
+  // 面 f の j 番目の辺を 3f+j とし、始点ごとに連結リストでつなぐ。open は、逆向きの辺より先に現れた辺の印。
+  const count=faces.length, first=new Int32Array(size), next=new Int32Array(3*count), end=new Int32Array(3*count);
+  const apex=new Int32Array(3*count), open=new Uint8Array(3*count), normals=new Float64Array(3*count), tri=[0,0,0];
+  const ringOf=v=>{
+    const ring=new Set();
+    for(let e=first[v];e>=0;e=next[e]) ring.add(end[e]);
+    return ring;
+  };
   for(let pass=0;pass<18;pass++){
-    const edges=new Map(), candidates=[];
-    neighbors.clear();
-    for(const i of faces){
-      const a=idx[i],b=idx[i+1],c=idx[i+2];
+    const candidates=[];
+    first.fill(-1);
+    for(let f=0;f<count;f++){
+      const i=faces[f], a=idx[i], b=idx[i+1], c=idx[i+2];
       if(a===b||b===c||c===a) continue;
       A.fromArray(pos,3*a);B.fromArray(pos,3*b);C.fromArray(pos,3*c);
-      const normal=B.sub(A).cross(C.sub(A)).normalize().clone();
-      for(const [x,y,z] of [[a,b,c],[b,c,a],[c,a,b]]){
-        if(!neighbors.has(x)) neighbors.set(x,new Set());
-        neighbors.get(x).add(y);
-        const prev=edges.get(y*size+x);
-        if(!prev) edges.set(x*size+y,{normal,z});
-        else if(normal.dot(prev.normal)<0.05){
-          for(const [u,v] of [[x,y],[x,z],[y,z],[x,prev.z],[y,prev.z]]){
-            const length=A.fromArray(pos,3*u).distanceTo(B.fromArray(pos,3*v));
-            if(length<0.32*Math.min(scale[u],scale[v])) candidates.push({u,v,length});
-          }
+      const {x:nx,y:ny,z:nz}=B.sub(A).cross(C.sub(A)).normalize();
+      normals[3*f]=nx; normals[3*f+1]=ny; normals[3*f+2]=nz;
+      tri[0]=a; tri[1]=b; tri[2]=c;
+      for(let j=0;j<3;j++){
+        const x=tri[j], y=tri[(j+1)%3], z=tri[(j+2)%3], e=3*f+j;
+        let twin=first[y];
+        while(twin>=0 && !(open[twin] && end[twin]===x)) twin=next[twin];
+        end[e]=y; apex[e]=z; open[e]=twin<0 ? 1 : 0;
+        next[e]=first[x]; first[x]=e;
+        if(twin<0) continue;
+        const g=twin-twin%3;
+        if(nx*normals[g]+ny*normals[g+1]+nz*normals[g+2]>=0.05) continue;
+        const w=apex[twin];
+        for(const [u,v] of [[x,y],[x,z],[y,z],[x,w],[y,w]]){
+          const length=A.fromArray(pos,3*u).distanceTo(B.fromArray(pos,3*v));
+          if(length<0.32*Math.min(scale[u],scale[v])) candidates.push({u,v,length});
         }
       }
     }
     const blocked=new Set(), merged=new Map();
     for(const {u,v} of candidates.sort((a,b)=>a.length-b.length)){
       if(blocked.has(u)||blocked.has(v)) continue;
-      const left=neighbors.get(u), right=neighbors.get(v);
+      const left=ringOf(u), right=ringOf(v);
       let common=0;
       for(const j of left) if(right.has(j)) common++;
       if(common!==2 || left.size+right.size<7) continue;

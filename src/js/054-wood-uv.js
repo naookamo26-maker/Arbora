@@ -1,78 +1,122 @@
 // 平滑化後の実寸に合わせて樹皮UVを緩和。切れ目の両側を別の点として解く。
+// 点と面は番号で扱い、値は型付き配列に並べる（同じ近傍を100回以上読むため、オブジェクトをたどるより速い）。
 function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil){
-  const vertices=[], lookup=[], faces=[];
+  // 点：木部の頂点番号と元のUV。同じ頂点でUVが違う点は nextAt でつなぐ
+  const vertexOf=[], startU=[], startW=[], nextAt=[];
+  const lookup=new Int32Array(pos.length/3).fill(-1);
   function corner(v,u,w){
-    for(let p=lookup[v];p;p=p.next)
-      if(Math.abs(p.u-u)<1e-6 && Math.abs(p.w-w)<1e-6) return p;
-    const p={v,u,w,x:u,y:w,next:lookup[v],links:[],P:new THREE.Vector3().fromArray(pos,3*v),
-      N:new THREE.Vector3(),U:new THREE.Vector3(),V:new THREE.Vector3()};
-    vertices.push(p);
+    for(let p=lookup[v];p>=0;p=nextAt[p])
+      if(Math.abs(startU[p]-u)<1e-6 && Math.abs(startW[p]-w)<1e-6) return p;
+    const p=vertexOf.length;
+    vertexOf.push(v); startU.push(u); startW.push(w); nextAt.push(lookup[v]);
     lookup[v]=p;
     return p;
   }
-  const A=new THREE.Vector3(),B=A.clone(),N=A.clone(),U=A.clone(),V=A.clone();
+  const rawFaces=[], rawCorners=[];
   for(let i=start;i<idx.length;i+=3){
     if(!weight[idx[i]]&&!weight[idx[i+1]]&&!weight[idx[i+2]]) continue;
-    const chart=charts.get(i), f=[];
+    const chart=charts.get(i);
+    rawFaces.push(i);
     for(let j=0;j<3;j++){
       const v=idx[i+j];
-      f.push(corner(v,chart?chart[2*j]:uv[2*v],chart?chart[2*j+1]:uv[2*v+1]));
+      rawCorners.push(corner(v,chart?chart[2*j]:uv[2*v],chart?chart[2*j+1]:uv[2*v+1]));
     }
-    const [a,b,c]=f;
-    A.subVectors(b.P,a.P); B.subVectors(c.P,a.P);
-    N.crossVectors(A,B);
-    const area=N.length();
-    if(!area) continue;
-    N.divideScalar(area);
-    // 成長方向を保つ局所回転を、三角形の二辺から求める。
-    U.copy(A).multiplyScalar(c.w-a.w).addScaledVector(B,a.w-b.w);
-    V.copy(B).multiplyScalar(b.u-a.u).addScaledVector(A,a.u-c.u);
-    U.add(V.cross(N)).normalize();
-    for(let j=0;j<3;j++){
-      const p=f[j];
-      p.N.addScaledVector(N,area);
-      p.U.addScaledVector(U,area);
-      p.links.push(f[(j+1)%3],f[(j+2)%3]);
-    }
-    const nearRoot=rootSoil && Math.abs(rootSoil.f(a.P.x,a.P.y,a.P.z))<1.5;
-    faces.push({i,f,targetArea:area/(tile*tile),nearRoot});
   }
-  for(const p of vertices){p.N.normalize();p.U.normalize();}
+  const n=vertexOf.length, W=new Float64Array(n);
+  const U0=Float64Array.from(startU), W0=Float64Array.from(startW), X=U0.slice(), Y=W0.slice();
+  const P=new Float64Array(3*n), N=new Float64Array(3*n), U=new Float64Array(3*n), V=new Float64Array(3*n);
+  for(let p=0;p<n;p++){
+    const v=vertexOf[p];
+    W[p]=weight[v]||0;
+    for(let j=0;j<3;j++) P[3*p+j]=pos[3*v+j];
+  }
+  const A=new THREE.Vector3(),B=A.clone(),normal=A.clone(),along=A.clone(),across=A.clone();
+  const addTo=(data,p,v,s)=>{ data[3*p]+=v.x*s; data[3*p+1]+=v.y*s; data[3*p+2]+=v.z*s; };
+  const normalizeAt=(data,i)=>{
+    const s=1/(Math.sqrt(data[i]*data[i]+data[i+1]*data[i+1]+data[i+2]*data[i+2])||1);
+    data[i]*=s; data[i+1]*=s; data[i+2]*=s;
+  };
+  // 面：面積のないものを除いて詰める
+  const faceIndex=new Int32Array(rawFaces.length), corners=new Int32Array(rawCorners.length);
+  const targets=new Float64Array(rawFaces.length), nearRoots=new Uint8Array(rawFaces.length);
+  const linkFrom=new Int32Array(n+1);
+  let faceCount=0;
+  for(let k=0;k<rawFaces.length;k++){
+    const a=rawCorners[3*k], b=rawCorners[3*k+1], c=rawCorners[3*k+2];
+    A.set(P[3*b]-P[3*a],P[3*b+1]-P[3*a+1],P[3*b+2]-P[3*a+2]);
+    B.set(P[3*c]-P[3*a],P[3*c+1]-P[3*a+1],P[3*c+2]-P[3*a+2]);
+    normal.crossVectors(A,B);
+    const area=normal.length();
+    if(!area) continue;
+    normal.divideScalar(area);
+    // 成長方向を保つ局所回転を、三角形の二辺から求める。
+    along.copy(A).multiplyScalar(W0[c]-W0[a]).addScaledVector(B,W0[a]-W0[b]);
+    across.copy(B).multiplyScalar(U0[b]-U0[a]).addScaledVector(A,U0[a]-U0[c]);
+    along.add(across.cross(normal)).normalize();
+    for(let j=0;j<3;j++){
+      const p=rawCorners[3*k+j];
+      addTo(N,p,normal,area);
+      addTo(U,p,along,area);
+      linkFrom[p+1]+=2;
+      corners[3*faceCount+j]=p;
+    }
+    faceIndex[faceCount]=rawFaces[k];
+    targets[faceCount]=area/(tile*tile);
+    nearRoots[faceCount]=rootSoil && Math.abs(rootSoil.f(P[3*a],P[3*a+1],P[3*a+2]))<1.5 ? 1 : 0;
+    faceCount++;
+  }
+  // 隣の点：links の linkFrom[p] 〜 linkFrom[p+1]。面ごとに残りの2点を入れる（内側の辺は2回数える）
+  for(let p=0;p<n;p++) linkFrom[p+1]+=linkFrom[p];
+  const links=new Int32Array(6*faceCount), fill=linkFrom.slice();
+  for(let k=0;k<faceCount;k++) for(let j=0;j<3;j++){
+    const p=corners[3*k+j];
+    links[fill[p]++]=corners[3*k+(j+1)%3];
+    links[fill[p]++]=corners[3*k+(j+2)%3];
+  }
+  for(let p=0;p<n;p++){ normalizeAt(N,3*p); normalizeAt(U,3*p); }
   // 近傍の向きを接平面に移し、細い三角形の向きのばらつきを抑える。
   for(let pass=0;pass<10;pass++){
-    for(const p of vertices){
-      p.V.copy(p.U).multiplyScalar(p.links.length*0.5);
-      for(const q of p.links) p.V.add(q.U);
+    for(let p=0;p<n;p++){
+      const i=3*p, from=linkFrom[p], to=linkFrom[p+1], count=to-from;
+      const nx=N[i], ny=N[i+1], nz=N[i+2];
+      let x=U[i]*(count*0.5), y=U[i+1]*(count*0.5), z=U[i+2]*(count*0.5);
+      for(let k=from;k<to;k++){ const q=3*links[k]; x+=U[q]; y+=U[q+1]; z+=U[q+2]; }
       // 同じ位置で分かれたUV同士は面の向きが近いときだけ皮目をそろえる。
-      for(let q=lookup[p.v];q;q=q.next){
-        if(p===q) continue;
-        const agreement=THREE.MathUtils.smoothstep(p.N.dot(q.N),0.45,0.95);
-        p.V.addScaledVector(q.U,agreement*p.links.length);
+      for(let other=lookup[vertexOf[p]];other>=0;other=nextAt[other]){
+        if(p===other) continue;
+        const q=3*other;
+        const agreement=THREE.MathUtils.smoothstep(nx*N[q]+ny*N[q+1]+nz*N[q+2],0.45,0.95)*count;
+        x+=U[q]*agreement; y+=U[q+1]*agreement; z+=U[q+2]*agreement;
       }
-      p.V.addScaledVector(p.N,-p.N.dot(p.V)).normalize();
+      const lift=-(nx*x+ny*y+nz*z);
+      V[i]=x+nx*lift; V[i+1]=y+ny*lift; V[i+2]=z+nz*lift;
+      normalizeAt(V,i);
     }
-    for(const p of vertices) p.U.copy(p.V);
+    U.set(V);
   }
-  for(const p of vertices) p.V.crossVectors(p.N,p.U);
+  for(let i=0;i<3*n;i+=3){
+    V[i]=N[i+1]*U[i+2]-N[i+2]*U[i+1];
+    V[i+1]=N[i+2]*U[i]-N[i]*U[i+2];
+    V[i+2]=N[i]*U[i+1]-N[i+1]*U[i];
+  }
   // 各辺の目標のUV差を積分する。細枝へ移る境界は元の座標に固定する。
-  for(const p of vertices){
-    p.du=p.dv=0;
-    for(const q of p.links){
-      A.subVectors(p.P,q.P).multiplyScalar(0.5/tile);
-      p.du+=A.dot(p.U)+A.dot(q.U);
-      p.dv+=A.dot(p.V)+A.dot(q.V);
-    }
+  const DU=new Float64Array(n), DV=new Float64Array(n);
+  for(let p=0;p<n;p++) for(let k=linkFrom[p];k<linkFrom[p+1];k++){
+    const i=3*p, q=3*links[k], s=0.5/tile;
+    const x=(P[i]-P[q])*s, y=(P[i+1]-P[q+1])*s, z=(P[i+2]-P[q+2])*s;
+    DU[p]+=(x*U[i]+y*U[i+1]+z*U[i+2])+(x*U[q]+y*U[q+1]+z*U[q+2]);
+    DV[p]+=(x*V[i]+y*V[i+1]+z*V[i+2])+(x*V[q]+y*V[q+1]+z*V[q+2]);
   }
   // 円筒の縦の切れ目は整数タイルだけ離れたまま移動させる。
   const seams=[];
-  for(const p of vertices) for(let q=p.next;q;q=q.next){
-    const d=Math.round(p.u-q.u);
-    if(d && Math.abs(p.u-q.u-d)<1e-6 && Math.abs(p.w-q.w)<1e-6) seams.push([p,q,d]);
+  for(let p=0;p<n;p++) for(let q=nextAt[p];q>=0;q=nextAt[q]){
+    const d=Math.round(U0[p]-U0[q]);
+    if(d && Math.abs(U0[p]-U0[q]-d)<1e-6 && Math.abs(W0[p]-W0[q])<1e-6) seams.push([p,q,d]);
   }
   function alignSeams(){
     for(const [p,q,d] of seams){
-      p.x=(p.x+q.x+d)*0.5; q.x=p.x-d;
-      p.y=q.y=(p.y+q.y)*0.5;
+      X[p]=(X[p]+X[q]+d)*0.5; X[q]=X[p]-d;
+      Y[p]=Y[q]=(Y[p]+Y[q])*0.5;
     }
   }
   for(let pass=0;pass<90;pass++){
@@ -80,70 +124,81 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil){
     if(pass===10){
       for(let i=seams.length-1;i>=0;i--){
         const [p,q,d]=seams[i];
-        if(Math.hypot(p.x-q.x-d,p.y-q.y)>0.16) seams.splice(i,1);
+        if(Math.hypot(X[p]-X[q]-d,Y[p]-Y[q])>0.16) seams.splice(i,1);
       }
     }
     if(pass>=10) alignSeams();
-    for(const p of vertices){
-      if(!weight[p.v]) continue;
-      let x=p.du,y=p.dv;
-      for(const q of p.links){x+=q.x;y+=q.y;}
-      const t=weight[p.v]*0.9999;
-      p.x+=1.55*(p.u+t*(x/p.links.length-p.u)-p.x);
-      p.y+=1.55*(p.w+t*(y/p.links.length-p.w)-p.y);
+    for(let p=0;p<n;p++){
+      if(!W[p]) continue;
+      const from=linkFrom[p], to=linkFrom[p+1], count=to-from;
+      let x=DU[p], y=DV[p];
+      for(let k=from;k<to;k++){ const q=links[k]; x+=X[q]; y+=Y[q]; }
+      const t=W[p]*0.9999;
+      X[p]+=1.55*(U0[p]+t*(x/count-U0[p])-X[p]);
+      Y[p]+=1.55*(W0[p]+t*(y/count-W0[p])-Y[p]);
     }
   }
+  // 実面の二辺の長さの2乗と内積は変わらないので、先に求めておく。
+  const metric=new Float64Array(3*faceCount);
+  const distanceSq=(p,q)=>{
+    const x=P[3*p]-P[3*q], y=P[3*p+1]-P[3*q+1], z=P[3*p+2]-P[3*q+2];
+    return x*x+y*y+z*z;
+  };
+  for(let k=0;k<faceCount;k++){
+    const a=corners[3*k], b=corners[3*k+1], c=corners[3*k+2];
+    const bb=distanceSq(b,a), cc=distanceSq(c,a);
+    metric[3*k]=bb; metric[3*k+1]=cc; metric[3*k+2]=.5*(bb+cc-distanceSq(b,c));
+  }
   // マツの地際を先に解き、全体の最初の8回で密度の外れを抑え、最後は反転と潰れだけを直す。固定点は動かさない。
-  const local=rootSoil ? faces.filter(f=>f.nearRoot) : [];
-  for(let pass=local.length ? -32 : 0;pass<12;pass++){
+  for(let pass=nearRoots.includes(1) ? -32 : 0;pass<12;pass++){
     alignSeams();
     let changed=false;
-    for(const {f,targetArea,nearRoot} of (pass<0 ? local : faces)){
-      const a=f[0],b=f[1],c=f[2];
-      let area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    for(let i=0;i<faceCount;i++){
+      const nearRoot=nearRoots[i];
+      if(pass<0 && !nearRoot) continue;
+      const a=corners[3*i], b=corners[3*i+1], c=corners[3*i+2], targetArea=targets[i];
+      const wa=W[a], wb=W[b], wc=W[c];
+      let area=(X[b]-X[a])*(Y[c]-Y[a])-(Y[b]-Y[a])*(X[c]-X[a]);
       // 面積が同じでも片軸だけ伸びる場合がある。UV変換の特異値比を
       // 2:1に近づけるように、三角形を共有する頂点へ補正を配分する。
       if(pass<8 && area>0){
-        const x=b.x-a.x, y=b.y-a.y, z=c.x-a.x, w=c.y-a.y;
-        const bb=b.P.distanceToSquared(a.P), cc=c.P.distanceToSquared(a.P);
-        const bc=.5*(bb+cc-b.P.distanceToSquared(c.P));
+        const x=X[b]-X[a], y=Y[b]-Y[a], z=X[c]-X[a], w=Y[c]-Y[a];
+        const bb=metric[3*i], cc=metric[3*i+1], bc=metric[3*i+2];
         const k=2.5*targetArea*tile*tile;
         const error=(x*x+y*y)*cc+(z*z+w*w)*bb-2*(x*z+y*w)*bc-k*area;
         if(error>0){
           const ux=2*(x*cc-z*bc)-k*w, uy=2*(y*cc-w*bc)+k*z;
           const vx=2*(z*bb-x*bc)+k*y, vy=2*(w*bb-y*bc)-k*x;
-          const wa=weight[a.v]||0,wb=weight[b.v]||0,wc=weight[c.v]||0;
           const norm=wa*((ux+vx)**2+(uy+vy)**2)+wb*(ux*ux+uy*uy)+wc*(vx*vx+vy*vy);
           if(norm>1e-26){
             const scale=.65*error/norm;
-            a.x+=scale*wa*(ux+vx);a.y+=scale*wa*(uy+vy);
-            b.x-=scale*wb*ux;b.y-=scale*wb*uy;
-            c.x-=scale*wc*vx;c.y-=scale*wc*vy;
+            X[a]+=scale*wa*(ux+vx); Y[a]+=scale*wa*(uy+vy);
+            X[b]-=scale*wb*ux; Y[b]-=scale*wb*uy;
+            X[c]-=scale*wc*vx; Y[c]-=scale*wc*vy;
             changed=true;
-            area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+            area=(X[b]-X[a])*(Y[c]-Y[a])-(Y[b]-Y[a])*(X[c]-X[a]);
           }
         }
       }
       // 高くした地際では密度の許容幅を狭め、背の伸びが接地線に集中するのを抑える。
       const goal=pass<8 ? THREE.MathUtils.clamp(area,(nearRoot ? .86 : .78)*targetArea,(nearRoot ? 1.18 : 1.3)*targetArea) : Math.max(area,.12*targetArea);
       if(goal===area) continue;
-      const ax=b.y-c.y,ay=c.x-b.x,bx=c.y-a.y,by=a.x-c.x,cx=a.y-b.y,cy=b.x-a.x;
-      const wa=weight[a.v]||0, wb=weight[b.v]||0, wc=weight[c.v]||0;
+      const ax=Y[b]-Y[c],ay=X[c]-X[b],bx=Y[c]-Y[a],by=X[a]-X[c],cx=Y[a]-Y[b],cy=X[b]-X[a];
       const norm=wa*(ax*ax+ay*ay)+wb*(bx*bx+by*by)+wc*(cx*cx+cy*cy);
       if(norm<1e-14) continue;
       const scale=(goal-area)/norm;
-      a.x+=scale*wa*ax; a.y+=scale*wa*ay;
-      b.x+=scale*wb*bx; b.y+=scale*wb*by;
-      c.x+=scale*wc*cx; c.y+=scale*wc*cy;
+      X[a]+=scale*wa*ax; Y[a]+=scale*wa*ay;
+      X[b]+=scale*wb*bx; Y[b]+=scale*wb*by;
+      X[c]+=scale*wc*cx; Y[c]+=scale*wc*cy;
       changed=true;
     }
     if(!changed && pass>=0) break;
   }
-  for(const {i,f} of faces){
-    const chart=charts.get(i);
+  for(let k=0;k<faceCount;k++){
+    const chart=charts.get(faceIndex[k]);
     for(let j=0;j<3;j++){
-      const p=f[j],k=chart?2*j:2*p.v;
-      (chart||uv)[k]=p.x;(chart||uv)[k+1]=p.y;
+      const p=corners[3*k+j], to=chart ? 2*j : 2*vertexOf[p];
+      (chart||uv)[to]=X[p]; (chart||uv)[to+1]=Y[p];
     }
   }
 }
