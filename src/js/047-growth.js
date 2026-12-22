@@ -143,6 +143,7 @@ function formRootCollar(grid,roots,pos,R,strength,load){
     const size=smooth(s.root.rs[s.k]/R,.18,.68);
     s.shoulder={power:.55+.3*size+.25*s.root.load,width:.235+.085*size};
   }
+  const cedar=(grid.cedarFoot||0)*smooth(R,.08,.24);
   for(let j=0;j<seg;j++){
     const angle=a0-2*Math.PI*j/seg, x=Math.cos(angle), z=Math.sin(angle);
     const side=lean ? Math.max(0,(x*head.x+z*head.z)/length) : 0;
@@ -183,7 +184,7 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       }
       const fade=1-smooth(d,1.45,5.8);
       const scale=smooth(i,0,bottom+1);
-      const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5));
+      const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5))+cedar*.95*Math.exp(-d/2.3);
       const radius=scale*(1+extra+.16*(load?.support(x,z)??0)+strength*(.28/(1+.85*d)));
       const lift=smooth(i,bottom,top)*strength*(.09+.64*ridge)/(1+.23*d);
       // 傾斜の内側を支え、地面へ近づくほど速く裾を広げる。
@@ -212,7 +213,7 @@ function formRootCollar(grid,roots,pos,R,strength,load){
   }
 }
 
-// 桜・松・ケヤキの成木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
+// 桜・松・ケヤキ・スギの成木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
 // 接合部を平滑化した後の頂点に使う。筋は根の向きから立ち上がり、広く空いた所には短い筋を足す。
 function fluteTrunk(trunk,grids,pos,vertices){
   const R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep, TAU=2*Math.PI;
@@ -276,6 +277,33 @@ function fluteTrunk(trunk,grids,pos,vertices){
     moved.set(v,Math.min(1,reach*near*strength*2));
   }
   return moved;
+}
+
+// スギの広がった裾のUVは、一枚のまま開くと円錐の展開と同じで、帯が端ほど横へ流れる。
+// 主根の間の谷で縦に切り開き、どの面でも帯を幹に沿わせる（054）。切れ目は苔の集まる谷に隠れる。
+function cedarFootCuts(trunk,grids){
+  const R=trunk.rs[0], TAU=2*Math.PI, angles=[];
+  for(const g of grids) if(g.ring){
+    let k=1;
+    while(k<g.last && Math.hypot(g.pts[k].x,g.pts[k].z)<1.9*R) k++;
+    angles.push(Math.atan2(g.pts[k].z,g.pts[k].x));
+  }
+  if(angles.length<3) return null;
+  angles.sort((a,b)=>a-b);
+  const valleys=angles.map((a,i)=>{ const next=i+1<angles.length ? angles[i+1] : angles[0]+TAU; return (a+next)/2; });
+  // 最後の谷は一周を越えることがあるので、最初の谷からの角度で数える。
+  const sector=(x,z)=>{
+    const a=(Math.atan2(z,x)-valleys[0]+2*TAU)%TAU;
+    return valleys.reduce((k,v,i)=>a>=v-valleys[0] ? i+1 : k,1);
+  };
+  const smooth=THREE.MathUtils.smoothstep;
+  return {
+    sector, top:4.4*R, radius:R, wrap:trunk.wrap,
+    // 区画の中央（主根の向き）から測った角度。UVの横と同じ向きを正とする
+    turn(k,x,z){ const a=Math.atan2(z,x)-angles[k%angles.length]; return TAU*Math.round(a/TAU)-a; },
+    open:(x,y,z)=>y<4.4*R && Math.hypot(x,z)<2.6*R,
+    follow:(x,y,z)=>(1-smooth(y,4.4*R,7*R))*(1-smooth(Math.hypot(x,z),2*R,2.8*R)),
+  };
 }
 
 // 編集後の骨格から木部と葉群の水平一次モーメントを集計する。

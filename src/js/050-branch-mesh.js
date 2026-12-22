@@ -708,6 +708,11 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         if(cherryAge) trunkGrid.cherryShoulder=trunkGrid.flute=maturity*cherryAge;
         // ケヤキは根の背を浅い筋として幹へ延ばす。谷は桜より浅く、なめらかにする。
         if(p.species==='ケヤキ') trunkGrid.flute=.62*THREE.MathUtils.smoothstep(p.age,16,60)*(p.growthRelief??1);
+        // スギは裾が大きく広がり、根の背が細い筋になって幹へ上がる。
+        if(p.species==='スギ'){
+          trunkGrid.cedarFoot=THREE.MathUtils.smoothstep(p.age,12,55)*(p.growthRelief??1);
+          trunkGrid.flute=trunkGrid.cedarFoot;
+        }
         formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)),load);
         FL.exits=new Map(trunkGrid.collar?.sectors.map(s=>[s.root,s]));
       }
