@@ -6,7 +6,7 @@
    patch: 中間の画像で、残る古い樹皮のまとまりの大きさ（画素）
    lenticel: 横長の皮目の色と、その下地に入れる横じわの強さ。桜の老木の画像は縦に割れているので、皮目はここで描き足す */
 const YOUNG_BARK = {
-  sakuraImage: { tone: [112, 105, 98], broad: .22, fine: .10, relief: .12, rough: .50, shrink: 1, patch: 15, lenticel: { color: [142, 122, 104], core: [82, 66, 55], wrinkle: 4 } },
+  sakuraImage: { tone: [116, 100, 92], broad: .30, fine: .10, relief: .12, rough: .50, shrink: 1, patch: 15, lenticel: { color: [166, 118, 88], core: [78, 50, 38], wrinkle: 9 } },
   matsuImage:  { tone: [126, 112, 99],  broad: .45, fine: .62, relief: .55, rough: .86, shrink: 2 },
   keyakiImage: { tone: [116, 106, 94],  broad: .55, fine: .45, relief: .45, rough: .80, shrink: 1 },
   sugiImage:   { tone: [134, 100, 78],  broad: .45, fine: .65, relief: .60, rough: .88, shrink: 2 },
@@ -42,8 +42,8 @@ function lenticels(size){
   const columns = 34, rows = 62;
   for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
     const cx = (x + .5 * (y & 1) + R()) * size / columns, cy = (y + .15 + .7 * R()) * size / rows;
-    const a = (6 + 38 * R() ** 2.6) * k, b = (2.1 + 2.3 * R()) * k * (a > 26 * k ? 1.25 : 1), tilt = .16 * (R() - .5), lift = .6 + .4 * R(), show = R();
-    if (show > .27) continue;
+    const a = (7 + 52 * R() ** 2.4) * k, b = (2.1 + 2.3 * R()) * k * (a > 26 * k ? 1.25 : 1), tilt = .16 * (R() - .5), lift = .6 + .4 * R(), show = R();
+    if (show > .46) continue;
     for (let j = -Math.ceil(b * 2 + a * .1); j <= b * 2 + a * .1; j++) for (let i = -Math.ceil(a * 1.3); i <= a * 1.3; i++) {
       const v = j - tilt * i, q = (i / a) ** 2 + (v / b) ** 2;
       if (q > 1.7) continue;
@@ -88,7 +88,7 @@ function youngBark(name, { map, normal, orm }){
     for (let i = 0; i < n; i++) {
       let x = (d[4*i] / 127.5 - 1) * Y.relief, y = (d[4*i+1] / 127.5 - 1) * Y.relief;
       if (marks) { // 皮目の盛り上がりと横じわの傾き（画像の上が +V）
-        const row = i - i % size, col = i % size, at = j => 1.5 * marks.height[j] + .05 * marks.wrinkle[j];
+        const row = i - i % size, col = i % size, at = j => 1.5 * marks.height[j] + .10 * marks.wrinkle[j];
         const right = row + (col + 1) % size, left = row + (col + size - 1) % size, up = (i + n - size) % n, down = (i + size) % n;
         x -= .5 * (at(right) - at(left)); y -= .5 * (at(up) - at(down));
         const l = Math.hypot(x, y); if (l > .85) { x *= .85 / l; y *= .85 / l; }
