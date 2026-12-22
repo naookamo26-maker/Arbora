@@ -124,8 +124,13 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
   let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
-  const mainBranch=(q,c)=>RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) ||
-    (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
+  // スギは細い横枝が幹に何段も付く。全部を一体にすると付け根の広がりが重なって幹が太るので、
+  // いちばん太い枝とほぼ同じ太さの数本だけを一体にし、残りは幹の面へ差し込む（053）。
+  const slim=p.species==='スギ';
+  let stout=0;
+  if(slim) for(let q=0;q>=0;q=T.cont[q]) for(const c of T.kids[q]) if(c!==T.cont[q]) stout=Math.max(stout,T.rad[c]);
+  const mainBranch=(q,c)=>slim ? T.rad[c]>=Math.max(.025,stout*.95) :
+    RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) || (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
   const secondaryMin=Math.max(.025,maxR*.11);
   const {pineAge,pineRoom,load,supports,rootTuck}=rootBasis(T,p);
   const pineSupport=pineAge*pineRoom*Math.min(1,p.growthRelief??1);
@@ -369,6 +374,10 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     if (!prune && (parent < 0 || joined)) {
       const spacing = pts.map((v,i)=>{
         const node=nodeOf.get(v);
+        if(node!==undefined && slim && parent<0){   // 断面が粗いと付け根が何倍も縦に広がるので、枝の太さで刻む
+          const c=T.kids[node].filter(c=>c!==T.cont[node] && mainBranch(node,c));
+          return c.length ? .8*Math.min(...c.map(c=>T.rad[c])) : 0;
+        }
         if(node===undefined || rs[i]>.12) return 0;
         const fork=(parent<0 || main) && T.kids[node].some(c=>c!==T.cont[node] &&
           (parent<0 ? mainBranch(node,c) : T.rad[c]>=secondaryMin));
@@ -777,7 +786,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       continue;
     }
     if(reverseUV) for(let k=base*2;k<uvs.length;k++) uvs[k]=-uvs[k];
-    const chain={base,S1,dome,parent:chainOf[parent],center:[T.px[parent],T.py[parent],T.pz[parent]],r:T.rad[s],R:T.rad[parent],idx:[idx.length,0]};
+    const chain={base,S1,dome,parent:chainOf[parent],center:[T.px[parent],T.py[parent],T.pz[parent]],r:T.rad[s],R:T.rad[parent],outward:slim && onTrunk[parent],idx:[idx.length,0]};
     for(let node=s;node>=0;node=T.cont[node]) chainOf[node]=chain;
     loose.push(chain);
     for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {

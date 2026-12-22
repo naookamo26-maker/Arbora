@@ -36,6 +36,11 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   // 樹形から縦のUV切れ目を選ぶ。太枝は親との股、細い枝は下面を優先。
   // 同じ列を平行移動フレームに沿って追い、途中で切れ目を飛ばさない。
   function hiddenColumn(g,parent){
+    // スギの幹は、根へ流れる帯を切らないよう、主根の間の一番広い谷に切れ目を置く。
+    if(g.cedarFoot && g.collar){
+      const gap=j=>Math.min(...g.collar.sectors.map(s=>{ const d=Math.abs(j-s.col)%g.seg; return Math.min(d,g.seg-d); }));
+      return Array.from({length:g.seg},(_,j)=>j).reduce((a,j)=>gap(j)>gap(a) ? j : a,0);
+    }
     if(!parent || g.root || g.first>=g.last) return 0;
     const score=new Float64Array(g.seg), radial=new THREE.Vector3();
     const reach=Math.max(g.radius*6,0.3);
@@ -97,6 +102,8 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   for(let j=0;j<trunk.seg;j++)
     trunk.faces.push([bottom,trunk.at(trunk.first,j+1),trunk.at(trunk.first,j)]);
 
+  // スギは細い横枝が幹に多数付く。大きな肩を作ると幹が節ごとにふくらむので、開口も張り出しも小さくする。
+  const slim=trunk.barkName==='sugi';
   // 分岐の出口に近い格子を探す。既存の切り口と重なるときは幅を縮める。
   function opening(g, center, radius, anchor, limb, surface){
     const row=nearest(g,anchor), n=g.seg;
@@ -107,7 +114,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     }
     const w=Math.min(Math.floor(n/3),Math.max(1,Math.round(n*radius/(Math.PI*Math.max(1e-6,g.rs[row])))));
     // 根の上縁と枝の下縁を幹の縦方向に伸ばし、反対側の股を残す。
-    const lower=limb && g===trunk ? 1.25 : .75;
+    const lower=limb && g===trunk && !slim ? 1.25 : .75;
     const upper=surface ? 2.05 : .9;
     let lo=row, hi=row;
     while(lo>g.first && g.pts[lo].distanceTo(g.pts[row])<radius*lower) lo--;
@@ -191,7 +198,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
           const v=g.at(i,j);
           radial.fromArray(pos,3*v).sub(g.pts[i]).normalize();
           const dot=radial.dot(dir);
-          const load=.22*Math.max(0,dot)**4+.14*split*Math.max(0,-dot)**3;
+          const load=(slim ? .3 : 1)*.22*Math.max(0,dot)**4+.14*split*Math.max(0,-dot)**3;
           if(load>0){
             point(v).addScaledVector(radial,r*gain*load).toArray(pos,3*v);
             blend.add(v);

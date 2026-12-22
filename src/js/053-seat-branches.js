@@ -42,7 +42,15 @@ function seatBranches(chains, pos, uvs, idx, start, tile){
     return best===Infinity ? null : sign*best;
   };
   // 点が親の中にあるか（どちら向きに見ても、最初に面の裏へ当たる）
-  const within=(tris,p)=>[1,-1].every(s=>{ const hit=cast(tris,...p,.31*s,.87*s,.39*s); return hit!==null && hit<0; });
+  // スギの幹は長く真っすぐで、斜め上下へ見ると集めた面の範囲を抜けてしまう。幹の軸から外へ向けて見る。
+  const within=(tris,p,c)=>{
+    if(c.outward){
+      const x=p[0]-c.center[0], z=p[2]-c.center[2], l=Math.hypot(x,z);
+      if(l<1e-6) return true;
+      const hit=cast(tris,...p,x/l,0,z/l); return hit!==null && hit<0;
+    }
+    return [1,-1].every(s=>{ const hit=cast(tris,...p,.31*s,.87*s,.39*s); return hit!==null && hit<0; });
+  };
   // 点からいちばん近い面上の点
   const tri=new THREE.Triangle(), probe3=new THREE.Vector3(), found=new THREE.Vector3(), best3=new THREE.Vector3(), inward=new THREE.Vector3();
   const closest=(tris,p)=>{
@@ -72,14 +80,14 @@ function seatBranches(chains, pos, uvs, idx, start, tile){
     const pull=aim=>{
       closest(tris,aim);
       // 中心が親の中に入る深さを選ぶ。親が細くて突き抜けるときは、面の上に置く（輪の半分が親に入る）
-      const w=best3.clone().sub(probe3), deep=[.8,.4,.15].find(t=>within(tris,aim.map((v,k)=>v+w.getComponent(k)+t*c.r*inward.getComponent(k))));
+      const w=best3.clone().sub(probe3), deep=[.8,.4,.15].find(t=>within(tris,aim.map((v,k)=>v+w.getComponent(k)+t*c.r*inward.getComponent(k)),c));
       if(deep) w.addScaledVector(inward,deep*c.r);
       for(let j=0;j<c.S1*(c.dome+1);j++) for(let k=0;k<3;k++) pos[3*(c.base+j)+k]+=w.getComponent(k);
       moved+=c.S1-1;
     };
     // 口を閉じた枝は、中心が親の中にあればよい
     if(c.dome){
-      if(!within(tris,from)) pull(from);
+      if(!within(tris,from,c)) pull(from);
       return;
     }
     const steps=[];
@@ -108,7 +116,7 @@ function seatBranches(chains, pos, uvs, idx, start, tile){
     }
     // 面の折れ目などで、動かしても親に入らなかったとき
     if(steps.length){
-      const inside=j=>{ const o=3*(c.base+j); return within(tris,[pos[o],pos[o+1],pos[o+2]]); };
+      const inside=j=>{ const o=3*(c.base+j); return within(tris,[pos[o],pos[o+1],pos[o+2]],c); };
       let any=false; for(let j=0;j<c.S1-1 && !any;j++) any=inside(j);
       if(!any) pull(middle(0));
     }

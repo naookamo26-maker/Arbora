@@ -147,6 +147,7 @@ function leafMatrices(tree, p){
       }else{
         ax.y -= p.leafDroop * (broad ? 0.5 : 1);
         if(p.needle) ax.y*=0.35;
+        if(p.needle && m===0 && !T.kids[i].length) ax.copy(t).addScaledVector(o,0.3);   // スギの枝先の小枝は枝の延長に付き、起きた先の形を見せる
       }
       ax.normalize();
       if(pine){
