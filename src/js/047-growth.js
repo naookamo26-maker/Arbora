@@ -212,6 +212,67 @@ function formRootCollar(grid,roots,pos,R,strength,load){
   }
 }
 
+// 桜の老木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
+// 接合部を平滑化した後の頂点に使う。筋は根の向きから立ち上がり、広く空いた所には短い筋を足す。
+function fluteTrunk(trunk,grids,pos,vertices){
+  const R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep, TAU=2*Math.PI;
+  const strength=(trunk.cherryShoulder||0)*smooth(R,.1,.26);
+  if(!strength) return null;
+  const wrap=a=>a-TAU*Math.round(a/TAU);
+  // 同じ木では常に同じ揺れになるよう、根の向きから値を作る。
+  const vary=a=>.5+.5*Math.sin(a*7.31+R*41);
+  const ribs=[];
+  for(const g of grids) if(g.ring){
+    let k=1;
+    while(k<g.last && Math.hypot(g.pts[k].x,g.pts[k].z)<1.9*R) k++;
+    const a=Math.atan2(g.pts[k].z,g.pts[k].x), size=smooth(g.rs[k]/R,.12,.5);
+    ribs.push({a,power:.72+.28*size,width:.19+.09*size,top:3.1+1.6*vary(a)+.7*size});
+  }
+  if(ribs.length<3) return null;
+  ribs.sort((p,q)=>p.a-q.a);
+  for(let i=0,n=ribs.length;i<n;i++){
+    const from=ribs[i].a, gap=(ribs[(i+1)%n].a-from+TAU)%TAU, extra=Math.min(2,Math.floor(gap/.78)-1);
+    for(let k=1;k<=extra;k++){
+      const a=from+gap*(k+.24*(vary(from+k)-.5))/(extra+1);
+      ribs.push({a:wrap(a),power:.5+.25*vary(a),width:.16,top:2.3+1.8*vary(a+1)});
+    }
+  }
+  const axis=trunk.pts.filter(q=>q.y>=0 && q.y<7*R);
+  if(axis.length<2) return null;
+  const center=y=>{
+    let i=1;
+    while(i<axis.length-1 && axis[i].y<y) i++;
+    const a=axis[i-1], b=axis[i], t=THREE.MathUtils.clamp((y-a.y)/Math.max(1e-6,b.y-a.y),0,1);
+    return [a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t];
+  };
+  const moved=new Map();
+  for(const v of vertices){
+    const y=pos[3*v+1], h=y/R;
+    if(h<=.02 || h>=5.2) continue;
+    const [cx,cz]=center(y), x=pos[3*v]-cx, z=pos[3*v+2]-cz, d=Math.hypot(x,z);
+    const near=1-smooth(d/R,2,3.1);
+    if(!near || d<.3*R) continue;
+    const angle=Math.atan2(z,x);
+    let crest=0;
+    for(const {a,power,width,top} of ribs){
+      // 筋は上へ行くほど細く、ゆるく曲がりながら消える。
+      const bend=.07*h*Math.sin(5*a+R*17)+.05*Math.sin(1.7*h+9*a);
+      const arc=Math.abs(wrap(angle-a-bend));
+      if(arc>1.2) continue;
+      const w=width*(1+.1*h), fade=1-smooth(h,.35*top,top);
+      crest=Math.max(crest,power*fade*Math.exp(-.5*(arc/w)**2));
+    }
+    // 谷は根元で最も深く、筋の消える高さで元の断面へ戻る。
+    const reach=smooth(h,.02,.38)*(1-smooth(h,1.7,5));
+    const depth=.54*reach*(1-crest)**1.35-.13*reach*crest;
+    const shift=-strength*near*depth*Math.min(d,1.6*R);
+    if(Math.abs(shift)<1e-5) continue;
+    pos[3*v]+=x/d*shift; pos[3*v+2]+=z/d*shift;
+    moved.set(v,Math.min(1,reach*near*strength*2));
+  }
+  return moved;
+}
+
 // 編集後の骨格から木部と葉群の水平一次モーメントを集計する。
 // 木部は円錐台、葉群は折損していない枝先に分配する造形用の近似。
 // 葉の表示・非表示や描画用の間引きでは幹を変えない。

@@ -773,7 +773,9 @@ function appendRoots(T, p, FL, A, sk){
         for(let j=0;j<=seg;j++) A.barkScore.push(age);
       }
       if(A.barkGrade){
-        const own=barkMaturity(p.species,p.age*(.6+.4*THREE.MathUtils.smoothstep(rs[i],.03,.12)),rs[i]);
+        // 桜の皮目は枝だけのもの。根は細くても荒れた樹皮なので、枝より細い所まで古く数える。
+        const thick=p.species==='サクラ' ? 8*rs[i] : rs[i];
+        const own=barkMaturity(p.species,p.age*(.6+.4*THREE.MathUtils.smoothstep(thick,.03,.12)),thick);
         const grade=barkCarry(barkMaturity(p.species,p.age,T.rad[0]),own,along,rs[0]);
         for(let j=0;j<=seg;j++) A.barkGrade.push(grade);
       }

@@ -107,9 +107,11 @@ function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge }){
 }
 
 /* ---------- 桜の花 ----------
-   長さ約27cmの小枝に、4〜5輪の花束が5か所。花は直径約4cm、花柄は約2.5cm（ソメイヨシノの実寸）。
-   画像は小枝と花柄・花弁・雄しべを横に並べた1枚（アルファなし）。花弁の輪郭と先の切れ込みはメッシュで表す */
-const petalUV=(u,v)=>[(1+(.04+.92*u))/3,.035+.93*v], TWIG_UV=[.08,.5], STEM_UV=[.25,.5];
+   長さ約27cmの小枝に、4〜5輪の花束が5か所。花束は小枝から出た短枝の先に付き、花柄が一点から四方へ開く。花は直径約4cm、花柄は約2.5cm（ソメイヨシノの実寸）。
+   画像は、花1輪の全体（上端は小枝・花柄・がく・つぼみの色見本）・花弁・雄しべを横に並べた1枚（アルファなし、tools/make-blossom-atlas.py）。花弁の輪郭と先の切れ込みはメッシュで表す */
+const petalUV=(u,v)=>[(1+(.04+.92*u))/3,.035+.93*v], SWATCH=k=>[(.125+.25*k)/3,1-12/256], TWIG_UV=SWATCH(0), STEM_UV=SWATCH(1), CALYX_UV=SWATCH(2), BUD_UV=SWATCH(3);
+// 花1輪を描いた画像の、中心から (x, y) の位置（花の半径が1）
+const FLOWER_UV=(x,y)=>[(128+88*x)/768,1-(168-88*y)/256];
 // 手元の花弁1枚（三角形12枚）。[横, 根元から先, 高さ]。縁を中央より高くして浅い椀形にする。輪郭は中ほどが一番広く、先へ細まる◇寄りの楕円
 const PETAL=(()=>{
   const half=[[.20,.25,.09],[.365,.54,.24],[.27,.82,.35],[.09,1,.37]];
@@ -129,8 +131,9 @@ const PETAL=(()=>{
 function drawFlower(S, L, m){
   const at=(a,r,h)=>V3(r*Math.cos(a),h,r*Math.sin(a)).applyMatrix4(m);
   if(L===2){
-    const q=[0,1,2].map(i=>at(i*2.094,1.38,.14));   // 面積は花弁5枚の合計と同じ
-    S.tri(q[0],q[2],q[1],petalUV(.5,.3),petalUV(.2,.8),petalUV(.8,.8));
+    // 花1輪を1面で表す。画像の花が面の中央に入り、角には隣の花の一部が見える
+    const q=[0,1,2].map(i=>i*2.094+Math.PI/2), p=q.map(a=>at(a,1.38,.14)), uv=q.map(a=>FLOWER_UV(1.6*Math.cos(a),1.6*Math.sin(a)));
+    S.tri(p[0],p[2],p[1],uv[0],uv[2],uv[1]);
     return;
   }
   const c=at(0,0,0);
@@ -149,24 +152,68 @@ function drawFlower(S, L, m){
     S.tri(at(s,.03,.04),at(s+.13,.38,.44),at(s-.13,.38,.44),[2.5/3,0],[2.6/3,1],[2.4/3,1]);
   }
 }
+// 花束の外側の花（段2）。花弁の先を結ぶ五角形で、輪郭に花の丸みを出す
+function drawPentagon(S, m){
+  const a=i=>Math.PI/2+i*2*Math.PI/5, p=[0,1,2,3,4].map(i=>V3(1.06*Math.cos(a(i)),i%2?.20:.30,1.06*Math.sin(a(i))).applyMatrix4(m)), uv=[0,1,2,3,4].map(i=>FLOWER_UV(1.02*Math.cos(a(i)),1.02*Math.sin(a(i))));
+  for(const [i,j,k] of [[0,2,1],[0,3,2],[0,4,3]]) S.tri(p[i],p[j],p[k],uv[i],uv[j],uv[k]);
+}
+// つぼみ：両端のとがった粒。o は付け根、d は向き
+function addBud(S, o, d, length, r){
+  const x=V3().crossVectors(d,Math.abs(d.y)<.9?V3(0,1,0):V3(1,0,0)).normalize(), z=V3().crossVectors(d,x), tip=o.clone().addScaledVector(d,length);
+  const ring=[0,1,2,3].map(i=>o.clone().addScaledVector(d,length*.55).addScaledVector(x,r*Math.cos(i*Math.PI/2)).addScaledVector(z,r*Math.sin(i*Math.PI/2)));
+  ring.forEach((p,i)=>{ const q=ring[(i+1)%4]; S.tri(o,q,p,CALYX_UV,BUD_UV,BUD_UV); S.tri(p,q,tip,BUD_UV,BUD_UV,BUD_UV); });
+}
 function cherryBlossoms(){
-  const R=rng(77),stems=[[V3(),V3(.05,2.55,-.12),.018]],units=[],feet=new Map();
-  for(let u=0;u<5;u++){
-    const y=.35+u*.53,o=V3(.02*y,y,-.05*y),n=u%2?4:5;
+  const R=rng(77), path=[V3(),V3(.07,1.25,-.10),V3(-.02,2.5,-.04)], stems=[[path[0],path[1],.02],[path[1],path[2],.015]];
+  const units=[], info=new Map(), spurs=[], buds=[];
+  const along=t=>t<.5 ? path[0].clone().lerp(path[1],2*t) : path[1].clone().lerp(path[2],2*t-1);
+  // 短枝の出る位置と花の数。最後の1つは枝先で、枝の向きへ開く
+  [[.13,5],[.34,5],[.55,4],[.77,5],[1,5]].forEach(([t,n],u)=>{
+    const from=along(t), az=u*2.4+.5, axis=t===1 ? V3(.1,1,-.05).normalize() : V3(Math.cos(az),.55,Math.sin(az)).normalize();
+    const o=from.clone().addScaledVector(axis,t===1 ? .03 : .07+.07*R());
+    if(t<1) spurs.push([from,o]);
+    const x=V3().crossVectors(axis,Math.abs(axis.y)<.9?V3(0,1,0):V3(1,0,0)).normalize(), z=V3().crossVectors(x,axis), group=[];
     for(let k=0;k<n;k++){
-      const az=k*2*Math.PI/n+u*1.9+(R()-.5)*.6, up=u===4&&k===0?1.6:.15+.75*R();
-      const d=V3(Math.cos(az),up,Math.sin(az)).normalize(), r=.2*(.9+.2*R());
-      const face=d.clone().add(V3((R()-.5)*.7,(R()-.5)*.7,(R()-.5)*.7)).normalize();
-      const x=V3().crossVectors(face,Math.abs(face.y)<.9?V3(0,1,0):V3(1,0,0)).normalize(), z=V3().crossVectors(x,face);
-      const roll=R()*6.3, x2=x.clone().multiplyScalar(Math.cos(roll)).addScaledVector(z,Math.sin(roll)), z2=V3().crossVectors(x2,face);
-      const p=o.clone().addScaledVector(d,.24+.08*R());
-      const m=new THREE.Matrix4().makeBasis(x2.multiplyScalar(r),face.multiplyScalar(r),z2.multiplyScalar(r)).setPosition(p);
-      units.push(m); feet.set(m,o);
+      // 1輪は軸の先、残りはその周りへ傾けて開く
+      const spread=k ? 1.12+.32*R() : .12, turn=k*2*Math.PI/(n-1)+.5*(R()-.5)+u;
+      const d=axis.clone().multiplyScalar(Math.cos(spread)).addScaledVector(x,Math.sin(spread)*Math.cos(turn)).addScaledVector(z,Math.sin(spread)*Math.sin(turn)).normalize();
+      const face=d.clone().add(V3((R()-.5)*.8,(R()-.5)*.8,(R()-.5)*.8)).normalize();
+      const fx=V3().crossVectors(face,Math.abs(face.y)<.9?V3(0,1,0):V3(1,0,0)).normalize(), fz=V3().crossVectors(fx,face), roll=R()*6.3;
+      const x2=fx.clone().multiplyScalar(Math.cos(roll)).addScaledVector(fz,Math.sin(roll)), z2=V3().crossVectors(x2,face), r=.2*(.9+.2*R());
+      // 花束ごとに1輪は開きかけ。椀形に立ち上がり、口がすぼむ
+      const half=k===n-1&&u%2===0, wide=half ? .62*r : r, tall=half ? 1.7*r : r;
+      const p=o.clone().addScaledVector(d,(k ? .24 : .30)+.09*R());
+      const m=new THREE.Matrix4().makeBasis(x2.multiplyScalar(wide),face.multiplyScalar(tall),z2.multiplyScalar(wide)).setPosition(p);
+      units.push(m); group.push(m); info.set(m,{foot:o,half,far:along(t).distanceTo(p)});
     }
-  }
+    if(u%2) for(let k=0;k<2;k++){
+      const a=R()*6.3, d=axis.clone().addScaledVector(x,.8*Math.cos(a)).addScaledVector(z,.8*Math.sin(a)).normalize();
+      buds.push([o,o.clone().addScaledVector(d,.17+.1*R()),d]);
+    }
+    // 段2の面数を抑える：一番外の花は五角形、残りのうち2輪は隣の面を広げて兼ねる
+    const open=group.filter(m=>!info.get(m).half).sort((a,b)=>info.get(b).far-info.get(a).far);
+    info.get(open[0]).face='outer';
+    group.filter(m=>m!==open[0]).slice(0,2).forEach(m=>info.get(m).face='skip');
+  });
   return sprigGeo(stems,units,(S,L,m)=>{
+    const f=info.get(m);
+    if(L===2 && f){
+      if(f.face==='outer') drawPentagon(S,m.clone().scale(V3(1.22,1.22,1.22)));
+      else if(f.face!=='skip') drawFlower(S,2,m.clone().scale(V3(1.17,1.17,1.17)));
+      return;
+    }
     drawFlower(S,L,m);
-    if(L<2) addStem(S,feet.get(m),V3().setFromMatrixPosition(m),.007,0,STEM_UV);
+    if(L>1) return;
+    const base=V3().setFromMatrixPosition(m);
+    addStem(S,f.foot,base,.0065,L?0:3,STEM_UV);
+    if(L===0){ // がく
+      const e=m.elements, up=V3(e[4],e[5],e[6]).normalize();
+      addStem(S,base.clone().addScaledVector(up,-.055),base.clone().addScaledVector(up,.012),.019,3,CALYX_UV);
+    }
+    if(m===units[0]){
+      for(const [a,b] of spurs) addStem(S,a,b,.02,L?0:3,TWIG_UV);
+      for(const [a,b,d] of buds){ addStem(S,a,b,.0065,0,STEM_UV); if(L===0) addBud(S,b,d,.13,.036); else addStem(S,b,b.clone().addScaledVector(d,.13),.05,0,BUD_UV); }
+    }
   },.4,TWIG_UV);
 }
 

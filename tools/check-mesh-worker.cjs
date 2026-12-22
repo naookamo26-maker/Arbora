@@ -42,7 +42,7 @@ for (const [sp, age] of [['ケヤキ', 25], ['マツ', 30], ['サクラ', 30], [
   const p = { ...A.P, ...A.speciesDefaults('スギ'), species: 'スギ', age: 40, seed: 3 };
   Object.assign(A.P, p);
   const Q = A.derive(A.P), t = A.generate(Q), field = Uint8Array.from({ length: 4 * 16 * 16 }, (_, i) => i * 37 % 256);
-  const args = [field, 40, 3, 4, { height: 1.8, density: 1, fullAge: 50 }];
+  const args = [field, 40, 3, 4, { height: 1.8, density: 1, fullAge: 50, dryRidge: .9 }];
   ask({ id: 1, tree: structuredClone(t), p, keep: true });
   const made = ask({ id: 2, of: 1, moss: args })[0].geo;
   t.rig = A.windRigOf(t);

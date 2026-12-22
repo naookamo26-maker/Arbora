@@ -2,7 +2,7 @@
    Distribution is computed once in wood space; no material blend at runtime. */
 function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
  const started=performance.now();
- const R=Math.sqrt(hh.length/4),maxHeight=options.height??4.5,density=options.density??1;
+ const R=Math.sqrt(hh.length/4),maxHeight=options.height??4.5,density=options.density??1,dryRidge=options.dryRidge??0;
  if(!sourceWood.index || !sourceWood.attributes.uv || !Number.isInteger(R)) throw Error('Invalid moss source');
  const maturity=THREE.MathUtils.smoothstep(age,15,options.fullAge??60);
  const hist=new Uint32Array(256);for(let i=0;i<hh.length;i+=4)hist[hh[i]]++;
@@ -35,7 +35,9 @@ function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
  function mossW(p,n,uv,dent){const {x,y,z}=p,hy=y<=.30?y:.30+(y-.30)/spread;if(y<.018||y>=maxHeight||hy>1.35)return 0;
   const wet=1-sm(hy,.05,.85),shade=sm(n.x*shadeX+n.z*shadeZ,-.55,.75),top=sm(n.y,.05,.75);
   const broad=.68*sn(x*3.1+4,y*2.3+1,z*3.1+7)+.32*sn(x*9,y*7,z*9);
-  const place=sm(.50*wet+.24*top*wet+.30*dent*(.35+.65*wet)+.22*shade*(.3+.7*wet)+.70*(broad-.5),.20,.84);
+  // 根の筋が立つ樹種では、乾きやすい筋の背を避けて谷に集める。背にもむらの濃い所だけは残す
+  const settle=1-dryRidge*(1-sm(dent+.55*(broad-.5),.12,.62))*(.62+.38*sm(y,.03,.35));
+  const place=settle*sm(.50*wet+.24*top*wet+.30*dent*(.35+.65*wet)+.22*shade*(.3+.7*wet)+.70*(broad-.5),.20,.84);
   if(place<=0)return 0;
   const u=frac(uv.x),v=frac(-uv.y),h=hh[(Math.floor(v*R)%R*R+Math.floor(u*R)%R)*4]/255,crack=1-sm(h,low,high);
   const grain=.55*sn(x*46,y*46,z*46)+.45*sn(x*103,y*103,z*103);
