@@ -181,7 +181,7 @@ function generate(p, quick = false){
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
   if(p.species==='マツ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc);
   // 桜は太い主枝だけを丸める。中枝以下の角ばった折れは桜らしさとして残す。
-  if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.07,.14);
+  if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.07,.14,false);
   massTwigs(tree,p,src);
   sculptTree(tree,p);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||

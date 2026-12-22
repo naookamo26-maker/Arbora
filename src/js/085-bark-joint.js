@@ -47,9 +47,9 @@ function barkMaturity(species,years,radius){
   const s=THREE.MathUtils.smoothstep;
   return Math.sqrt(s(years,a[0],a[1])*s(radius,a[2],a[3]));
 }
-// 枝の付け根では親の樹皮が枝へ続き、離れるにつれて枝自身の古さへ移る。桜は幹の板が枝へ長く続かず、股のすぐ上で皮目に替わる。along：親の表面からの距離、r：付け根の半径
+// 枝の付け根では親の樹皮が枝へ続き、離れるにつれて枝自身の古さへ移る。桜は少し短い距離で皮目の樹皮に替わる。along：親の表面からの距離、r：付け根の半径
 function barkCarry(parent,own,along,r,species){
-  const reach=species==='サクラ' ? Math.min(1,5*r) : Math.min(2.2,16*r);
+  const reach=species==='サクラ' ? Math.min(2.2,11*r) : Math.min(2.2,16*r);
   return parent>own ? THREE.MathUtils.lerp(parent,own,THREE.MathUtils.smoothstep(along,0,Math.max(.25,reach))) : own;
 }
 function barkNodeGrades(T,p){

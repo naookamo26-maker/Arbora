@@ -1,7 +1,7 @@
 /* Moss assets are shared across generated trees and retained across rebuilds. */
 // 苔の材質。先の4つは樹皮と同じUVで、苔が割れの底から順に広がった樹皮の画像（薄い順）。最後は短い毛
-const MOSS_COVER = [.22,.5,.78,1];
-const MOSS_MATS = [...MOSS_COVER,0].map(()=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
+const MOSS_COVER = [.2,.45,.7,.96];
+const MOSS_MATS = [...MOSS_COVER,0].map(()=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
 for(const m of MOSS_MATS)m.userData.faceOffset=-1;
 const mossBladeMat = MOSS_MATS.at(-1);
 const mossDepth = windPatch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide}),false);
@@ -27,7 +27,7 @@ function mossTextures(){
 // 毛の色見本。横は暗い緑から明るい緑、右端で枯れ色。縦は根元（下）ほど暗い
 function mossBladeColors(){
  const c=document.createElement('canvas');c.width=128;c.height=32;
- const g=c.getContext('2d'),px=g.createImageData(128,32),stops=[[32,48,18],[54,76,24],[82,106,34],[118,136,52],[132,122,62]];
+ const g=c.getContext('2d'),px=g.createImageData(128,32),stops=[[30,44,16],[52,74,20],[88,112,30],[134,152,52],[124,104,56]];
  for(let y=0;y<32;y++)for(let x=0;x<128;x++){
   const s=x/127*(stops.length-1),k=Math.min(stops.length-2,Math.floor(s)),gain=1.18-.68*(y/31);
   for(let e=0;e<3;e++)px.data[4*(128*y+x)+e]=THREE.MathUtils.lerp(stops[k][e],stops[k+1][e],s-k)*gain;
@@ -52,9 +52,9 @@ function mossyBarks(map,normal){
  const list=MOSS_COVER.map(cover=>{
   const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
   for(let i=0;i<n;i++){
-   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.30*cover+.10;   // 苔の手前は、湿った茶緑の樹皮
+   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
    for(let k=0;k<3;k++){
-    const damp=bark[4*i+k]+(lum[i]*[.62,.66,.36][k]-bark[4*i+k])*stain;
+    const damp=bark[4*i+k]+(lum[i]*[.66,.60,.34][k]-bark[4*i+k])*stain;
     const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*[.80,.91,.90][k];
     d[4*i+k]=damp+(green-damp)*t;
     N[4*i+k]=(barkN?barkN[4*i+k]:[128,128,255][k])*(1-.7*t)+mossN[4*i+k]*.7*t;
@@ -65,6 +65,8 @@ function mossyBarks(map,normal){
  });
  mossBarkCache.set(map,list);return list;
 }
+// 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
+const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.6,sugi:.6};
 const mossHeightCache=new Map();
 function mossBarkField(name,age,assets){
  if(name==='matsu')return assets.height;
@@ -80,7 +82,8 @@ function mossBarkField(name,age,assets){
 }
 function syncMossMaterial(){
  const textured=!!(P.textures && mossAssets && barkMat.map);
- const barks=textured&&mossMesh?mossyBarks(barkMat.map.image,barkMat.normalMap?.image):null;
+ const bark=textured&&mossMesh&&BARK_MATS[mossMesh.userData.barkStage];
+ const barks=bark?mossyBarks((bark.map||barkMat.map).image,(bark.normalMap||barkMat.normalMap)?.image):null;
  MOSS_MATS.forEach((m,k)=>{
   const map=m===mossBladeMat?(barks?mossAssets.blades:null):barks?.[k].map??null,normal=barks?.[k]?.normal??null;
   if(m.map===map&&m.normalMap===normal)return;
@@ -88,6 +91,12 @@ function syncMossMaterial(){
  });
  for(const m of MOSS_MATS)m.color.set(textured?0xffffff:PLAIN_COLOR);
  if(mossMesh)mossMesh.visible=!uvChecker.cells;
+}
+// 根元で一番広く使われている樹皮の段階。苔の下に見える樹皮を、周りの樹皮とそろえる
+function lowBarkStage(g){
+ const count=[0,0,0,0],p=g.attributes.position,ids=g.index.array;
+ for(const {start,count:n,materialIndex} of g.groups)for(let i=start;i<start+n;i+=3){const y=p.getY(ids[i]);if(y>0&&y<.5)count[materialIndex]++}
+ return count.indexOf(Math.max(...count));
 }
 function clearMoss(){
  if(!mossMesh)return;
@@ -97,6 +106,7 @@ function attachMoss(geometry,wood){
  if(!geometry)return;
  if(!geometry.index?.count){geometry.dispose();return}
  mossMesh=new THREE.SkinnedMesh(geometry,MOSS_MATS);
+ mossMesh.userData.barkStage=lowBarkStage(wood.geometry);
  wood.add(mossMesh);mossMesh.updateMatrixWorld(true);mossMesh.bind(wood.skeleton,wood.bindMatrix);
  mossMesh.frustumCulled=false;mossMesh.castShadow=false;mossMesh.receiveShadow=true;mossMesh.customDepthMaterial=mossDepth;
  syncMossMaterial();
