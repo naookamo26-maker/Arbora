@@ -199,6 +199,8 @@ function generate(p, quick = false){
     gatherCrown(tree,THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0,.6);
     if(!p.sim?.tc) unhookLimbs(tree);
     domeZelkova(tree,p);
+    // 輪郭へ広げると、葉の少ない枝も伸びて1本だけ飛び出すので、周りの茂みへもう一度寄せる
+    gatherCrown(tree,.8*THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0,.6);
     if(!p.sim?.tc) unhookLimbs(tree);
     curveTwigs(tree,p);
   }
