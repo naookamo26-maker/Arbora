@@ -59,6 +59,7 @@ def main():
     inspect = (TOOLS / "qa-inspect.js").read_text(encoding="utf-8")
     code = code.replace("/* QA_METERS */", inspect)
     code = code.replace("/* QA_MEASURES */", (TOOLS / "qa-measure.js").read_text(encoding="utf-8"))
+    code = code.replace("/* QA_FIT */", (TOOLS / "qa-fit.js").read_text(encoding="utf-8"))
     # UI is initialized, but not history/autosave or the automatic initial build.
     page = page.replace(old, code)
     DIST.mkdir(exist_ok=True)
