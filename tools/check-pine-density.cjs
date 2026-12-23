@@ -1,8 +1,10 @@
 const fs=require('fs'),THREE=require('three'),dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
-const {P,speciesDefaults,derive,generate,treeProject,buildBranches,windRigOf}=new Function('THREE',code+'\nreturn {P,speciesDefaults,derive,generate,treeProject,buildBranches,windRigOf}')(THREE);
-Object.assign(P,speciesDefaults('マツ'),{species:'マツ',seed:7,age:60,knobby:3,veteran:true,pruneYear:40,breakage:true,
-  trunkForm:0});   // 調べる場所を座標で決めているので、傾きが固定だった頃の形（039-trunk-lean.js）で比べる
+const {P,speciesDefaults,derive,generate,treeProject,buildBranches,windRigOf,LEAN_RANGE}=new Function('THREE',code+'\nreturn {P,speciesDefaults,derive,generate,treeProject,buildBranches,windRigOf,LEAN_RANGE}')(THREE);
+Object.assign(P,speciesDefaults('マツ'),{species:'マツ',seed:7,age:60,knobby:3,veteran:true,pruneYear:40,breakage:true});
+// 調べる場所を座標で決めているので、シードによる傾きの差（039-trunk-lean.js）を付けない形で比べる
+const range=LEAN_RANGE['マツ'];
+delete LEAN_RANGE['マツ'];
 const p=derive(P),t=generate(p),v=i=>new THREE.Vector3(t.px[i],t.py[i],t.pz[i]),tr=new Set(),lines=[];
 for(let j=0;j>=0;j=t.cont[j]){tr.add(j);if(j)lines.push([new THREE.Line3(v(t.par[j]),v(j)),j])}
 
@@ -76,7 +78,7 @@ assert.equal(baseHits,0,'マツ7の下幹・枝股で貫通');
 console.log('マツ7 地際と枝股',baseFaces,'面、貫通',baseHits);
 // 傾きをシードで決めた形でも、同じ範囲を調べる
 {
-  P.trunkForm=1;
+  LEAN_RANGE['マツ']=range;
   const q=derive(P),u=generate(q);
   u.rig=windRigOf(u);
   const h=buildBranches(u,q),at=h.attributes.position,faces=h.index.array.subarray(h.userData.junctions.start);
