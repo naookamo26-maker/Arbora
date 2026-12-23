@@ -160,3 +160,34 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   }
   console.log('樹種をまたぐ自動保存の復元 OK');
 }
+
+// 幹の傾き：自動・固定の保存と復元、以前のデータの扱い
+{
+  const {P,treeProject:project,speciesDefaults,make}=fresh();
+  for(const species of ['サクラ','マツ','スギ','ケヤキ']){
+    P.species=species; Object.assign(P,speciesDefaults(species),{trunkLean:0});
+    assert.ok(make().lean.deg<3,'固定した0°');
+    Object.assign(P,{trunkLean:20,trunkLeanDir:90});
+    const fixed=make();
+    assert.ok(Math.abs(fixed.lean.deg-20)<4 && Math.abs(fixed.lean.dir-90)<10,species+'の固定した傾き');
+    const file=project.save(), other=fresh();
+    other.treeProject.restore(file);
+    assert.equal(other.treeProject.save(),file);
+    compare(fixed,other.make());
+    const snap=project.snapshot();
+    Object.assign(P,{trunkLean:null,trunkLeanDir:null});
+    project.load(snap);
+    assert.equal(P.trunkLean,20);
+    // 印のない以前のデータ：自動のまま、傾きの大きさが固定だった頃の形で開き、もう一度保存しても変わらない
+    const old=JSON.parse(file);
+    for(const k of ['trunkLean','trunkLeanDir','trunkForm']) delete old.base[k];
+    project.restore(JSON.stringify(old));
+    assert.deepEqual([P.trunkLean,P.trunkLeanDir,P.trunkForm],[null,null,0]);
+    const before=make();
+    project.restore(project.save());
+    assert.equal(P.trunkForm,0);
+    compare(before,make());
+    const bad=JSON.parse(file); bad.base.trunkLean=90;
+    assert.throws(()=>project.restore(JSON.stringify(bad)));
+  }
+}

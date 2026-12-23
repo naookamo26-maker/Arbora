@@ -79,7 +79,7 @@ function applyTreeChange(keepNewAge=false){
 // 標準値は樹種ごとの初期値（010-params.js の speciesDefaults）
 const def=key=>()=>speciesDefaults(P.species)[key];
 // 骨格か葉の配置が変わる値は、ドラッグ中に簡易表示で追従する（132-tree-preview.js）。節・樹皮・根は対象外
-const SKELETON_KEYS=new Set(['age','seed','density','heightScale','widthScale','trunkThick','trunkBend','crownDepth','branchDrop','leafAmount','leafSize']);
+const SKELETON_KEYS=new Set(['age','seed','density','heightScale','widthScale','trunkThick','trunkBend','trunkLean','trunkLeanDir','crownDepth','branchDrop','leafAmount','leafSize']);
 const slider=(page,key,min,max,label,onChange=re,step=0.01,useDefault=true)=>
   K.slider(page,P,key,{min,max,step,label,onChange,onDrag:SKELETON_KEYS.has(key)?treePreview.drag(key):null,def:useDefault?def(key):null});
 function resetButton(page,keys){
@@ -121,12 +121,15 @@ const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',asy
 if(!isMobile()) K.button(dataUI,'最初からやり直す（自動保存を消す）',()=>editHistory.reset());
 
 /* ---------- 幹 ---------- */
-const trunkUI=UI.mode('trunk','幹','幹の太さと曲がりを決め、カーブで大きなラインを描きます。');
+const trunkUI=UI.mode('trunk','幹','幹の太さ・傾き・曲がりを決め、カーブで大きなラインを描きます。傾きと向き（度）は、自動ならシードで変わり、動かすと固定します。');
 slider(trunkUI,'trunkThick',0.3,3,'幹の太さ（倍）');
+// 自動の間は、出来上がった木で測った値を見せる。動かすと固定し、シードを変えても残る（039-trunk-lean.js）
+const leanSlider=(key,max,label,part)=>K.slider(trunkUI,P,key,{min:0,max,step:1,label,onChange:re,onDrag:treePreview.drag(key),auto:()=>tree?.lean?.[part]??0});
+const leanCtls=[leanSlider('trunkLean',40,'幹の傾き','deg'),leanSlider('trunkLeanDir',360,'傾く向き','dir')];
 const bendCtl=slider(trunkUI,'trunkBend',0,3,'幹の曲がり');
 slider(trunkUI,'knobby',0,6,'幹と枝の節・うねり');
 slider(trunkUI,'barkRelief',0,2,'樹皮の凹凸（倍）');
-resetButton(trunkUI,['trunkThick','trunkBend','knobby','barkRelief']);
+resetButton(trunkUI,['trunkThick','trunkBend','trunkLean','trunkLeanDir','knobby','barkRelief']);
 const curveUI=K.section(trunkUI,'幹のカーブ');
 K.button(curveUI,'カーブを編集',()=>{ UI.reveal('trunk',$('tcpanel')); TC.open(); },{main:true});
 const tcCtl=K.toggle(curveUI,P,'useTrunkCurve',{label:'カーブを使う',onChange:()=>{tcShow();re();}});
@@ -147,7 +150,7 @@ const sizeCtl=slider(foliage,'leafSize',0.02,0.6,'葉の大きさ（m）',undefi
 const outlineUI=K.section(crownUI,'樹冠の輪郭');
 outlineUI.append(K.el('p',{className:'hint',textContent:'正面から見た外形を描くと、その内側だけで枝を育てます（広葉樹のみ）。'}));
 K.button(outlineUI,'輪郭を描く',()=>{ rootEditor.close(); UI.reveal('crown',$('sketch')); SK.open(); },{main:true});
-const crownCtl=K.toggle(outlineUI,P,'useCrown',{label:'輪郭に合わせる',onChange:re});
+const crownCtl=K.toggle(outlineUI,P,'useCrown',{label:'輪郭に合わせる',onChange:()=>{tcShow();re();}});
 outlineUI.append($('sketch'));
 
 /* ---------- 根 ---------- */
@@ -194,7 +197,10 @@ function tcShow(){
   const active=!!P.trunkCurve && P.useTrunkCurve;
   tcCtl.show(!!P.trunkCurve);
   tcModeCtl.show(active);
-  bendCtl.show(!(active && P.trunkCurveMode==='guide'));
+  const guided=active && P.trunkCurveMode==='guide';
+  bendCtl.show(!guided);
+  // 道しるべのカーブと樹冠の輪郭は、幹の向きを自分で決める
+  for(const c of leanCtls) c.show(!guided && !(P.crown && P.useCrown));
 }
 function syncOptions(){
   const cherry=P.species==='サクラ', bloom=cherry && P.blossom;
