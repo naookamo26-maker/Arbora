@@ -1,5 +1,5 @@
 // 出来上がった木部の面で、宙に浮いた枝と、付け根や曲がりで細りすぎた枝がないことを確認する。
-// 使い方：node tools/check-wood-attached.cjs [樹種,シード,樹齢 ...]
+// 使い方：node tools/check-wood-attached.cjs [樹種,シード,樹齢[,幹の太さ] ...]
 const assert=require('node:assert/strict'), fs=require('node:fs'), THREE=require('three');
 const dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).filter(n=>/^0[1-8]/.test(n)).sort().map(n=>fs.readFileSync(dir+n,'utf8')).join('\n');
@@ -98,16 +98,17 @@ function floating(geometry){
 }
 
 const list=process.argv.slice(2).length ? process.argv.slice(2) :
-  ['サクラ,7784,100','サクラ,17,70','サクラ,5,35','マツ,17,60','ケヤキ,12,60'];
+  ['サクラ,7784,100','サクラ,17,70','サクラ,5,35','サクラ,7,20','マツ,17,60','マツ,7,20','スギ,7,20','ケヤキ,12,60',
+   'ケヤキ,5,20','ケヤキ,7,20','ケヤキ,12,20','ケヤキ,60,20','ケヤキ,7079,35','ケヤキ,7,35,0.6','ケヤキ,17,35,0.6'];
 let failed=0;
 for(const item of list){
-  const [species,seed,age]=item.split(',');
-  const p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age,breakage:true});
+  const [species,seed,age,thick]=item.split(',');
+  const p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age,breakage:true,...(thick ? {trunkThick:+thick,trunkBend:.5} : {})});
   const tree=app.generate(p); tree.rig=app.windRigOf(tree);
   slim=[];
   const lost=floating(app.buildBranches(tree,p,{barkStages:true}));
   const thin=slim.filter(s=>s.ratio<.7).sort((a,b)=>a.ratio-b.ratio);
-  console.log(species,seed,age,'浮いた枝',lost.length,'細りすぎ',thin.length+'/'+slim.length,'最小',Math.min(1,...slim.map(s=>s.ratio)).toFixed(2));
+  console.log(species,seed,age,thick ? '太さ'+thick : '','浮いた枝',lost.length,'細りすぎ',thin.length+'/'+slim.length,'最小',Math.min(1,...slim.map(s=>s.ratio)).toFixed(2));
   if(lost.length || thin.length){ failed++; console.log(JSON.stringify({lost:lost.slice(0,5),thin:thin.slice(0,5)})); }
 }
 assert.equal(failed,0,'枝が宙に浮いているか、付け根が細りすぎています');
