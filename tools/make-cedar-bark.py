@@ -6,7 +6,9 @@
   python3 tools/make-cedar-bark.py [出力先]
 
 1枚は実寸 0.9m 四方で、上下左右がつながる。横が幹の周方向、縦が成長方向（画像の上が梢側）。
-縦に長い薄い帯が何枚も重なる。帯の上の端は幹に付いたまま、下の端は細くなって浮く。帯の間には赤褐色の新しい層が見える。
+幅のちがう平たい帯（幅1.2〜6cm）が縦に長く並び、間に細く深い溝が通る。帯の面には細かい繊維と粒があり、
+所々で横に裂けて段になり、下の端は浮いてささくれる。帯のはがれた所には赤褐色の新しい層が見える。
+帯ごとの色（灰褐色・赤紫がかった灰・錆色・枯草色・銀灰色）は、数十cmの広さで偏らせ、遠目にも均一な縞に見えないようにする。
 マツのような横の割れや板は作らない。色・法線・遮蔽・粗さは同じ高さから作る。
 若い樹皮は、この画像をもとに 099-young-bark.js がアプリの中で作るので、ここには描かない。
 """
@@ -17,8 +19,8 @@ from scipy.ndimage import gaussian_filter
 
 SIZE, SCALE, METRES = 1024, 2, .9
 R = SIZE * SCALE
-STRIPS = 640        # 帯の枚数
-GROOVES = 105       # 縦に走る深い裂け目の数
+STRIPS = 250        # 帯の枚数
+GROOVES = 34       # 縦に走る深い裂け目の数
 LAYERS = 2600       # 地の層の細いささくれの数
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'assets/bark'
@@ -65,10 +67,13 @@ def main():
     axis = (np.arange(R, dtype=np.float32) + .5) / R
     u, v = np.meshgrid(axis, axis)
     n = lambda fu, fv, seed: noise(u, v, fu, fv, seed)
-    sway = (.010 * n(7, 3, 1) + .0035 * n(30, 12, 2)) * METRES      # 筋のゆるい蛇行（m）
+    sway = (.013 * n(5, 2, 1) + .0022 * n(22, 7, 2)) * METRES      # 筋のゆるい蛇行（m）
     ragged = .0016 * n(70, 34, 3) + .0009 * n(170, 90, 4)            # 縁の欠け（m）
     fibre = n(210, 9, 5) + .65 * n(430, 17, 6)
     big, mid = n(3, 1, 7), n(14, 5, 8)
+    hair = n(620, 26, 9) + .7 * n(980, 60, 10)                       # 帯の面の細い繊維
+    grain = n(420, 300, 13) + .6 * n(800, 640, 14)                   # 風化した面の粒
+    cleft = n(18, 4, 18) + .4 * n(60, 14, 19)                         # 溝の開きぐあい
     pixel = METRES / R
 
     height = np.full((R, R), -1., np.float32)
@@ -76,6 +81,7 @@ def main():
     inside = np.zeros((R, R), np.float32)
     along = np.zeros((R, R), np.float32)
     side = np.zeros((R, R), np.float32)
+    gap = np.zeros((R, R), np.float32)      # 帯の縁に沿う溝
 
     def paint(centre, half_length, half_width, thick, tilt, bow, key):
         """帯を1枚描く。t は下の端 0 から上の端 1"""
@@ -86,11 +92,22 @@ def main():
         t = .5 - ((rows + .5) * pixel - centre[1] * METRES)[:, None] / (2 * half_length)
         b = ((cols + .5) * pixel - centre[0] * METRES)[None] + sway[at] + bow * half_width * np.sin((2 * t - 1) * 2.3 + key)
         low = np.maximum(0, t + .02 * np.sin(b / half_width * 5 + key * 7))
-        width = half_width * np.minimum(1, low / .15) ** .55 * (1 - .30 * t) + ragged[at]
+        # 下の端は、短く切れるものから長く細るささくれまで。帯はほぼ同じ幅のまま上へ続く
+        width = half_width * np.minimum(1, low / (.05 + .42 * (key * .618 % 1) ** 1.5)) ** .7 * (1 - .16 * t) + ragged[at]
         edge = np.where((t > 0) & (t < 1), width - np.abs(b), -1)
-        lift = thick * (1 - step(.55, 1., t)) + .0075 * (1 - np.clip(t, 0, 1)) ** 5 + .0020 * (1 - np.clip(b / np.maximum(width, 1e-4), -1, 1) ** 2) + tilt * b
-        h = lift * step(0, .0022, edge)
+        x = np.clip(np.abs(b) / np.maximum(width, 1e-4), 0, 1)
+        lift = thick * (1 - step(.72, 1., t)) + .0045 * (1 - np.clip(t, 0, 1)) ** 7 + .0016 * (1 - x ** 4) + tilt * b
+        # 横の裂け目：3枚に1枚ほど、途中で段になり、上の側が少し浮く
+        if key % 3 == 0:
+            tear = .25 + .5 * (key * .387 % 1) + .006 * np.sin(b / half_width * 4 + key) + ragged[at] * 2
+            lift = lift + .0026 * np.where(t > tear, np.exp(-(t - tear) / .05), 0) - .0030 * np.exp(-((t - tear) / .0035) ** 2)
+        h = lift * step(0, .0016, edge)
         top = (edge > 0) & (h > height[at])
+        # 帯の両わきに、縁に沿う細い溝を刻む。幅は場所ごとに変え、所々で閉じる
+        if key >= LAYERS:
+            open_ = np.clip(.38 + 1.6 * cleft[at], 0, 1.25) * step(.02, .12, t) * (1 - step(.80, 1., t)) * (t > 0) * (t < 1)
+            rim = np.where(edge <= 0, 1 - step(.35, 1.35, (np.abs(b) - width) / np.maximum(.0034 * open_, 1e-5)), 0) * np.minimum(1, open_ * 1.6)
+            gap[at] = np.where(top, 0, np.maximum(gap[at], rim))
         for a, x in ((height, h), (owner, np.full_like(h, key)), (inside, edge), (along, np.broadcast_to(t, h.shape)), (side, b)):
             a[at] = np.where(top, x, a[at])
 
@@ -109,14 +126,16 @@ def main():
     spots, wide = scatter(STRIPS, 14, 21)
     for k in np.argsort(wide[:, 2]):
         d = wide[k]
-        paint(spots[k], .17 + .25 * d[1], .0070 + .0105 * d[0], .0035 + .0085 * d[2], .05 * (d[4] - .5), .22, LAYERS + k)
+        paint(spots[k], .23 + .24 * d[1], .0060 + .0240 * d[0] ** 1.9, .0030 + .0090 * d[2], .10 * (d[4] - .5), .16, LAYERS + k)
     strip = owner >= LAYERS
     pick = np.where(strip, owner - LAYERS, 0)
     s = wide[pick].astype(np.float32)
     g = dice[np.maximum(base_owner, 0)].astype(np.float32)
 
     # 帯の中の縦の裂け目と、縦に続く太い筋
-    slit = step(.42, .66, noise(u + s[..., 5] * .37, v + s[..., 3] * .61, 74, 5, 31)) * strip
+    slit = step(.42, .66, noise(u + s[..., 5] * .37, v + s[..., 3] * .61, 96, 4, 31)) * strip
+    # 幅の広い帯は、面の中にも細い割れ筋が入る
+    slit = np.maximum(slit, .8 * step(.50, .74, noise(u + s[..., 1] * .53, v + s[..., 5] * .29, 140, 6, 35)) * strip * step(.35, .7, s[..., 0]))
     rib = n(13, 1, 33) + .5 * n(24, 2, 34)
     # 幹を縦に走る深い裂け目。1本ずつ、両端を細くして描く
     groove = np.zeros((R, R), np.float32)
@@ -128,30 +147,40 @@ def main():
         cols = np.arange(int((spots[k, 0] * METRES - reach) / pixel), int((spots[k, 0] * METRES + reach) / pixel) + 1)
         at = np.ix_(rows % R, cols % R)
         t = (((rows + .5) * pixel - spots[k, 1] * METRES) / half)[:, None]
-        bend = .0035 * np.sin(4.2 * t + 6.3 * d[2]) + .0016 * np.sin(11 * t + 6.3 * d[3])
+        bend = .0020 * np.sin(3.1 * t + 6.3 * d[2]) + .0006 * np.sin(11 * t + 6.3 * d[3])
         b = np.abs(((cols + .5) * pixel - spots[k, 0] * METRES)[None] + sway[at] + bend) + .45 * ragged[at]
         w = width * np.clip(1 - np.abs(t), 0, 1) ** .55
         groove[at] = np.maximum(groove[at], (1 - step(.25, 1.25, b / np.maximum(w, 1e-5))) * (.55 + .45 * d[4]) * step(0, .3, 1 - np.abs(t)))
-    height += .0009 * fibre + .0075 * rib - .0034 * slit - .0080 * groove
+    groove = np.maximum(groove * .8, gap)
+    height += .0006 * fibre + .00042 * hair * strip + .00026 * grain * strip + .0085 * rib - .0024 * slit - .0085 * groove
 
     # 色（sRGB 0〜1）：地は赤褐色、帯は風化した灰褐色。若い帯ほど赤みが残る
     t = np.clip(.50 + .35 * (g[..., 1] - .5) + .22 * mid + .20 * big + .14 * fibre, 0, 1)
-    red = np.stack([.400 + .235 * t, .205 + .150 * t, .128 + .095 * t], -1)
+    red = np.stack([.375 + .215 * t, .222 + .150 * t, .155 + .105 * t], -1)
     red *= (1 - .32 * (1 - step(0, .0018, base_edge)))[..., None]
-    t = np.clip(.46 + .55 * (s[..., 3] - .5) + .22 * big + .15 * mid + .22 * fibre + .10 * (1 - step(0, .35, along)), 0, 1)
-    color = np.stack([.250 + .265 * t, .212 + .240 * t, .180 + .212 * t], -1)
-    fresh = (1 - step(.10, .85, .55 * s[..., 2] + .45 * s[..., 3] + .30 * mid)) * .62
-    rust = np.stack([.345 + .225 * t, .200 + .170 * t, .135 + .125 * t], -1)
+    # 帯ごとに色を選ぶ。広いむらで選び方を偏らせ、灰色の多い所と赤みの多い所を作る
+    tones = np.array([(.525, .408, .325), (.485, .415, .345), (.515, .440, .382), (.535, .460, .420), (.582, .520, .465)], np.float32)
+    level = np.clip(.5 + .62 * (s[..., 3] - .5) * 2 * .8 + .50 * big + .50 * mid, 0, .9999) * (len(tones) - 1)
+    low, part = level.astype(int), (level % 1)[..., None]
+    color = tones[low] * (1 - part) + tones[low + 1] * part
+    # 面の中の変化：下の端と縁は新しい層がのぞいて赤く、盛り上がった中ほどは風化して明るい
+    fade = .155 * hair + .085 * grain + .13 * fibre + .10 * mid + .16 * (s[..., 5] - .5)
+    color *= np.clip(1 + fade, .55, 1.4)[..., None]
+    rust = np.stack([.530 + .06 * mid, .375 + .05 * mid, .285 + .04 * mid], -1)
+    fresh = np.clip((1 - step(0, .12, along)) * .30 + (1 - step(0, .0032, inside)) * .30 + .60 * step(.25, .95, n(40, 3, 15)) * (s[..., 4] > .55), 0, .7)
     color += (rust - color) * fresh[..., None]
+    # 灰白色の地衣が、盛り上がった面に点々と付く
+    lichen = step(.62, 1.05, .8 * n(330, 210, 16) + .5 * n(120, 60, 20) + .75 * n(8, 5, 17)) * step(.002, .005, inside)
+    color += (np.array((.700, .705, .640), np.float32) - color) * (.55 * lichen)[..., None]
     lip = 1 - step(.0005, .0034, inside)
-    for amount, tone in ((.30 * lip, (.58, .49, .41)), (.55 * slit, (.290, .160, .105)), (.50 * groove, (.330, .172, .108))):
+    for amount, tone in ((.18 * lip, (.60, .47, .37)), (.40 * slit, (.300, .180, .125)), (.62 * groove, (.235, .155, .118))):
         color += (np.array(tone, np.float32) - color) * amount[..., None]
     color = np.where(strip[..., None], color, red)
 
     blur = lambda a, metres: gaussian_filter(a, metres / METRES * R, mode='wrap')
     sunk = np.clip((blur(height, .0035) - height) / .0040, 0, 1) * .62 + np.clip((blur(height, .011) - height) / .0085, 0, 1) * .55
-    ao = np.clip(1 - .52 * sunk, .40, 1)
-    color *= 1.10 * (.72 + .28 * ao)[..., None]
+    ao = np.clip(1 - .66 * sunk, .30, 1)
+    color *= 1.12 * (.52 + .48 * ao)[..., None]
     rough = np.clip(.88 + .05 * fibre * .5 + .06 * slit - .05 * lip, 0, 1)
 
     # 法線（OpenGL 形式）。画像の上が +V
