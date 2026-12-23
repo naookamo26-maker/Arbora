@@ -32,8 +32,16 @@ for(const species of targets){
   const p=at({age:90}), leaves=leafMatrices(old,p,6);
   assert.ok(!leaves.some(m=>old.deadWood.has(m.node)));
   for(const i of old.sprouts) if(!old.kids[i].length) assert.ok(leaves.some(m=>m.node===i),species+'の萌芽の葉');
-  if(species==='サクラ'||species==='ケヤキ') assert.ok(old.sprouts.size>0 && old.wounds.some(w=>w.decay>.3),species+'の萌芽と空洞');
+  if(species==='サクラ'||species==='ケヤキ') assert.ok(old.sprouts.size>0,species+'の萌芽');
   else assert.equal(old.sprouts.size,0);
+  // 空洞は、サクラでは老木に開き、ほかの樹種では150年まで目立たない（根拠は 036-veteran.js の CAVITY_AGES）
+  if(species==='サクラ') assert.ok(old.wounds.some(w=>w.decay>.3),'サクラの空洞');
+  if(species==='マツ'||species==='スギ') assert.ok(generate(at({age:150})).wounds.every(w=>!w.decay),species+'の空洞は早すぎる');
+  // 伸びが衰えても、150年まで木が残る
+  for(const seed of [5,7,17,42]) for(const age of [130,150]){
+    const t=generate(at({seed,age})), top=t.py.reduce((a,b)=>Math.max(a,b),0);
+    assert.ok(top>8 && t.tips[0]>150,`${species}${seed}・${age}年が枯れて消える（高さ${top.toFixed(1)}m、枝先${t.tips[0]}）`);
+  }
   if(process.argv.includes('--mesh')){
     const copy=structuredClone(old);
     if(copy.growth) growthFns(copy.growth);

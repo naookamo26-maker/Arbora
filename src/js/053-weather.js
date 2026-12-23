@@ -109,13 +109,13 @@ function agedScar(g,w,views,changed){
   const vec=o=>new THREE.Vector3(o.x,o.y,o.z);
   const center=vec(w.center), axis=vec(w.axis), out=vec(w.out), side=axis.clone().cross(out);
   const v=new THREE.Vector3(), d=v.clone(), near=[];
-  const rot=dry ? 0 : decay*hold*show, stretch=1.3+.28*decay, phase=w.id%97;
+  const rot=dry ? 0 : decay*hold*show, stretch=(1.3+.28*decay)*(w.tall??1), reach=w.reach??1.5, phase=w.id%97;
   let sum=0, count=0;
   for(let i=0;i<position.count;i++){
-    if(Math.abs(position.getY(i)-center.y)>3*r) continue;
+    if(Math.abs(position.getY(i)-center.y)>3*r*(w.tall??1)) continue;
     d.subVectors(v.fromBufferAttribute(position,i),center);
     const z=d.dot(out)/r, x=d.dot(side)/r, y=d.dot(axis)/(r*stretch);
-    if(Math.abs(z)>1.5 || Math.abs(x)>1.9 || Math.abs(y)>1.9) continue;
+    if(Math.abs(z)>reach || Math.abs(x)>1.9 || Math.abs(y)>1.9) continue;
     const facing=d.fromBufferAttribute(normal,i).dot(out);
     if(facing<-.1) continue;
     near.push({i,x,y,z,facing});

@@ -57,19 +57,28 @@ function extendWood(T,deadWood){
    年をまたいで急に現れたり入れ替わったりしないように、
    ・傷は古い順に場所を確保し、強さ（show）を樹齢・枝の太さ・隣の傷との間隔で連続に変える
    ・枯れる年、萌芽の出る年は、部位ごとに決まった乱数が老いの度合いを超える年とする（樹齢を戻せば元に戻る） */
-// 老いの始まる樹齢と、出そろう樹齢。サクラ（染井吉野）は衰えが早く、スギは遅い。資料の数値ではなく、見た目で決めた目安
+// 老いの始まる樹齢と、出そろう樹齢。サクラは50年を過ぎると老木らしくなるという資料に合う。
+// 【推測】マツ・ケヤキ・スギの値は、裏付ける資料が見つかっていない
 const VETERAN_AGES={ 'サクラ':[30,65], 'マツ':[45,100], 'ケヤキ':[45,110], 'スギ':[55,120] };
-// cavity：大きな傷が空洞まで進む割合（針葉樹は樹脂でふさがりやすい）、wither：老いきった木で1年に枯れる側枝の割合、
+// 外から見える空洞が増え始める樹齢と、出そろう樹齢。
+// サクラ：1978年ごろ植えた12本のうち6本、樹齢約100年の生き残りはすべてに幹の腐朽がある（森林総合研究所、新宿御苑の調査）。
+// ケヤキ：樹齢300年を超える11本のうち10本は中が傷んでいたが、8本は外から穴が見えなかった（韓国・浦項の調査）。
+// マツ：ヨーロッパアカマツで幹の腐れが多くなるのは約400年から。スギも1000年を超えて生き、腐りにくい。どちらも150年までは空洞を作らない。
+// 【推測】始まりと終わりの年そのものは、上の資料に矛盾しないように決めた
+const CAVITY_AGES={ 'サクラ':[40,90], 'ケヤキ':[100,250], 'マツ':[200,450], 'スギ':[300,1000] };
+// 【推測】以下の割合は、資料が見つからず見た目で決めた（スギの scar だけは、枝の太さが4cmまでという調査に合わせた）。
+// cavity：大きな傷が空洞まで進む割合、base：根元に空洞が開く木の割合、mark：幹に跡が残るか、wither：老いきった木で1年に枯れる側枝の割合、
 // stub：枯れ上がった下枝が残る割合、sprout：傷の縁から芽が出る割合、
 // scar：傷の半径の上限（m）
 const VETERAN_RATES={
-  'サクラ':{cavity:.5,wither:.0035,stub:.5,sprout:.55,scar:.2}, 'ケヤキ':{cavity:.4,wither:.004,stub:.4,sprout:.3,scar:.2},
-  'マツ':{cavity:.12,wither:.006,stub:.6,sprout:0,scar:.18}, 'スギ':{cavity:.08,wither:0,stub:1,sprout:0,scar:.07}
+  'サクラ':{cavity:.4,base:.5,mark:1,wither:.0035,stub:.5,sprout:.55,scar:.2}, 'ケヤキ':{cavity:.4,base:.3,mark:1,wither:.004,stub:.4,sprout:.3,scar:.2},
+  'マツ':{cavity:.12,base:0,mark:1,wither:.006,stub:.6,sprout:0,scar:.18}, 'スギ':{cavity:.08,base:0,mark:0,wither:0,stub:1,sprout:0,scar:.045}
 };
 function veteranLevel(species,age){
   const a=VETERAN_AGES[species];
   return a ? THREE.MathUtils.smoothstep(age,a[0],a[1]) : 0;
 }
+const cavityLevel=(species,age)=>THREE.MathUtils.smoothstep(age,...CAVITY_AGES[species]);
 // 老いの度合いが u に届く樹齢（veteranLevel の逆関数）
 function veteranYear(species,u){
   const a=VETERAN_AGES[species];
@@ -125,6 +134,28 @@ function witherLimbs(T,p){
 // 枯れた側枝の本数（統計の表示用）
 const witheredLimbs=T=>[...T.deadWood||[]].filter(([i])=>i<T.liveNodeCount && !T.deadWood.has(T.par[i])).length;
 
+// 根元の空洞。幹の芯の腐朽は根元に多く、木目に沿った縦長の口が開く（街路樹の桜の診断でも、腐朽は地上5〜15cmの断面で測られている）。
+// 【推測】口の大きさと、開いてから育ちきるまでの40年は見た目で決めた
+function baseHollow(T,p,rates){
+  const R=rng(p.seed*7919+31), pick=R()/(rates.base||1e-9), angle=R()*2*Math.PI, scale=.8+.4*R(), height=.30+.22*R();
+  if(pick>=1 || T.rad[0]<.15) return null;
+  const smooth=THREE.MathUtils.smoothstep;
+  let start=CAVITY_AGES[p.species][0];
+  while(cavityLevel(p.species,start)<pick) start++;
+  const grow=smooth(p.age-start,0,40);
+  if(!grow) return null;
+  let i=T.cont[0];
+  while(i>=0 && T.cont[i]>=0 && T.py[i]<height) i=T.cont[i];
+  if(i<0 || T.cont[i]<0) return null;
+  const at=k=>new THREE.Vector3(T.px[k],T.py[k],T.pz[k]);
+  const axis=at(T.cont[i]).sub(at(T.par[i])).normalize(), out=new THREE.Vector3(Math.cos(angle),0,Math.sin(angle));
+  out.addScaledVector(axis,-out.dot(axis)).normalize();
+  // 骨格の太さは根元の広がりを含まないので、面を探す幅 reach を広く取る
+  const center=at(T.par[i]).lerp(at(i),THREE.MathUtils.clamp((height-T.py[T.par[i]])/(T.py[i]-T.py[T.par[i]]),0,1)).addScaledVector(out,1.15*T.rad[i]);
+  return {node:i,id:-1,year:start,life:0,base:true,elapsed:p.age-start,close:.55,decay:grow,opening:.3+.55*grow,show:smooth(grow,0,.4),
+    dry:false,hold:1,size:Math.min(.26,.42*T.rad[i])*scale,tall:1.7,reach:3,center,axis,out,pick:{seed:0}};
+}
+
 function agedWood(T,p){
   const V=i=>new THREE.Vector3(T.px[i],T.py[i],T.pz[i]);
   const smooth=THREE.MathUtils.smoothstep, clamp=THREE.MathUtils.clamp;
@@ -148,19 +179,21 @@ function agedWood(T,p){
     const w={...a,...woundState(a,p),out,axis,pick};
     w.size=Math.min(r*(.28+.36*w.strength),.028+.009*a.life,rates.scar);
     // 小さな傷は腐る前にふさがる
-    w.decay*=level*(pick.cavity<rates.cavity ? 1 : .12)*smooth(w.size,.05,.10);
+    w.decay*=cavityLevel(p.species,p.age)*(pick.cavity<rates.cavity ? 1 : .12)*smooth(w.size,.05,.10);
     w.opening=1-w.close*(.96-.66*w.decay);
     w.center=V(i).addScaledVector(out,r);
     let room=1;
     for(const k of sites) room*=smooth(w.center.distanceTo(k.center)/(w.size+k.size),1.5,2.1);
     if(T.kids[i].some(k=>k!==T.cont[i] && V(k).sub(V(i)).normalize().dot(out)>.78)) room=0;
     if(!room) continue;
-    w.show=level*room*smooth(r,.08,.14)*smooth(a.life,5,10);   // 細い枝の小さな跡は、年ごとの太さの変化で点滅して見えるので出さない
+    w.show=rates.mark*level*room*smooth(r,.08,.14)*smooth(a.life,5,10);   // 細い枝の小さな跡は、年ごとの太さの変化で点滅して見えるので出さない
     const stub=a.life>=6 && r>.05 && pick.stub<rates.stub*veteranLevel(p.species,a.year);
     w.dry=stub && w.elapsed<pick.limit;
     w.hold=stub ? smooth(w.elapsed,pick.limit,pick.limit+8) : 1;   // 枯れ枝が落ちてから、跡がゆっくりくぼむ
     if(w.show>=.03 || w.dry) sites.push(w);
   }
+  const hollow=baseHollow(T,p,rates);
+  if(hollow) sites.push(hollow);
   const {add,finish}=extendWood(T,deadWood);
   for(const w of sites){
     const {node:i,out,axis}=w, r=T.rad[i], R=rng(w.pick.seed);
