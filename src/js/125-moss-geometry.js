@@ -114,3 +114,21 @@ function addPile(count){
  shell.userData.mossBuildMs=performance.now()-started;
  return shell;
 }
+const mossHeightCache=new Map();
+// 苔の付き方を決める樹皮の高さ。height（松の高さの画像）があればそれを、なければ形の側の樹皮の高さを使う
+function mossBarkField({name,age,height}){
+ if(height)return height;
+ const key=BARK2.materialName(name,age);
+ if(!mossHeightCache.has(key)){
+  const size=128,h=BARK2.meshHeight(key,size),rgba=new Uint8Array(h.length*4);
+  let min=Infinity,max=-Infinity;
+  for(const v of h){if(v<min)min=v;if(v>max)max=v;}
+  for(let i=0;i<h.length;i++)rgba[i*4]=Math.round((h[i]-min)/Math.max(1e-6,max-min)*255);
+  mossHeightCache.set(key,rgba);
+ }
+ return mossHeightCache.get(key);
+}
+// 枝のメッシュ wood に付く苔。args の先頭は mossBarkField の引数（高さの配列をそのまま渡してもよい）
+function mossOn(wood,[bark,...rest]){
+ return buildOpaqueMoss(wood,bark.name?mossBarkField(bark):bark,...rest);
+}

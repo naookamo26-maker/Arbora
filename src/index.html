@@ -6,6 +6,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Arbora</title>
 <meta name="claude:search" content="ブラウザで動く手続き型の樹木生成ツール。Space Colonization法で枝の骨格を伸ばし、パイプモデルで太さを決め、黄金角で葉を並べた3Dの木をその場で生成する。スライダーで樹冠の形や枝ぶり、葉の量、風の揺れを調整でき、回転・ズームで確認してFBXで書き出せる。three.jsのプロシージャルツリー、植生ジェネレーター。">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+<!-- 本体の JS を読み終える前に、three.js と、最初の画面に出る地面と空の画像を読み始める（オフライン版では外す） -->
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js">
+<link rel="preload" as="fetch" crossorigin href="surface/ground-grass.jpg">
+<link rel="preload" as="fetch" crossorigin href="surface/sky-clear-display.jpg">
+<link rel="preload" as="fetch" crossorigin href="ground/neutral-soil.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -104,12 +116,6 @@
   <form method="dialog"><button class="main">閉じる</button></form>
 </dialog>
 
-<script type="importmap">
-{"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-}}
-</script>
 <script type="module">
 <!-- build:script -->
 </script>

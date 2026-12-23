@@ -21,7 +21,7 @@
   JS はつなげて1つの <script type="module"> になるので、ファイル同士は同じスコープを共有する
   （import / export は使わない）。ファイルの順番がそのまま実行順。
   131-mesh-worker.js の MESH_WORKER の行には、枝のメッシュを作る Worker のソース
-  （three.js ＋ src/js の 01x〜08x と 125（苔の形）＋ src/worker/mesh.js）を文字列で埋め込む。
+  （three.js ＋ src/js の 01x〜08x・099（樹皮の画像）・125（苔の形）＋ src/worker/mesh.js）を文字列で埋め込む。
   01x〜08x には画面（document・scene など）に触る処理を置かないこと（Worker で動かすため）。
 
 オフライン版の決まりごと（Teams などの埋め込み表示で動かすため。変えないこと）:
@@ -41,11 +41,11 @@ WORKER_MARK = 'const MESH_WORKER = null; // build:mesh-worker\n'
 
 
 def mesh_worker(three=None, embedded='', packed=None):
-    # 枝のメッシュを作る Worker のソース（131-mesh-worker.js）。画面に依存しない 01x〜08x・125 の生成処理と
+    # 枝のメッシュを作る Worker のソース（131-mesh-worker.js）。画面に依存しない 01x〜08x・099・125 の生成処理と
     # src/worker/mesh.js をつなげる。本体は three に CDN の URL を入れ、読み込み方は実行時に選ぶ
     # （モジュール Worker で import、だめなら three.js を取ってきて通常の Worker に埋め込む）。
     # オフライン版は three.js を埋め込んだ通常の Worker。
-    core = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')) if re.match(r'0[1-8]|125', p.name))
+    core = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')) if re.match(r'0[1-8]|099|125', p.name))
     w = {'src': embedded + core + (SRC / 'worker/mesh.js').read_text()}
     if three: w = {'three': three, **w}
     if packed: w['packed'] = packed
@@ -110,7 +110,6 @@ def build_offline(src):
     imp = {
       "import * as THREE from 'three';": '',
       "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';": 'const { OrbitControls } = __ADD.orbit;',
-      "import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';": 'const { LightProbeGenerator } = __ADD.probe;',
     }
     for k, v in imp.items():
         assert code.count(k) == 1, k; code = code.replace(k, v)
@@ -128,11 +127,12 @@ def build_offline(src):
       + 'window.__GROUNDTEX__ = ' + json.dumps(groundtex) + ';\n'
       + 'window.__BARKTEX__ = ' + json.dumps(barktex) + ';\n'
       + f'const THREE = (()=>{{{three_body}\nreturn {three_obj};}})();\n'
-      + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ', probe: ' + addon(J / 'lights/LightProbeGenerator.js') + ' };\n'
+      + 'const __ADD = { orbit: ' + addon(J / 'controls/OrbitControls.js') + ' };\n'
       + '(async () => {\n' + code + '\n})();\n')
     bundle = bundle.replace('</script', '<\\/script')
     im = re.search(r'<script type="importmap">.*?</script>\n?', src, re.S)
     out = src[:im.start()] + src[im.end():main.start()] + '<script>\n' + bundle + '</script>' + src[main.end():]
+    out = re.sub(r'<!-- 本体の JS を.*?-->\n(<link rel="(modulepreload|preload)"[^>]*>\n)+', '', out)
     out = re.sub(r'<link rel="preconnect" href="https://fonts.googleapis.com">\n?', '', out)
     out = re.sub(r'<link href="https://fonts.googleapis.com/[^"]*" rel="stylesheet">\n?', '', out)
     return out

@@ -1,11 +1,12 @@
 /* ---------- 枝のメッシュを作る Worker ----------
-   build.py が、three.js・src/js の 01x〜08x と 125（画面に依存しない生成の処理）・このファイルをつなげて
+   build.py が、three.js・src/js の 01x〜08x と 099・125（画面に依存しない生成の処理）・このファイルをつなげて
    Worker のソースにする（131-mesh-worker.js の MESH_WORKER）。
    受け取る：骨格（generate の結果。rig と関数は含まない）と P の値。
    返す：buildBranches → woodRenderUV のジオメトリと、buildBranches が木に足す値。
    moss の依頼では、直前に作った枝のメッシュから苔のメッシュを作って返す。
    preview の依頼（132-tree-preview.js）では P の値だけを受け取り、generate の骨格を
    節間ごとの円柱の行列（16個ずつ）にして返す。成長の結果は Worker の中に残るので、2回目からは速い。
+   grow の依頼（131 の growTree）では本番の骨格と葉の配置を、paint の依頼（100 の paintPictures）では加工した画像の画素を返す。
    thumb の依頼（165-candidates.js）では、候補の小さな絵のための2Dの線と葉の点を返す。
    絵は2回に分けて返す。先に年ごとの形の履歴を省いた粗い絵、次に仕上げた絵とその骨格（選んだときに本体がそのまま使う）。 */
 postMessage({ ready: true });
@@ -16,6 +17,19 @@ function previewOf(id, p, leaf){
   // 葉・花：本番と同じ配置（leaf が false なら葉は出さない）
   const leaves = leaf ? leafCardMatrices(leafMatrices(t, Q)) : new Float32Array(0);
   postMessage({ id, preview: true, ...skeleton, leaves }, [skeleton.matrices.buffer, leaves.buffer]);
+}
+// 本番の木の骨格（131 の growTree）。簡易表示の円柱と葉の配置も一緒に作り、画面側の計算を減らす
+function growOf(id, p, leaf){
+  Object.assign(P, p);
+  const Q = derive(P), tree = generate(Q), skeleton = skeletonMatrices(tree, Q), pack = leaf ? packLeaves(leafMatrices(tree, Q)) : null;
+  postMessage({ id, tree, ...skeleton, pack }, [skeleton.matrices.buffer, ...(pack ? [pack.m, pack.node, pack.cid, pack.cn].map(a => a.buffer) : [])]);
+}
+// 樹皮・苔の画像の加工（099-young-bark.js）。canvas は送れないので画素にして返す
+function paintOf({ id, paint, name, images }){
+  const sets = (paint === 'bark' ? paintBark(name, images) : paintMoss(name, images)), size = 1024, buffers = [];
+  for (const image of Object.values(images)) image?.close?.();
+  const pixels = c => { const { data } = paintOn(c).getImageData(0, 0, size, size); buffers.push(data.buffer); return data; };
+  postMessage({ id, size, sets: sets.map(s => Object.fromEntries(Object.entries(s).map(([k, c]) => [k, c && pixels(c)]))) }, buffers);
 }
 /* 候補の一覧（165-candidates.js）：P の値（シード違い）で骨格を作り、小さな絵のための2Dの線と葉の点を返す。
    粗い絵を作った成長の結果は run（一覧を並べ直すたびに変わる番号）の間だけ控え、仕上げではその続きから作る。
@@ -79,12 +93,17 @@ onmessage = e => {
     try { previewOf(id, p, e.data.leaf); } catch (err) { postMessage({ id, preview: true, error: String((err && err.stack) || err) }); }
     return;
   }
+  if (e.data.grow || e.data.paint) {
+    try { if (e.data.grow) growOf(id, p, e.data.leaf); else paintOf(e.data); }
+    catch (err) { postMessage({ id, error: String((err && err.stack) || err) }); }
+    return;
+  }
   if (e.data.moss) {
     try {
       const wood = mossWood?.id === e.data.of ? mossWood.wood : null;
       mossWood = null;
       if (!wood) throw Error('枝のメッシュの控えがない');
-      const { geo, buffers } = packGeometry(buildOpaqueMoss(wood, ...e.data.moss));
+      const { geo, buffers } = packGeometry(mossOn(wood, e.data.moss));
       postMessage({ id, geo }, [...buffers]);
     } catch (err) { postMessage({ id, error: String((err && err.stack) || err) }); }
     return;

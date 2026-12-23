@@ -304,7 +304,7 @@ function scatterPatch(mat){
       vec4 barkTexel(sampler2D m,vec2 uv){
         if(uScatter<.5) return texture2D(m,uv);
         vec2 gx=dFdx(uv), gy=dFdy(uv);
-        float n=7.0*barkPatch(vBarkAt*1.9+40.0), i=floor(n), t=smoothstep(.40,.60,n-i);
+        float n=9.0*barkPatch(vBarkAt*2.9+40.0), i=floor(n), t=smoothstep(.40,.60,n-i);
         vec4 a=textureGrad(m,uv+fract(i*vec2(.381,.617)),gx,gy);
         return t<=0.0 ? a : mix(a,textureGrad(m,uv+fract((i+1.0)*vec2(.381,.617)),gx,gy),t);
       }\n`;
