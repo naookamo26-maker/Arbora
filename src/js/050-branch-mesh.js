@@ -177,6 +177,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     const dry=T.deadWood?.has(s);
     const fracture=wound || (dry && !T.kids[nodeOf.get(last)].length ? {year:T.deadWood.get(s)} : null);
     const wear=T.deadWear?.get(s);   // 枯れ枝の風化（0：枯れた直後、1：樹皮が落ちた銀灰色の木部）
+    const fresh=T.sprouts?.has(nodeOf.get(last));   // 萌芽（aUV2 の第1成分を -9 にして、苔を付けない印にする）
     const endWear=wear??(wound && p.veteran==='age' ? THREE.MathUtils.smoothstep(p.age-wound.year,0,12) : 0);
     const cutRadius=rs[rs.length-1];
     pts.push(last.clone().addScaledVector(dirEnd, prune ? cutRadius*.01 : fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
@@ -711,6 +712,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
             nor[o] = mx / ml; nor[o+1] = my / ml; nor[o+2] = mz / ml;
           }
         } else if(wear!==undefined) uv2.push(i<2 ? 0 : 9,wear,0);
+        else if(fresh) uv2.push(-9,0,0);
         else uv2.push(0, 0, 0);
         skI.push(sk[0], sk[1], 0, 0); skW.push(1 - sk[2], sk[2], 0, 0);
       }

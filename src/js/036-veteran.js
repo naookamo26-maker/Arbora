@@ -64,6 +64,13 @@ function extendWood(T,deadWood){
       else b.set(key==='rad'?radii:next,T[key].length);
       T[key]=b;
     }
+    // 小枝の塊（049）は節ごとの値なので、足した節も親と同じ塊に入れる
+    if(T.masses){
+      const {weight,id}=T.masses, w=new Float32Array(T.n).fill(1), k=new Int32Array(T.n);
+      w.set(weight); k.set(id);
+      for(let i=id.length;i<T.n;i++) k[i]=k[T.par[i]];
+      Object.assign(T.masses,{weight:w,id:k});
+    }
   }
   return {add,finish,radiusOf:j=>radii[j-live]};
 }

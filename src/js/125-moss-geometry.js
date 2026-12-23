@@ -66,7 +66,8 @@ function addShell(th,end){
  function clip(poly,edge,sign){let result=[];for(let i=0;i<poly.length;i++){let a=poly[i],b=poly[(i+1)%poly.length],va=(a.w-edge)*sign,vb=(b.w-edge)*sign;if(va>=0)result.push(a);if((va<0&&vb>=0)||(va>=0&&vb<0)){let p=mixV(a,b,va/(va-vb));p.w=edge;result.push(p)}}return result}
  for(let i=0;i<ids.length;i+=3){
   const a=ids[i],b=ids[i+1],c=ids[i+2],mn=Math.min(pA.getY(a),pA.getY(b),pA.getY(c)),mx=Math.max(pA.getY(a),pA.getY(b),pA.getY(c));if(mn>Math.min(maxHeight,.30+1.05*spread)||mx<.01)continue;
-  if(rot&&[a,b,c].some(i=>rot.getZ(i)>.5&&Math.hypot(rot.getX(i),rot.getY(i))<1.25))continue;   // 腐朽した空洞の内側は、苔や地衣類でふさがない
+  // 腐朽した空洞の内側はふさがない。若い萌芽（x=-9）と、樹皮の落ちる枯れ枝（x=9）にも付けない
+  if(rot&&[a,b,c].some(i=>rot.getZ(i)>.5 ? Math.hypot(rot.getX(i),rot.getY(i))<1.25 : Math.abs(rot.getX(i))>5))continue;
   const tri=[sv(a),sv(b),sv(c)];if(tri.every(v=>v.w<th)||tri.every(v=>v.w>=end))continue;
   const poly=clip(clip(tri,th,1),end,-1);if(poly.length<3)continue;
   const u=add(poly[0]);for(let k=1;k<poly.length-1;k++){const v=add(poly[k]),w=add(poly[k+1]);if(u!==v&&u!==w&&v!==w){const e=new THREE.Vector3().fromArray(pos,3*v).sub(new THREE.Vector3().fromArray(pos,3*u)),f=new THREE.Vector3().fromArray(pos,3*w).sub(new THREE.Vector3().fromArray(pos,3*u));if(e.cross(f).lengthSq()>1e-15)ind.push(u,v,w)}}

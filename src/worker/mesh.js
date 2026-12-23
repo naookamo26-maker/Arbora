@@ -54,7 +54,7 @@ function thumbOf({ id, p, leaf, run, rough }){
 let mossWood = null;
 function keepForMoss(id, g){
   const wood = new THREE.BufferGeometry();
-  for (const k of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'aA', 'aB']) if (g.attributes[k]) wood.setAttribute(k, g.attributes[k].clone());
+  for (const k of ['position', 'normal', 'uv', 'aUV2', 'skinIndex', 'skinWeight', 'aA', 'aB']) if (g.attributes[k]) wood.setAttribute(k, g.attributes[k].clone());
   if (g.index) wood.setIndex(g.index.clone());
   mossWood = { id, wood };
 }
