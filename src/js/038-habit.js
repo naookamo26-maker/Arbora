@@ -61,13 +61,14 @@ function shapeHabit(T,p){
     if(pine){
       // 幹は個体固有の向きに緩く偏り、数年分の伸長で向きを戻す。
       if(level===0){
-        const sway=age*p.trunkBend*(0.18+0.37*Math.sin(h*0.64+phase)+0.12*Math.sin(h*1.21-phase));
-        edge.x+=Math.cos(phase)*sway;
-        edge.z+=Math.sin(phase)*sway;
+        const sway=age*swayOf(p)*(0.37*Math.sin(h*0.64+phase)+0.12*Math.sin(h*1.21-phase));
+        const lean=age*leanOf(p), way=leanDir(p,phase);
+        edge.x+=Math.cos(phase)*sway+Math.cos(way)*0.18*lean;
+        edge.z+=Math.sin(phase)*sway+Math.sin(way)*0.18*lean;
         // 樹冠上部では芯の伸長が鈍り、側方へ流れる。
         const top=age*smooth(h,0.58*p.H,0.92*p.H);
-        edge.x+=Math.cos(phase+1.2)*top*0.36*p.trunkBend;
-        edge.z+=Math.sin(phase+1.2)*top*0.36*p.trunkBend;
+        edge.x+=Math.cos(way+1.2)*top*0.36*leanOf(p);
+        edge.z+=Math.sin(way+1.2)*top*0.36*leanOf(p);
         scale=1-0.16*age-0.20*top;
       }else{
         // 下枝は自重で水平に近づき、当年枝は上を向く。
@@ -128,8 +129,8 @@ function shapeHabit(T,p){
       }
     }else if(!level){
       // 低い幹は株ごとに異なる向きへ傾く。
-      const lean=age*p.trunkBend*smooth(h,0,1.8)*.38;
-      const twist=phase+0.43*h;
+      const lean=age*leanOf(p)*smooth(h,0,1.8)*.38;
+      const twist=leanDir(p,phase)+0.43*h;
       edge.x+=Math.cos(twist)*lean*1.45;
       edge.z+=Math.sin(twist)*lean*1.45;
     }else{
@@ -217,11 +218,11 @@ function shortenPineSnags(T,p){
 
 // 下幹が一方向へ傾いた後に芯を立て直す。横枝は付け根と同じだけ移動する。
 function bendOldPine(T,p){
-  const bend=p.trunkBend??1;
+  const bend=leanOf(p);
   const amount=THREE.MathUtils.smoothstep(p.age,12,64)*(bend<=1 ? bend : 1+0.25*(bend-1));
   if(!amount || p.crown || p.sim?.tc) return;
   const {px,py,pz,par,order,dx,dy,dz}=T;
-  const R=rng(p.seed*731+97), angle=R()*Math.PI*2;
+  const R=rng(p.seed*731+97), angle=leanDir(p,R()*Math.PI*2);
   const x=Math.cos(angle), z=Math.sin(angle);
   const height=py.reduce((h,y)=>Math.max(h,y),0);
   const span=height*(.44+.12*R()), shift=span*(.18+.1*R());
