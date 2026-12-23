@@ -190,6 +190,8 @@ function generate(p, quick = false){
     const old=THREE.MathUtils.smoothstep(p.age,35,70);
     unhookLimbs(tree,.85*old,1.04,1.2,10);
     gatherCrown(tree,.8*old,p.sim?.forkH||0,.5);   // 伸びた枝で1本だけ梢が離れるので、もう一度輪郭へ寄せる
+    balanceCherry(tree,p);
+    fillCherryCrown(tree,p);
     taperCherry(tree,old);
   }
   if(p.species==='マツ') dropBareTwigs(tree,p);

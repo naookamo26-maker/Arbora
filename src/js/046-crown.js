@@ -302,6 +302,123 @@ function fitCherry(T,p){
   for(let i=0;i<n;i++) rad[i]*=1+(girth-1)*smooth(rad[i]/R,.04,.4);
 }
 
+// 桜の樹冠の偏りを直す。1方向へだけ横に長く伸びた大枝を、付け根からの向きを保ったまま縮め、短い側は少し伸ばす。
+// 枝先のある向きごとの届く距離の中央値と、調査データの枝張りを目安にする。地面近くまで垂れた枝先は、頭の高さほどへ持ち上げる。
+function balanceCherry(T,p){
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(p.age,15,40);
+  if(!amount) return;
+  const {n,px,py,pz,par,cont,dx,dy,dz,kids}=T, bins=36, level=p.sim.forkH*.9;
+  const trunk=new Uint8Array(n); let fork=0;
+  for(let i=0;i>=0;i=cont[i]){ trunk[i]=1; fork=i; if(py[i]>=level) break; }
+  const ox=px[fork], oz=pz[fork], sum=new Float64Array(bins), count=new Float64Array(bins);
+  const turn=(x,z)=>(Math.atan2(z,x)/(2*Math.PI)+1)*bins;
+  for(let i=1;i<n;i++) if(!kids[i].length){
+    const x=px[i]-ox, z=pz[i]-oz, r=Math.hypot(x,z), a=turn(x,z);
+    for(let k=0;k<bins;k++){
+      const d=((k+.5-a)%bins+1.5*bins)%bins-bins/2, w=Math.exp(-d*d/6);   // 幅は約17度
+      sum[k]+=w*r**8; count[k]+=w;
+    }
+  }
+  const reach=Array.from(sum,(v,k)=>count[k]>2 ? (v/count[k])**.125 : 0), some=reach.filter(v=>v).sort((a,b)=>a-b);
+  if(some.length<4) return;
+  const usual=some[some.length>>1], real=(.2058*p.age+3.17)/2;   // real：実測の枝張り（半分）
+  const far=THREE.MathUtils.clamp(1.08*usual,1.05*real,1.25*real), near=.85*Math.max(usual,real);
+  const scale=reach.map(v=>!v ? 1 : v>far ? (far+.2*(v-far))/v : v<near ? Math.min(1.18,near/v) : 1);
+  const X=px.slice(), Y=py.slice(), Z=pz.slice();
+  for(let i=1;i<n;i++){
+    if(trunk[i]) continue;
+    const x=X[i]-ox, z=Z[i]-oz, r=Math.hypot(x,z), a=turn(x,z)-.5, k=Math.floor(a), t=a-k;
+    const f=scale[(k+bins)%bins]*(1-t)+scale[(k+1)%bins]*t, w=1+(f-1)*amount*smooth(r,.4,2.5);
+    px[i]=ox+x*w; pz[i]=oz+z*w;
+    if(Y[i]<3.2) py[i]=Y[i]+amount*smooth(r,1,2.5)*(3.2-1.3*(1-Math.exp((Y[i]-3.2)/1.3))-Y[i]);
+  }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
+// 桜の樹冠の空きを埋める。大枝が外へ開くと、中央が空いて樹冠が左右の傘に割れて見えるため、
+// 丸い傘形の面の上で枝先のない所を探し、下の大枝から上へ伸びる枝を、同じ木の側枝を写して足す。
+function fillCherryCrown(T,p){
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(p.age,24,42);
+  if(!amount) return;
+  const {n,px,py,pz,par,cont,kids,dx,dy,dz,broken}=T, level=p.sim.forkH*.9;
+  const low=new Uint8Array(n); let fork=0;
+  for(let i=0;i>=0;i=cont[i]){ low[i]=1; fork=i; if(py[i]>=level) break; }
+  const ends=[], count=new Int32Array(n).fill(1), whole=new Uint8Array(n).fill(1), far=Int32Array.from({length:n},(_,i)=>i), reach=new Float64Array(n);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], l=reach[i]+Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]);
+    if(!kids[i].length) ends.push(i);
+    if(broken?.has(i)) whole[i]=0;
+    count[q]+=count[i]; whole[q]&=whole[i];
+    if(l>reach[q]){ reach[q]=l; far[q]=far[i]; }
+  }
+  if(ends.length<30) return;
+  const part=(list,u)=>list.sort((x,y)=>x-y)[Math.floor(u*(list.length-1))];
+  const cx=ends.reduce((v,i)=>v+px[i],0)/ends.length, cz=ends.reduce((v,i)=>v+pz[i],0)/ends.length;
+  const top=part(ends.map(i=>py[i]),.95), wide=part(ends.map(i=>Math.hypot(px[i]-cx,pz[i]-cz)),.9), base=py[fork];
+  // 側枝の写し元：折れ口のない、ほどよい大きさの枝
+  const donors=[];
+  for(let i=1;i<n;i++){
+    const q=par[i], span=Math.hypot(px[far[i]]-px[q],py[far[i]]-py[q],pz[far[i]]-pz[q]);
+    if(cont[q]!==i && whole[i] && count[i]>=25 && count[i]<=600 && span>.8*reach[i]) donors.push({root:i,span});
+  }
+  if(!donors.length) return;
+  const pick=rng(p.seed*53+19), goals=[[0,0]], turn=pick()*6.283;
+  for(const [r,m] of [[.36,6],[.66,10]]) for(let k=0;k<m;k++) goals.push([r*wide,turn+r*9+k*2*Math.PI/m]);
+  const usual=ends.length*.24**2, spots=ends.map(i=>[px[i],py[i],pz[i]]), used=[], add=[];
+  for(const [r,a] of goals){
+    const x=cx+r*Math.cos(a), z=cz+r*Math.sin(a), y=base+1.16*(top-base)*Math.sqrt(1-.85*(r/wide)**2);
+    let near=0;
+    for(const v of spots) if(v[1]>base+.6*(y-base) && Math.hypot(v[0]-x,v[2]-z)<.24*wide) near++;
+    const empty=1-smooth(near/usual,.2,.7), u=[pick(),pick(),pick()];
+    if(empty<.15) continue;
+    let at=-1, best=1e9;
+    for(let i=1;i<n;i++){
+      if(low[i] || T.rad[i]<.04 || broken?.has(i) || cont[i]<0) continue;
+      const ex=x-px[i], ey=y-py[i], ez=z-pz[i], l=Math.hypot(ex,ey,ez);
+      if(l<.18*wide || l>.8*wide || ey<.35*l || used.some(j=>Math.hypot(px[i]-px[j],py[i]-py[j],pz[i]-pz[j])<.7)) continue;
+      // 親の枝の向きから30〜70度開く所を選ぶ
+      const c=(ex*dx[i]+ey*dy[i]+ez*dz[i])/l, score=l+wide*(1.2*Math.max(0,c-.85)+.5*Math.max(0,.3-c));
+      if(score<best){ best=score; at=i; }
+    }
+    if(at<0) continue;
+    const to=[x-px[at],y-py[at],z-pz[at]], l=Math.hypot(...to)*(.92+.2*u[0]);
+    // 長さが合い、小枝の多い枝を選ぶ
+    const fit=d=>Math.abs(Math.log(d.span/l))+.5*Math.max(0,Math.log(220/count[d.root]));
+    const like=donors.slice().sort((d,e)=>fit(d)-fit(e)).slice(0,5), donor=like[Math.floor(u[1]*like.length)];
+    used.push(at);
+    add.push({at,to,root:donor.root,size:THREE.MathUtils.clamp(l/donor.span,.6,1.7)*(.45+.55*amount)*(.75+.25*empty)});
+    for(let k=0;k<usual;k++) spots.push([x,y,z]);
+  }
+  if(!add.length) return;
+  const rad=Array.from(T.rad), next=Array.from(cont), fill=[];
+  for(const [m,{at,to,root,size}] of add.entries()){
+    const a=par[root], e=far[root], v=[px[e]-px[a],py[e]-py[a],pz[e]-pz[a]], map=new Map([[a,at]]);
+    // 方位を合わせてから、水平な軸のまわりに起こす。小枝の上下は保たれる
+    const yaw=Math.atan2(to[2],to[0]), own=Math.atan2(v[2],v[0]), lift=Math.atan2(to[1],Math.hypot(to[0],to[2]))-Math.atan2(v[1],Math.hypot(v[0],v[2]));
+    const c0=Math.cos(own), s0=Math.sin(own), c1=Math.cos(lift), s1=Math.sin(lift), c2=Math.cos(yaw), s2=Math.sin(yaw);
+    const spin=(x,y,z)=>{ const f=x*c0+z*s0, g=z*c0-x*s0, h=f*c1-y*s1; return [h*c2-g*s2,f*s1+y*c1,h*s2+g*c2]; };
+    const thick=Math.min(size**.9,.6*rad[at]/rad[root]);
+    for(let i=root;i<n;i++){
+      if(!map.has(par[i])) continue;
+      if(i!==root && par[i]===a) continue;
+      const k=px.length, q=map.get(par[i]), [x,y,z]=spin((px[i]-px[a])*size,(py[i]-py[a])*size,(pz[i]-pz[a])*size), d=spin(dx[i],dy[i],dz[i]);
+      map.set(i,k); fill[k]=m+1;
+      px.push(px[at]+x); py.push(py[at]+y); pz.push(pz[at]+z); dx.push(d[0]); dy.push(d[1]); dz.push(d[2]);
+      par.push(q); kids[q].push(k); kids.push([]); next.push(-1);
+      rad.push(rad[i]*(1+(thick-1)*smooth(rad[i],.006,.02)));
+      T.order.push(T.order[i]); T.young.push(T.young[i]); T.light?.push(T.light[i]);
+    }
+    for(const [i,k] of map) if(i!==a && next[i]>=0) next[k]=map.get(next[i]);
+  }
+  T.n=px.length;
+  T.fill=Uint8Array.from({length:T.n},(_,i)=>fill[i]||0);   // 足した枝の番号。小枝の塊（049）が使う
+  T.rad=T.rad.constructor.from(rad); T.cont=cont.constructor.from(next); T.tips=new Int32Array(T.n);
+  for(let i=T.n-1;i>=0;i--){ if(!kids[i].length) T.tips[i]=1; if(i) T.tips[par[i]]+=T.tips[i]; }
+}
+
 // 桜の老木の大枝を、先へ向けてなだらかに細らせる。先に残る枝の長さに見合う太さを超えた分を削る。
 // 小枝の落ちた老木では、葉の多かった頃の太さのまま先近くまで続き、そこから急に細い枝へ変わって見えるため。
 function taperCherry(T,amount){
