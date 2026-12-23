@@ -31,7 +31,8 @@ a.fromBufferAttribute(pos,ix[i]);if(a.y<.5)continue;b.fromBufferAttribute(pos,ix
 counts[0]++;if(area<5)counts[1]++;if(area<20)counts[2]++;if(area<60)counts[3]++;if(area<1)counts[4]++}
 console.log(ix.length/3,start,counts)
 assert.ok(counts[0]>0 && counts[3]/counts[0]<.06);
-// マツ7の主枝同士が交差していた範囲。辺を共有しない面の貫通を検査。
+// マツ7の主枝が集まる範囲全体。一体の面の、辺を共有しない面の貫通を検査。
+// 差し込む小枝は付け根が親の面を貫くのが正しいので、一体の面だけを見る。
 function crossings(pos,ix,area){
   const ray=new THREE.Ray(),hit=new THREE.Vector3(),faces=[];
   function pierces(a,b){
@@ -63,8 +64,8 @@ function crossings(pos,ix,area){
   }
   return [faces.length,count];
 }
-const [faces,hits]=crossings(pos,ix,new THREE.Box3(new THREE.Vector3(.82,4.05,-4.75),new THREE.Vector3(2,5.05,-3.65)));
-assert.ok(faces>1000);
+const [faces,hits]=crossings(pos,ix.subarray(start),new THREE.Box3(new THREE.Vector3(-3,2.5,-6),new THREE.Vector3(3,6.5,3)));
+assert.ok(faces>40000);
 assert.equal(hits,0);
 // 地際から最初の主枝まで。板状変位で枝股の向かい合う面を突き抜けない。
 const [baseFaces,baseHits]=crossings(pos,ix.subarray(start),new THREE.Box3(
