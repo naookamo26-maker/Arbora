@@ -788,7 +788,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       continue;
     }
     if(reverseUV) for(let k=base*2;k<uvs.length;k++) uvs[k]=-uvs[k];
-    const chain={base,S1,dome,parent:chainOf[parent],center:[T.px[parent],T.py[parent],T.pz[parent]],r:T.rad[s],R:T.rad[parent],outward:slim && onTrunk[parent],idx:[idx.length,0]};
+    const chain={base,S1,dome,last:pts.length-1,parent:chainOf[parent],center:[T.px[parent],T.py[parent],T.pz[parent]],r:T.rad[s],R:T.rad[parent],outward:slim && onTrunk[parent],idx:[idx.length,0]};
     for(let node=s;node>=0;node=T.cont[node]) chainOf[node]=chain;
     loose.push(chain);
     for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < seg; j++) {

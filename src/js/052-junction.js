@@ -965,7 +965,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       for(let pass=0;pass<2;pass++) relax(pos,.3,local);
     }
   }
-  if(trunk.slim){ slimStem(grids,pos,idx,start,blend); easeFolds(pos,idx,start,blend,2.4*trunk.rs[0]); }
+  if(trunk.slim){ slimStem(grids,pos,idx,start,blend); easeFolds(pos,idx,start,blend,grids); }
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -1199,7 +1199,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   // 樹皮を変位した後に細長い面が折り返す場合だけ、共有辺の両端をならす。
   if(trunk.barkName==='sakura') relaxBarkFolds(pos,idx,active,mask);
   // 枝の間の細い股では、向かい合う面の樹皮どうしがぶつかる。幹の樹皮の段はそのまま残す。
-  if(trunk.slim && forks.length) easeFolds(pos,idx,start,new Set(),Math.min(...forks.map(f=>f.origin.y))-.5*R);
+  if(trunk.slim && forks.length) easeFolds(pos,idx,start,new Set(),grids);
   for(const i of active){
     const a=idx[i],b=idx[i+1],c=idx[i+2];
     A.fromArray(pos,3*a); B.fromArray(pos,3*b); C.fromArray(pos,3*c);
@@ -1380,9 +1380,18 @@ function supportForks(grids,pos,idx,start,blend,upper){
 
 // 細い枝が何本も同じ所から出る股では、付け根を太さへ戻すときに隣の枝の面とぶつかり、面が折れ込む。
 // 折れた辺の周りの頂点だけを、隣の平均へ寄せて開く。折れていない面には触れない。
-function easeFolds(pos,idx,start,blend,low){
-  const links=new Map(), edges=[], n=pos.length/3, open=new Map();
-  const near=v=>pos[3*v+1]>low;
+// ならすのは幹から主枝が出る股の周りだけで、付け根から離れた枝の断面は動かさない。細い枝は断面の角どうしが
+// もともと急なので、折れと取り違えると、ならすたびに細って途中で切れる。
+function easeFolds(pos,idx,start,blend,grids){
+  const trunk=grids[0], links=new Map(), edges=[], n=pos.length/3, open=new Map();
+  const zones=[], fixed=new Set();
+  for(const g of grids){
+    if(g===trunk || g.root || !g.origin) continue;
+    if(!g.parentLimb) zones.push([g.pts[g.first],2.5*g.radius+2*g.fork.R]);
+    for(let i=g.first;i<=g.last;i++) if(g.pts[i].distanceTo(g.pts[g.first])>(g.parentLimb ? 5 : 6)*g.radius)
+      for(let j=0;j<g.seg;j++) fixed.add(g.at(i,j));
+  }
+  const near=v=>!fixed.has(v) && zones.some(([c,r])=>Math.hypot(pos[3*v]-c.x,pos[3*v+1]-c.y,pos[3*v+2]-c.z)<r);
   for(let i=start;i<idx.length;i+=3){
     const t=[idx[i],idx[i+1],idx[i+2]];
     if(!t.some(near)) continue;
@@ -1411,7 +1420,7 @@ function easeFolds(pos,idx,start,blend,low){
     const next=[];
     for(const [v,w] of soft){
       const ring=links.get(v);
-      if(!ring || pos[3*v+1]<low) continue;
+      if(!ring || !near(v)) continue;
       const m=[0,0,0];
       for(const u of ring) for(let k=0;k<3;k++) m[k]+=pos[3*u+k]/ring.length;
       next.push(v,...m.map((x,k)=>pos[3*v+k]+(x-pos[3*v+k])*w));
