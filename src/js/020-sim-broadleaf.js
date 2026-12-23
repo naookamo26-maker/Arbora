@@ -200,6 +200,10 @@ function simYear(st, p){
     if (i > 0) { const q = T.par[i]; Qn[q] += Qn[i]; nb[q] += nb[i]; cnt[q] += cnt[i]; tipN[q] += tipN[i]; kid[q] = 1; depth[q] = Math.max(depth[q], depth[i] + 1); }
   }
 
+  // 大枝を続けて失った老木は、光の入った所の芽が多く伸びて葉を取り戻す。盛りの頃より枝先が減った分だけ、芽吹きの下限を上げる
+  if (old) st.fullTips = Math.max(st.fullTips || 0, tipN[0]);
+  const lack = old ? THREE.MathUtils.smoothstep(1 - tipN[0] / st.fullTips, 0.08, 0.45) : 0;
+
   // --- 5（先に判定）. 日当たりの悪い側枝を落とす ---
   // 枝下高（幹だけが見える高さ）は樹齢とともに上がる
   // 孤立木で枝が下りてよい高さの下限（樹高とともに上がる）
@@ -401,7 +405,7 @@ function simYear(st, p){
   };
   const cg = [0, 0, 0], tcv = [0, 0, 0, 0];
   const grow = (from, d0, v, ord, newAxis) => {
-    const reach = Math.max(p.maxShoot(y), old * (newAxis ? 0.3 : ord > 1 ? 0.1 : 0));
+    const reach = Math.max(p.maxShoot(y), old * (newAxis ? 0.3 + 0.5 * lack : ord > 1 ? 0.1 + 0.25 * lack : 0));
     const k = Math.min(Math.floor(reach + R()), Math.floor(v + R()));   // 端数は確率で切り上げ（勢いを無駄にしない）
     if (k < 1) return false;
     let j = from, ux = d0[0], uy = d0[1], uz = d0[2], stop = false;
