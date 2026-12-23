@@ -3,7 +3,8 @@
   "private": true,
   "description": "Arbora：ブラウザで動く樹木ジェネレーター",
   "scripts": {
-    "check:quality": "node tools/check-bark.cjs && node tools/check-flower.cjs && node tools/check-uv-checker.cjs && node tools/check-pine-density.cjs && node tools/check-wood.cjs --forks && node tools/check-thin-turns.cjs && node tools/check-thick-turns.cjs && node tools/check-wood-attached.cjs && node tools/check-trunk-balance.cjs && node tools/check-moss.cjs",
+    "check:quality": "node tools/check-all.cjs --quality",
+    "check:all": "node tools/check-all.cjs",
     "build": "python3 tools/build.py",
     "build:main": "python3 tools/build.py --main",
     "serve": "python3 -m http.server 8766 --directory dist"
