@@ -144,7 +144,7 @@ for(const creep of [false,true]) for(const seed of [1,5,7,12,17,42]) for(const R
     });
     if(!r.y0) return;
     if(sway(old)>.8) hooked++;
-    assert.ok(sway(r)<=.8+1e-6,'根が横へ折れている '+seed+' '+R);
+    assert.ok(sway(r)<=(creep ? .4 : .8)+1e-6,'根が横へ折れている '+seed+' '+R);
   });
 }
 assert.ok(hooked>0);
