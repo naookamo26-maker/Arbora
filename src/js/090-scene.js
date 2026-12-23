@@ -5,10 +5,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
-const dark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
-// 背景は晴れた草原で固定（画面の明暗テーマとは独立）
-const HORIZON = new THREE.Color(0xd6e8f6);
-function applyTheme(){ scene.background = HORIZON; } // フォグは使わない
+const HORIZON = new THREE.Color(0xd6e8f6);   // 空の画像を出さないときの背景。画面の明暗テーマとは独立
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 4000);
 camera.position.set(9, 6, 12);
 const controls = new OrbitControls(camera, canvas);
@@ -21,125 +18,62 @@ canvas.addEventListener('pointerdown', e => { controls.zoomToCursor = e.pointerT
 canvas.addEventListener('wheel', () => { controls.zoomToCursor = true; }, { capture: true, passive: true });
 canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // 中ボタンの自動スクロールを止める
 const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6f8f45, 0.15); scene.add(hemi);
-// 環境光：HDRI（実際に撮影した空の明るさの画像）から、空と地面から回り込む光を作る。
-// 軽さを優先し、画素ごとに環境マップを読むのではなく、球面調和（9個の係数）にまとめたライトプローブだけを使う。
-// The background is generated imagery; an inferred linear probe supplies indirect light.
-const HDRIS = { '晴れ時々くもりの空': 'sky-clouds.jpg', '草原の昼': 'sky-meadow.jpg', 'なだらかな丘': 'sky-hills.jpg', '内蔵の空（HDRIなし）': '' };
+// 環境光：空の画像から求めた球面調和（9個の係数）のライトプローブ。画素ごとに環境マップを読むより軽い。
+// 係数は tools/make-daylight.cjs で求めてあり（090-daylight.js の DAYLIGHT）、起動した最初のコマから正しい明るさになる
+// file：背景に出す画像。gain：背景の明るさ（表示だけで、木を照らす光には影響しない）
+const SKIES = {
+  clouds: { file: 'sky-clear-display.jpg', gain: 1.12 },
+  meadow: { file: 'sky-meadow.jpg', gain: 1.30 },
+  hills: { file: 'sky-hills.jpg', gain: 1.30 },
+  builtin: null,
+};
+const HDRIS = { '晴れ時々くもりの空': 'clouds', '草原の昼': 'meadow', 'なだらかな丘': 'hills', '内蔵の空（HDRIなし）': 'builtin' };
 const envProbe = new THREE.LightProbe(); envProbe.intensity = P.envLight; scene.add(envProbe);
-const ENV = { tex: null, rot: 0, status: '', backgroundIntensity: 1 };
-const SKY_BACKGROUND_INTENSITY = { 'sky-clouds.jpg': 1.12, 'sky-meadow.jpg': 1.30, 'sky-hills.jpg': 1.30 };
-// 球に空を描いてキューブマップにし、ライトプローブへまとめる。
-// HDRI の太陽は画面の太陽（影を落とす平行光源）と二重にならないよう明るさを頭打ちにし、
-// 太陽の方角が画面の太陽と合うように回す。地面側は草地の色を半分混ぜる
-const envMat = new THREE.ShaderMaterial({
-  side: THREE.BackSide,
-  uniforms: { sd: { value: new THREE.Vector3(8, 16, 6).normalize() }, map: { value: null }, useMap: { value: 0 }, rot: { value: 0 }, clampL: { value: 4 }, scale: { value: 1 } },
-  vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform vec3 sd; uniform sampler2D map; uniform float useMap, rot, clampL, scale; varying vec3 vP;
-    void main(){
-      vec3 d = normalize(vP); float h = d.y;
-      vec3 zen = vec3(0.20, 0.42, 0.95), hor = vec3(0.85, 0.92, 1.0), grd = vec3(0.30, 0.40, 0.17);
-      vec3 c = h > 0.0 ? mix(hor, zen, pow(h, 0.6)) * 1.35 : mix(vec3(0.55, 0.6, 0.45), grd, smoothstep(0.0, 0.25, -h));
-      float s = max(dot(d, sd), 0.0);
-      c += vec3(1.0, 0.92, 0.78) * (pow(s, 12.0) * 1.6 + pow(s, 3.0) * 0.35) * step(0.0, h);
-      if (useMap > 0.5) {
-        float cr = cos(rot), sr = sin(rot);
-        vec3 q = vec3(cr * d.x - sr * d.z, d.y, sr * d.x + cr * d.z);
-        vec2 uv = vec2(atan(q.z, q.x) * 0.15915494 + 0.5, asin(clamp(q.y, -1.0, 1.0)) * 0.31830989 + 0.5);
-        vec3 e = texture2D(map, uv).rgb;
-        float L = dot(e, vec3(0.2126, 0.7152, 0.0722));
-        if (L > clampL) e *= clampL / L;
-        e *= scale;
-        c = h > 0.0 ? e : mix(e, c, 0.5);
-      }
-      gl_FragColor = vec4(c, 1.0);
-    }`
-});
-const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 64, 32), envMat));
-function updateProbe(){
-  const rt = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });
-  new THREE.CubeCamera(0.1, 100, rt).update(renderer, envScene);
-  Promise.resolve(LightProbeGenerator.fromCubeRenderTarget(renderer, rt)).then(p => { envProbe.sh.copy(p.sh); rt.dispose(); });
-}
-updateProbe();   // HDRI が届くまでは内蔵の空で照らす
-// HDRI の画素から、太陽の方角・明るさの頭打ち・全体の明るさの合わせ込みを求める
-function analyzeHDR(tex){
-  const { width: W, height: H } = tex.image, data = tex.userData.f || tex.image.data, n = W * H, lum = new Float32Array(n);
-  let best = 0, bi = 0;
-  for (let i = 0; i < n; i++) { const L = data[i*4] * 0.2126 + data[i*4+1] * 0.7152 + data[i*4+2] * 0.0722; lum[i] = L; if (L > best) { best = L; bi = i; } }
-  const sample = []; for (let i = 0; i < n; i += 37) sample.push(lum[i]); sample.sort((a, b) => a - b);
-  const clampL = Math.max(0.05, sample[Math.floor(sample.length * 0.985)] * 1.5);
-  // 上半分（空）の平均の明るさを、内蔵の空とおおよそ同じ（約0.9）にそろえる
-  let sum = 0, cnt = 0;
-  for (let y = 0; y < H; y++) { const up = tex.flipY ? (H - 1 - y) / H : y / H; if (up < 0.5) continue; for (let x = 0; x < W; x += 2) { sum += Math.min(lum[y*W + x], clampL); cnt++; } }
-  const scale = 0.9 / Math.max(1e-4, sum / Math.max(1, cnt));
-  // 一番明るい画素の方位（u）を、画面の太陽の方位に合わせる回転角
-  const u = ((bi % W) + 0.5) / W, hdrAz = (u - 0.5) * Math.PI * 2, sunAz = Math.atan2(6, 8);
-  return { clampL, scale, rot: hdrAz - sunAz };
-}
-let hdrReq = 0;
-
-// Keep the generated background in sRGB. A separate linear, exposure-calibrated
-// approximation supplies the probe; direct light and shadows come from the sun light.
-async function imageEnvironment(file){
-  const image=new Image();
-  image.src=surfaceURL(file);
-  await image.decode();
-  const W=512,H=256,c=document.createElement('canvas');c.width=W;c.height=H;
-  const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(image,0,0,W,H);
-  const px=g.getImageData(0,0,W,H).data,f=new Float32Array(W*H*4),h=new Uint16Array(f.length);
-  const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-    const i=4*(y*W+x),j=4*((H-y-1)*W+x);
-    const r=linear(px[i]/255),g=linear(px[i+1]/255),b=linear(px[i+2]/255);
-    const L=.2126*r+.7152*g+.0722*b, gain=1+.80*THREE.MathUtils.smoothstep(L,.28,.89);
-    f[j]=r*gain;f[j+1]=g*gain;f[j+2]=b*gain;f[j+3]=1;
-    for(let k=0;k<4;k++)h[j+k]=THREE.DataUtils.toHalfFloat(f[j+k]);
+// 画像を読み込む。展開は別スレッドで済ませ（createImageBitmap）、GPU へ送るときに画面を止めない。使えない環境では Image のまま返す。
+// flip：上下を反転しておく（ImageBitmap は送るときに反転できない）
+async function loadPicture(url, flip = false){
+  const opt = flip ? { imageOrientation: 'flipY' } : undefined;
+  try {
+    const r = await fetch(url); if (!r.ok) throw new Error(r.status);
+    return await createImageBitmap(await r.blob(), opt);
+  } catch (e) {
+    const image = new Image(); image.src = url; await image.decode();
+    try { return await createImageBitmap(image, opt); } catch (e) { return image; }
   }
-  const tex=new THREE.DataTexture(h,W,H,THREE.RGBAFormat,THREE.HalfFloatType);
-  tex.magFilter=tex.minFilter=THREE.LinearFilter;tex.generateMipmaps=false;tex.userData.f=f;tex.needsUpdate=true;
-  // Use a separate sunny display panorama for the default environment.
-  // Keep the original source for indirect light so changing the visible sky cannot relight the tree.
-  let displayImage=image;
-  if(file==='sky-clouds.jpg'){
-    displayImage=new Image();
-    displayImage.src=surfaceURL('sky-clear-display.jpg');
-    await displayImage.decode();
-  }
-  const background=new THREE.Texture(displayImage);
-  background.wrapS=THREE.RepeatWrapping;
-  background.mapping=THREE.EquirectangularReflectionMapping;
-  background.colorSpace=THREE.SRGBColorSpace;background.needsUpdate=true;
-  return {tex,background};
+}
+const isBitmap = image => typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap;
+// 読み込んだ画像をテクスチャに入れる。大きさが変わるので、送ってあった分は捨てる
+function setPicture(texture, image){
+  texture.dispose();
+  texture.image = image; texture.flipY = !isBitmap(image); texture.needsUpdate = true;
+}
+function skyTexture(image, texture = new THREE.Texture()){
+  if (image) setPicture(texture, image);
+  texture.wrapS = THREE.RepeatWrapping; texture.mapping = THREE.EquirectangularReflectionMapping; texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+// 画像が届くまでの、ぼけた小さな空
+function tinySky(code){
+  const rgb = atob(code), W = 32, H = 16, px = new Uint8Array(W * H * 4).fill(255);
+  for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) px[4 * i + c] = rgb.charCodeAt(3 * i + c);
+  const t = skyTexture(null, new THREE.DataTexture(px, W, H));
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
+let skyReq = 0;
+function setBackground(texture, gain = 1){
+  if (scene.background?.isTexture) scene.background.dispose();
+  scene.background = texture || HORIZON; scene.backgroundIntensity = gain;
 }
 async function setHDRI(name){
-  const file=HDRIS[name],req=++hdrReq;
-  if(!file){envMat.uniforms.useMap.value=0;ENV.status='内蔵の空';updateProbe();applyBackground();return;}
-  ENV.status='読み込み中…';refreshEnvStatus();
-  try{
-    const {tex,background}=await imageEnvironment(file);
-    if(req!==hdrReq){tex.dispose();background.dispose();return;}
-    const a=analyzeHDR(tex);ENV.tex?.dispose();ENV.background?.dispose();
-    ENV.tex=tex;ENV.background=background;
-    // Display exposure only: the light probe continues to use the unmodified image.
-    ENV.backgroundIntensity=SKY_BACKGROUND_INTENSITY[file] ?? 1;
-    envMat.uniforms.map.value=tex;envMat.uniforms.useMap.value=1;
-    envMat.uniforms.rot.value=0;envMat.uniforms.clampL.value=a.clampL;envMat.uniforms.scale.value=a.scale*1.08; // lift diffuse shadow fill without changing the sun or exposure
-    ENV.status=name;
-  }catch(e){
-    if(req!==hdrReq)return;
-    console.warn('Backdrop unavailable',e);
-    envMat.uniforms.useMap.value=0;ENV.status='背景の画像を読み込めませんでした';
-  }
-  updateProbe();applyBackground();refreshEnvStatus();
-}
-let refreshEnvStatus = () => {};
-// 背景に HDRI を出すかどうか（出さないときは従来の空のグラデーション）
-function applyBackground(){
-  const on = P.hdriBg && envMat.uniforms.useMap.value > 0.5 && ENV.tex;
-  if(on){scene.background=ENV.background;scene.backgroundIntensity=ENV.backgroundIntensity;scene.backgroundRotation.set(0,0,0);}
-  else {scene.backgroundIntensity=1;applyTheme();}
-  sky.visible = false;
+  const key = HDRIS[name] ?? 'builtin', light = DAYLIGHT[key], show = SKIES[key], req = ++skyReq;
+  envProbe.sh.fromArray(light.sh);
+  if (!show || !P.hdriBg) { setBackground(null); return; }
+  setBackground(tinySky(light.tiny), show.gain);
+  try {
+    const image = await loadPicture(surfaceURL(show.file), true);
+    if (req === skyReq) setBackground(skyTexture(image), show.gain);
+  } catch (e) { console.warn('Backdrop unavailable', e); }
 }
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
 sun.position.set(8, 16, 6); sun.castShadow = true;
@@ -157,14 +91,6 @@ function fitShadow(top, w){
 }
 sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.025;
 scene.add(sun);
-// 空：天頂の濃い青から地平線の淡い水色へのグラデーション
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-  uniforms: { top: { value: new THREE.Color(0x2f6fdc) }, mid: { value: new THREE.Color(0x7fb0ee) }, bot: { value: HORIZON } },
-  vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; varying vec3 vP; void main(){ float h = max(normalize(vP).y, 0.0); vec3 c = mix(bot, mid, smoothstep(0.0, 0.18, h)); c = mix(c, top, smoothstep(0.18, 0.75, h)); gl_FragColor = vec4(c, 1.0); }'
-}));
-sky.renderOrder = -1; scene.add(sky);
 // 4m四方の草と枯れ葉を一度だけ描く。細い葉はミップマップで遠景に馴染ませる。
 // Opaque image materials are bundled by the offline build; no drawn texture fallback.
 const surfaceMaps=new Map(),surfaceTextures=new Set();
@@ -180,24 +106,25 @@ function surfaceTexture(file,srgb){
  t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
  surfaceMaps.set(key,t);surfaceTextures.add(t);return t;
 }
+// 地面の画像。届くまでは平均の色（color）で塗っておく。地面が黒く見える時間を作らない
+function groundTexture(url, color){
+  const c = document.createElement('canvas'); c.width = c.height = 2;
+  const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 2, 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  loadPicture(url, true).then(image => { setPicture(t, image); invalidate(); }, () => console.warn('Material image unavailable:', url));
+  return t;
+}
 const ground = (() => {
-  const map=surfaceTexture('ground-grass.jpg',true);
-  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  const map=groundTexture(surfaceURL('ground-grass.jpg'),'rgb(108,118,65)');
+  map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
   const g=new THREE.PlaneGeometry(3000,3000);
   g.rotateX(-Math.PI/2);
   const uv=g.attributes.uv;
   for(let i=0;i<uv.count;i++) uv.setXY(i,(uv.getX(i)-0.5)*750,(uv.getY(i)-0.5)*750);
   const material=new THREE.MeshStandardMaterial({map,bumpMap:map,bumpScale:0.006,roughness:1});
-  const radius={value:1},floor={value:new THREE.Texture()},quality={value:1};
+  const radius={value:1},floor={value:groundTexture(window.__GROUNDTEX__ || 'ground/neutral-soil.jpg','rgb(97,87,65)')},quality={value:1};
   material.userData.floorQuality=quality;
-  floor.value.colorSpace=THREE.SRGBColorSpace;floor.value.wrapS=floor.value.wrapT=THREE.RepeatWrapping;
-  material.userData.soilTile={texture:floor.value,fallback:floor.value.image,image:null};
-  const soilImage=new Image();
-  soilImage.onload=()=>{
-    if(soilImage.naturalWidth!==1024 || soilImage.naturalHeight!==1024)return;
-    material.userData.soilTile.image=soilImage;floor.value.image=soilImage;floor.value.needsUpdate=true;
-  };
-  soilImage.src=window.__GROUNDTEX__ || 'ground/neutral-soil.jpg';
   material.userData.soilRadius=radius;
   material.onBeforeCompile=sh=>{
     sh.uniforms.soilRadius=radius;sh.uniforms.forestFloor=floor;sh.uniforms.floorQuality=quality;
@@ -248,9 +175,6 @@ const ground = (() => {
   return mesh;
 })();
 scene.add(ground);
-applyTheme();
-new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
 // 大きさの目安：身長1.7mの人（簡単な形）
 const person = (() => {

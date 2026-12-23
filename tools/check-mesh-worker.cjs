@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path');
 const dir = path.join(__dirname, '../src/js/');
 const code = fs.readdirSync(dir).filter(n => /^0[1-8]/.test(n)).sort().map(n => fs.readFileSync(dir + n, 'utf8')).join('\n');
-const load = () => new Function('THREE', code + '\nreturn {P,derive,generate,buildBranches,woodMaterialGeometry,windRigOf,speciesDefaults,growthFns};')(require('three'));
+const load = () => new Function('THREE', code + '\nreturn {P,derive,generate,buildBranches,woodMaterialGeometry,windRigOf,speciesDefaults,growthFns,leafMatrices,skeletonMatrices};')(require('three'));
 const hash = g => Object.entries(g.attributes).map(([k, a]) => k + a.array.length + ':' + a.array.reduce((s, v, i) => s + v * ((i % 7) + 1), 0).toFixed(3)).join(' ') + ' idx' + g.index.count;
 let ok = true;
 for (const [sp, age] of [['ケヤキ', 25], ['マツ', 30], ['サクラ', 30], ['スギ', 30]]) {
@@ -38,6 +38,18 @@ for (const [sp, age] of [['ケヤキ', 25], ['マツ', 30], ['サクラ', 30], [
       ok &&= same && fine.last === 'done' && first.seg.length > 0;
       console.log('候補', sp, 'シード' + seed, first.last === 'later' ? '粗い絵 → 仕上げ' : '1回で仕上げ', same ? '一致' : '不一致');
     });
+  }
+  // 本番の骨格（grow）も Worker で作る。続けて年を変え、成長の結果を使い回したときも一致するか。葉の配置の数も見る
+  for (const [sp, age] of [['サクラ', 20], ['サクラ', 22], ['ケヤキ', 20], ['マツ', 25], ['スギ', 20]]) {
+    const p = { ...A.P, ...A.speciesDefaults(sp), species: sp, age, seed: 5 };
+    const made = ask({ id: 1, grow: true, p, leaf: true })[0], B = load();
+    Object.assign(B.P, p);
+    const Q = B.derive(B.P), want = B.generate(Q);
+    B.skeletonMatrices(want, Q);   // 簡易表示の根を育てると、木に mainRoots が付く
+    const n = B.leafMatrices(want, Q).length;
+    const same = require('util').isDeepStrictEqual(made.tree, structuredClone(want)) && made.pack.count === n && made.pack.m.length === 16 * n && made.count > 0;
+    ok &&= same;
+    console.log('骨格', sp, age + '年', same ? '一致' : '不一致');
   }
   const p = { ...A.P, ...A.speciesDefaults('スギ'), species: 'スギ', age: 40, seed: 3 };
   Object.assign(A.P, p);

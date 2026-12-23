@@ -1,8 +1,8 @@
 /* ---------- 枝のメッシュを別スレッド（Worker）で作る ----------
    buildBranches と woodRenderUV は時間がかかる（サクラ50年で約8秒）。この間も画面が止まらないように Worker で作る。
-   MESH_WORKER は build.py が埋め込む Worker のソース（src/worker/mesh.js）。本体（three に CDN の URL）では、
-   モジュール Worker で import する → だめなら埋め込んだ three.js（gzip）を展開して通常の Worker に入れる、の順に試す
-   （スマホの Claude アプリ内では、Worker の import も fetch も CDN に届かないため）。オフライン版は埋め込み済み。
+   MESH_WORKER は build.py が埋め込む Worker のソース（src/worker/mesh.js）。本体では、埋め込んだ three.js（gzip）を展開して
+   通常の Worker に入れる → だめなら CDN の three.js をモジュール Worker で import する、の順に試す
+   （埋め込みは通信を待たず、CDN に届かないスマホの Claude アプリ内でも動く）。オフライン版は展開済みのものを埋め込む。
    どれも動かない環境や、src を直接読む検査のときは、これまでどおりこのスレッドで作る。
    結果は同じ（同じ骨格と P から、同じコードで作る）。 */
 const MESH_WORKER = null; // build:mesh-worker
@@ -23,19 +23,13 @@ const startMeshWorker = (() => {
     const W = MESH_WORKER;
     if (!W) return [];
     if (!W.three) return [['埋め込み', async () => ({ src: W.src })]];
-    return [
-      ['モジュール', async () => ({ src: `import * as THREE from '${W.three}';\n` + W.src, module: true })],
-      ['通常', async () => {
-        // 埋め込んだ three.js（gzip＋base64）を展開する。なければ CDN から取る
-        if (W.packed) {
-          const bytes = Uint8Array.from(atob(W.packed), c => c.charCodeAt(0));
-          const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-          return { src: classic(text) + W.src };
-        }
-        const r = await fetch(W.three); if (!r.ok) throw new Error('three.js を取得できない ' + r.status);
-        return { src: classic(await r.text()) + W.src };
-      }],
-    ];
+    const list = [['モジュール', async () => ({ src: `import * as THREE from '${W.three}';\n` + W.src, module: true })]];
+    if (W.packed) list.unshift(['通常', async () => {
+      const bytes = Uint8Array.from(atob(W.packed), c => c.charCodeAt(0));
+      const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      return { src: classic(text) + W.src };
+    }]);
+    return list;
   }
   // 起動して、Worker から「準備できた」の合図が来たら渡す
   // 一度動いた方法は、2回目以降の起動を長めに待つ（生成中や簡易表示の計算中は、スマホだと起動に7秒以上かかることがある。
@@ -68,6 +62,60 @@ const startMeshWorker = (() => {
     return null;
   };
 })();
+/* 骨格・簡易表示・画像の加工を頼む、もう1つの Worker。途中で止めないので、成長の結果が中に残り、続きの計算が速い。
+   ask(依頼) は返事を Promise で返す。頼んだ順に1つずつ処理される。Worker が使えない・止まったときは reject し、以後 broken になる
+   （頼んだ側が、このスレッドで作り直す）。起動に時間がかかるので、ページを開いたらすぐ起動しておく */
+const sideWorker = (() => {
+  let seq = 0, broken = !MESH_WORKER, worker = null;
+  const waiting = new Map();
+  function fail(e){
+    broken = true; worker?.terminate(); worker = null;
+    for (const w of waiting.values()) w.reject(e);
+    waiting.clear();
+  }
+  const ready = broken ? null : startMeshWorker().then(w => {
+    if (!w) { fail(new Error('Worker が使えない')); return; }
+    worker = w;
+    w.onmessage = e => {
+      const w = waiting.get(e.data.id); if (!w) return;
+      waiting.delete(e.data.id);
+      if (e.data.error) w.reject(new Error(e.data.error)); else w.resolve(e.data);
+    };
+    w.onerror = e => { e.preventDefault?.(); fail(new Error(e.message || 'Worker が止まりました')); };
+  });
+  async function ask(message, transfer = []){
+    await ready;
+    if (broken) throw new Error('Worker が使えない');
+    const id = ++seq;
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      try { worker.postMessage({ ...message, id }, transfer); } catch (e) { waiting.delete(id); reject(e); }
+    });
+  }
+  return { ask, get broken(){ return broken; } };
+})();
+// 長い処理の途中で呼ぶ。続けて動いた時間が枠（12〜50ミリ秒）を超えたら、いったん画面に順番を譲る。
+// 描画が重く、譲ってから戻るまでが長い端末ほど枠を広げ、完成が遅れすぎないようにする
+let breathedAt = 0, breathSpan = 12;
+async function breathe(){
+  const left = performance.now();
+  if (left - breathedAt < breathSpan) return;
+  await new Promise(r => setTimeout(r, 0));
+  breathedAt = performance.now(); breathSpan = Math.min(50, Math.max(12, breathedAt - left));
+}
+/* 骨格（generate）と、簡易表示の円柱、葉の配置（packLeaves）をまとめて作る。Worker が使えなければこのスレッドで。
+   戻り値の tree は generate(derive(P)) と同じもの */
+async function growTree(Q){
+  if (!sideWorker.broken) {
+    try {
+      const d = await sideWorker.ask({ grow: true, p: { ...P }, leaf: P.leaves });
+      if (d.tree.growth) growthFns(d.tree.growth);
+      return d;
+    } catch (e) { console.warn('骨格をこのスレッドで作ります', e); }
+  }
+  const tree = generate(Q);
+  return { tree, ...skeletonMatrices(tree, Q), pack: P.leaves ? packLeaves(leafMatrices(tree, Q)) : null };
+}
 const meshBuilder = (() => {
   let worker = null, failed = !MESH_WORKER, seq = 0, job = null;
   // このスレッドで作る。骨格の表示を先に描かせてから始める
@@ -134,10 +182,10 @@ const meshBuilder = (() => {
       });
     });
   }
-  // build で作った枝のメッシュ wood に付く苔（125）。args は buildOpaqueMoss の2つ目以降の引数
+  // build で作った枝のメッシュ wood に付く苔（125）。args は buildOpaqueMoss の2つ目以降の引数で、先頭は mossBarkField の引数
   function moss(wood, ...args){
     return new Promise((resolve, reject) => {
-      const j = job = { id: ++seq, local: () => buildOpaqueMoss(wood, ...args), resolve, reject };
+      const j = job = { id: ++seq, local: () => mossOn(wood, args), resolve, reject };
       if (!worker || kept?.wood !== wood) { job = null; runLocal(j); return; }
       try { worker.postMessage({ id: j.id, of: kept.id, moss: args }); }
       catch (e) { console.error(e); fail(); }

@@ -167,7 +167,7 @@ const rootBtn=K.button(rootEditUI,'主根を編集',()=>{ TC.close(); SK.close()
 /* ---------- 環境 ---------- */
 const sceneUI=UI.mode('scene','環境','地面・風・光・表示を調整します。地面の起伏は根の形に効くので木の設定として保存し、風・光・表示は保存しません。');
 K.toggle(sceneUI,P,'person',{label:'人型（1.7m）',onChange:v=>{person.visible=v;shadowDirty=true;}});
-K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:applyBackground});
+K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:()=>setHDRI(P.hdri)});
 K.select(sceneUI,P,'hdri',{label:'環境光',options:Object.keys(HDRIS),onChange:setHDRI});
 K.slider(sceneUI,P,'envLight',{min:0,max:2,label:'光の強さ',onChange:v=>envProbe.intensity=v});
 // 表示：テクスチャの有無（なしは質感も色も外した無彩色）と、ワイヤーフレーム（面の上に辺の線を重ねる）を別々に切り替える。

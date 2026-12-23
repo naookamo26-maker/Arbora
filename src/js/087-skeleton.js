@@ -101,6 +101,13 @@ function leafCardMatrices(ms){
   ms.forEach((m, i) => a.set(m.elements, i * 16));
   return a;
 }
+// 本番の葉を作る（130 の growLeaves）ための配置。Worker から送れるよう、ただの配列にする
+// m：行列16個ずつ、node：付く節、cid：房の番号、cn：房の法線
+function packLeaves(ms){
+  const n = ms.length, node = new Int32Array(n), cid = new Int32Array(n), cn = new Float32Array(n * 3);
+  ms.forEach((m, i) => { node[i] = m.node; cid[i] = m.cid; cn.set(m.cn, i * 3); });
+  return { count: n, m: leafCardMatrices(ms), node, cid, cn };
+}
 // 候補の一覧（165-candidates.js）の小さな絵に使う、最初の視点から見た2Dの骨格と葉の位置。
 // 横は最初の視点の右向き（人型を置く向き (0.85, 0, -0.55)）、縦は高さ。単位はメートル
 function thumbData(t, Q, withLeaves){
