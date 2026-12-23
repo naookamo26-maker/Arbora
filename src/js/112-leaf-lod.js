@@ -155,6 +155,8 @@ function colorLeaves(){
   const ao = leaves.geometry.attributes.aAO, m4 = new THREE.Matrix4(), cid = leaves.userData.cid;
   // 色ムラは房ごとに決める（葉1枚ずつだと細かなざらつきになる）。葉ごとのムラは少しだけ残す
   const cH = id => { const r = rng(P.seed * 131 + id * 7 + 11); return [r() - 0.5, r() - 0.5, r() - 0.5]; };
+  // ケヤキは房ごとの色の差と日なたの黄みが強いと、近くで黄緑や白っぽい房がまだらに見える。目標モデルに合わせて差を抑える
+  const calm = P.species==='ケヤキ' ? .4 : 1;
   for (let i = 0; i < leaves.count; i++) {
     let t = 0;
     if (ao && P.sunTint > 0) {
@@ -163,9 +165,9 @@ function colorLeaves(){
       t = THREE.MathUtils.clamp((ao.getX(i) - 0.55) * 2.6 + 0.25 * Math.abs(up), -1, 1) * P.sunTint;
     }
     const q = cid ? cH(cid[i]) : [R() - 0.5, R() - 0.5, R() - 0.5], wl = cid ? 0.35 : 0;
-    c.setHSL(hsl.h - 0.035 * Math.max(t, 0) + 0.012 * Math.max(-t, 0) + (q[0] + wl * (R()-0.5)) * P.leafVar * 0.6,
+    c.setHSL(hsl.h - 0.035 * calm * Math.max(t, 0) + 0.012 * calm * Math.max(-t, 0) + (q[0] + wl * (R()-0.5)) * P.leafVar * 0.6 * calm,
       THREE.MathUtils.clamp(hsl.s + 0.06 * t + (q[1] + wl * (R()-0.5)) * P.leafVar, 0, 1),
-      THREE.MathUtils.clamp(hsl.l * (1 + 0.28 * t) + (q[2] + wl * (R()-0.5)) * P.leafVar * 1.5, 0, 1));
+      THREE.MathUtils.clamp(hsl.l * (1 + 0.28 * (.5 + .5 * calm) * t) + (q[2] + wl * (R()-0.5)) * P.leafVar * 1.5 * (.4 + .6 * calm), 0, 1));
     if(P.species==='マツ' || P.species==='スギ'){ c.lerp(base,.45); c.r/=base.r; c.g/=base.g; c.b/=base.b; }   // 葉の色は画像に入っているので、差だけを掛ける。房ごとの明暗は控えめにする
     if(P.species==='サクラ' && P.blossom) c.setRGB(1-0.03*(q[2]+0.5),0.925+q[1]*0.14,0.955+q[1]*0.07+q[2]*0.04);
     if(P.species==='サクラ' && P.blossom && ao){

@@ -219,10 +219,22 @@ function gatherCrown(T,amount,forkH){
     const get=(i,j)=>reach[Math.min(rows-1,Math.max(0,i))*cols+(j%cols+cols)%cols];
     return (get(a,b)*(1-u)+get(a,b+1)*u)*(1-t)+(get(a+1,b)*(1-u)+get(a+1,b+1)*u)*t;
   };
+  // 周り2mほどの枝先の混み具合。1本だけ伸びた枝は、先が輪郭に届いていなくても、葉が少なく突き出して見える
+  const cell=2, near=new Map(), key=(x,y,z)=>((x+512)*1024+y+512)*1024+z+512, spot=i=>[px[i],py[i],pz[i]].map(v=>Math.floor(v/cell));
+  for(let i=1;i<n;i++) if(!kids[i].length){ const k=key(...spot(i)); near.set(k,(near.get(k)||0)+1); }
+  const crowd=new Float64Array(n), tips=new Float64Array(n), all=[];
+  for(let i=1;i<n;i++) if(!kids[i].length){
+    const [x,y,z]=spot(i); let c=0;
+    for(let a=-1;a<2;a++) for(let b=-1;b<2;b++) for(let d=-1;d<2;d++) c+=near.get(key(x+a,y+b,z+d))||0;
+    crowd[i]=c; tips[i]=1; all.push(c);
+  }
+  const usual=all.sort((a,b)=>a-b)[all.length>>1]||1;
+  for(let i=n-1;i>0;i--){ crowd[par[i]]+=crowd[i]; tips[par[i]]+=tips[i]; }
   const move=new Float64Array(3*n);
   for(let i=1;i<n;i++){
     const q=par[i], own=smooth(rad[i],.008,.02);
-    const [r,row,col,x,y,z]=locate(i), limit=at(row,col), s=r/limit;
+    const lone=1-smooth(crowd[i]/tips[i]/usual,.2,.75);
+    const [r,row,col,x,y,z]=locate(i), limit=at(row,col)*(1-.3*lone), s=r/limit;
     const k=own && s>.85 ? amount*((.85+.22*(1-Math.exp(-(s-.85)/.22)))/s-1) : 0;
     const pull=[x*k,y*k,z*k];
     for(let j=0;j<3;j++) move[3*i+j]=move[3*q+j]+own*(pull[j]-move[3*q+j]);
