@@ -138,18 +138,11 @@ assert.deepEqual(cherryBack,pineBack);
 assert.ok(cherryBack.slice(1).every((v,i)=>Math.abs(v-cherryBack[i])<.16));
 console.log('主根の背の起伏・共有輪の固定・隆起の抑制 OK');
 
-// 同じ経路と半径で樹齢だけを変える。主根中央の背以外は固定する。
+// 同じ経路と半径なら、樹齢だけで主根の背を盛り上げない。盛り上げると、幹との境目がくぼむ
 for(const species of ['サクラ','マツ']){
   const young=[],old=[];
   backProfile(species,12,young);
   backProfile(species,50,old);
-  if(species==='マツ') assert.deepEqual(old,young);
-  else{
-    for(let i=0;i<old.length;i++){
-      if(i<48 || i%3!==1 || young[i]<=0 || i>=3*(16+27*17)) assert.equal(old[i],young[i]);
-      else assert.ok(old[i]>=young[i]);
-    }
-    assert.ok(old[3*(16+8*17)+1]>young[3*(16+8*17)+1]+.02);
-  }
+  assert.deepEqual(old,young);
 }
-console.log('サクラの主根の樹齢差・共有輪と土中の維持、マツの断面維持 OK');
+console.log('樹齢だけでは主根の断面が変わらない OK');

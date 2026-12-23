@@ -819,10 +819,6 @@ function appendRoots(T, p, FL, A, sk){
       }
       pts.unshift(center); rs.unshift(rt.rs[0]); nrm.unshift(nrm[0]);
     }
-    // サクラの成木では主根の背を丸くする。接合輪と根の中心線は動かさない。
-    const smooth=THREE.MathUtils.smoothstep;
-    const cherry=ring && !S.rock && p.species==='サクラ'
-      ? smooth(p.age,12,48)*smooth(R0,.08,.27) : 0;
     const child=forks.get(rt.id);
     let forkAlong=0, forkDirection;
     if(child){
@@ -883,10 +879,6 @@ function appendRoots(T, p, FL, A, sk){
         profile[i]=shape*(.39*hump(peak,1.05)-.34*hump(peak+1.22,.86)
           +.31*hump(peak+2.5,1.08)+.10*fork);
       }
-      // 曲がりの急な断面と二股を避け、土に潜る前に元の形へ戻す。
-      const back=cherry ? cherry*smooth(along/R0,0,1.15)*(1-smooth(along/R0,1.5,4.6))
-        *smooth(rs[i]/R0,.12,.36)*smooth(N.y,.55,.95)*(1-.6*fork)
-        *(.55-.15*rt.load)*Math.min(rs[i],.65*R0) : 0;
       const grain=relief*THREE.MathUtils.smoothstep(rs[i],.035,.115)
         *THREE.MathUtils.smoothstep(t,0,1.15)*THREE.MathUtils.smoothstep(fC[i]/Math.max(.001,rs[i]),-1,0);
       for (let j = 0; j <= seg; j++) {
@@ -903,8 +895,6 @@ function appendRoots(T, p, FL, A, sk){
         // 下側：幹の近くで地面より上を通る主根は、断面の下側を地面まで伸ばす（板根。根の下にすき間を作らない。ユーザーの指摘）
         const syj = c >= 0 ? Math.max(0.8, Math.min(syE, (Htop - pts[i].y) / Math.max(1e-3, rr))) : Math.max(1, 1 + (fC[i] / Math.max(1e-3, rr) + 0.2 - 1) * wB * flat);
         let px = pts[i].x + (N.x * c * syj + B.x * sn * sx) * rr, py = pts[i].y + (N.y * c * syj + B.y * sn * sx) * rr, pz = pts[i].z + (N.z * c * syj + B.z * sn * sx) * rr;
-        // 幅と接地線を固定し、側面から中央へ滑らかに高さを足す。
-        if(back && c>0) py+=back*c*c*smooth(S.f(px,py,pz),0,.32*rs[i]);
         let nx = N.x * c / syj + B.x * sn / sx, ny = N.y * c / syj + B.y * sn / sx, nz = N.z * c / syj + B.z * sn / sx; const nl = Math.hypot(nx, ny, nz) || 1;
         // 地面より上を通る主根は、下を向いた面をまっすぐ下へ（世界の鉛直に）地面まで下ろす。根が幹の高い所から出て
         // 斜めに降りると、根の下と幹・地面の間に隙間ができ、横から透けた（ユーザーの指摘）。断面の「縦」の向きで伸ばすと

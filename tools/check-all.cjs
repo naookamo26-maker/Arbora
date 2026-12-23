@@ -9,7 +9,7 @@ if (!fs.existsSync(path.join(root, 'dist/arbora-offline.html'))) {
   process.exit(1);
 }
 
-const QUALITY = ['bark', 'flower', 'uv-checker', 'pine-density', 'wood --forks', 'thin-turns', 'thick-turns', 'wood-attached', 'branch-weld', 'trunk-balance', 'bark-flow', 'moss'];
+const QUALITY = ['bark', 'flower', 'uv-checker', 'pine-density', 'wood --forks', 'thin-turns', 'thick-turns', 'wood-attached', 'branch-weld', 'trunk-balance', 'bark-flow', 'root-shelf', 'moss'];
 // 同じ検査を別の条件で走らせるもの
 const VARIANTS = {
   wood: ['', '--forks', '--uv-matrix', '--young', '--roots', '--profile'],

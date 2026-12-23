@@ -199,8 +199,8 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       // 主根の出口から浅い稜へ移行し、幹の裾の広がりは別に保つ。
       const w=smooth(d,0,1.8);
       const extension=rising ? grid.pineSupport*rising*(.21+.12*(load?.support(x,z)??0)) : 0;
-      // 共有輪は固定し、そこから上だけに稜をつなぐ。傾いた幹の内側は控える。
-      const swell=shoulder ? cherry*smooth(d,0,1.05)*(1-.35*lean*side)*(.055*fade+.34*Math.cbrt(shoulder)) : 0;
+      // 肩は地際の輪まで続けて太らせる。輪の上だけを太らせると、幹が根の上に棚のように張り出す。傾いた幹の内側は控える。
+      const swell=shoulder ? cherry*scale*(.8+.2*smooth(d,0,1.05))*(1-.35*lean*side)*(.055*fade+.34*Math.cbrt(shoulder)) : 0;
       const crest=scale*strength*((1-w)*.52*ridge+w*.19*rib+extension)+swell;
       pos[v]+=fade*(px-pos[v])+R*(brace+crest)*x;
       pos[v+1]+=fade*(R*(h+lift)-pos[v+1]);
@@ -213,6 +213,12 @@ function formRootCollar(grid,roots,pos,R,strength,load){
     const path=s.root.pts;
     while(s.k<path.length-1 && Math.hypot(path[s.k].x,path[s.k].z)<reach) s.k++;
   }
+}
+
+// 主根が幹から出る位置の方位
+function ringAngle(g,pos){
+  const sum=k=>g.ring.reduce((a,v)=>a+pos[3*v+k],0);
+  return Math.atan2(sum(2),sum(0));
 }
 
 // 桜・松・ケヤキ・スギの成木：主根の背を細い筋として幹の上まで延ばし、筋の間を谷にする。
@@ -230,7 +236,8 @@ function fluteTrunk(trunk,grids,pos,vertices){
   for(const g of grids) if(g.ring){
     let k=1;
     while(k<g.last && Math.hypot(g.pts[k].x,g.pts[k].z)<1.9*R) k++;
-    const a=Math.atan2(g.pts[k].z,g.pts[k].x), size=smooth(g.rs[k]/R,.12,.5);
+    // 筋の下端は、根の先の向きではなく幹から出る位置に合わせる。ずれると、谷が根の付け根を押しつぶす
+    const a=ringAngle(g,pos), size=smooth(g.rs[k]/R,.12,.5);
     ribs.push({a,power:.72+.28*size,width:(pine ? .25 : .19)+.09*size,top:(pine ? 3.2 : 4)+2.6*vary(a)+size});
   }
   if(ribs.length<3) return null;
@@ -258,7 +265,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
     const y=pos[3*v+1], h=y/R;
     if(h<=.02 || h>=7.6) continue;
     const [cx,cz]=center(y), x=pos[3*v]-cx, z=pos[3*v+2]-cz, d=Math.hypot(x,z);
-    const near=(1-smooth(d/R,2,3.1))*(fork<Infinity ? 1-smooth(y,.5*fork,.92*fork) : 1);
+    const near=(1-smooth(d/R,1.7,2.4))*(fork<Infinity ? 1-smooth(y,.5*fork,.92*fork) : 1);
     if(!near || d<.3*R) continue;
     const angle=Math.atan2(z,x);
     let crest=0;
@@ -289,10 +296,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
 function rootFlareCuts(trunk,grids,pos){
   const R=trunk.rs[0], TAU=2*Math.PI, angles=[], smooth=THREE.MathUtils.smoothstep;
   // 根の先の向きではなく、幹から出る位置で測る。根が混み合うと、付け根は隣とずらして並ぶ
-  for(const g of grids) if(g.ring){
-    const sum=k=>g.ring.reduce((a,v)=>a+pos[3*v+k],0);
-    angles.push(Math.atan2(sum(2),sum(0)));
-  }
+  for(const g of grids) if(g.ring) angles.push(ringAngle(g,pos));
   if(angles.length<3) return null;
   const top=4.4*R, path=trunk.pts.filter(q=>q.y>=0), line=[];
   if(path.length<2) return null;
