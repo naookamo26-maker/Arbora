@@ -178,7 +178,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       const SP = SPECIES[p.species] || {}, R0 = rs[0];
       const F = flareStrength(p);
       if (F > 0.01) {
-        const rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1);
+        const { rise } = rootLook(p, R0);
         const h = R0 * (2.2 + 2.0 * F) * (0.5 + 0.5 * rise);   // 張り出しが届く高さ（根張りが幹を上る高さで変わる）
         // 地中へ少し伸ばして地面との継ぎ目を隠す。根を表示するときは、幹は根へ枝分かれして終わる（下の FL.yF〜FL.yB で細って消える）。
         // そのための輪を下端（FL.yB）から根元まで細かく入れる

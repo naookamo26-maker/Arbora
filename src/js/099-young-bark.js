@@ -7,7 +7,7 @@
    lenticel: 横長の皮目の色と、その下地に入れる横じわの強さ。桜の老木の画像は縦に割れているので、皮目はここで描き足す。
      marks は皮目の [横の並びの数, 縦の並びの数, 最小の半幅, 幅の広がり, 縦の倍率, 描く割合]（画素は1024px換算）、fold は横じわの深さ。ケヤキは短い皮目が細かく散る */
 const YOUNG_BARK = {
-  sakuraImage: { tone: [115, 103, 96], broad: .34, fine: .13, relief: .16, rough: .52, shrink: 1, patch: 15, lenticel: { color: [152, 122, 102], core: [86, 63, 52], wrinkle: 5, fold: .06, marks: [34, 62, 6, 40, 1, .36] } },
+  sakuraImage: { tone: [119, 109, 103], broad: .34, fine: .13, relief: .16, rough: .52, shrink: 1, patch: 15, lenticel: { color: [118, 97, 84], core: [62, 48, 42], wrinkle: 3.4, fold: .045, marks: [22, 40, 6, 54, 1.45, .36] } },
   matsuImage:  { tone: [126, 112, 99],  broad: .45, fine: .62, relief: .55, rough: .86, shrink: 2 },
   keyakiImage: { tone: [129, 122, 111], broad: .16, fine: .07, relief: .10, rough: .66, shrink: 1, patch: 11, lenticel: { color: [160, 126, 92], core: [132, 100, 72], wrinkle: 5, fold: .035, marks: [84, 104, 2.4, 9, .72, .5] } },
   sugiImage:   { tone: [134, 100, 78],  broad: .45, fine: .65, relief: .60, rough: .88, shrink: 2 },
