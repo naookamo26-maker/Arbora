@@ -430,6 +430,7 @@ function growRoots(T, p, FL){
     if (pts.length >= 3) roots.push({ forkRow:q.forkRow, surfaceFork:q.surfaceFork, flare:q.flare, load:q.load, pts, rs, nrm, depth: q.depth, id: me, parent:q.par, rise, y0: q.y0 || 0 });
   }
   if(!S.rock) for(const rt of roots) retainRootSection(rt,R0,rMin);
+  if(FL.rootTuck && !S.rock) easeRootPaths(roots,R0,FL.rootTuck);
   // 主根の太さとその方向に張り出す枝の荷重から、幅広い支持根と細い根を分ける。
   const mains=roots.filter(rt=>rt.y0);
   for(const rt of mains){
@@ -550,26 +551,70 @@ function guideCherryForks(roots,maturity){
   }
 }
 
+// ケヤキの根の平面の経路を、付け根の向きを軸にした緩い蛇行へ均す。避け合いと横振りが重なると、
+// 根が横へ折れてから戻り、かぎ形や輪に見える。各歩の長さ・高さ・太さと、分岐の行は変えない。
+function easeRootPaths(roots,R0,strength){
+  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), clamp=THREE.MathUtils.clamp;
+  const heading=(a,b)=>Math.atan2(b.z-a.z,b.x-a.x);
+  const before=new Map(roots.map(r=>[r.id,r.pts.map(v=>v.clone())])), byId=new Map(roots.map(r=>[r.id,r]));
+  for(const root of roots){
+    const {pts}=root, path=before.get(root.id), line=before.get(root.parent);
+    let first=0, axis, bend;
+    if(root.y0){
+      first=pts.findIndex(v=>Math.hypot(v.x,v.z)>1.3*R0);
+      if(first<0) continue;
+      axis=Math.atan2(pts[first].z,pts[first].x); bend=.8;
+    }else if(line){
+      const row=root.forkRow ?? line.findIndex(v=>v.distanceToSquared(path[0])<1e-9);
+      if(row<0) continue;
+      const now=byId.get(root.parent).pts, dx=now[row].x-line[row].x, dz=now[row].z-line[row].z;
+      for(const v of pts){ v.x+=dx; v.z+=dz; }
+      if(!root.surfaceFork) continue;
+      // 側根は、均した後の親の向きから開く。
+      const along=heading(now[Math.max(0,row-1)],now[Math.min(row+3,now.length-1)]);
+      const open=wrap(heading(path[0],path[Math.min(3,path.length-1)])-heading(line[Math.max(0,row-1)],line[Math.min(row+3,line.length-1)]));
+      axis=along+(open<0 ? -1 : 1)*clamp(Math.abs(open),.45,.8); bend=.35;
+    }else continue;
+    let turn=0;
+    for(let i=first+1;i<pts.length;i++){
+      const step=Math.hypot(path[i].x-path[i-1].x,path[i].z-path[i-1].z), raw=heading(path[i-1],path[i]);
+      const goal=bend*Math.tanh(wrap(raw-axis)/bend);
+      turn+=(goal-turn)*(1-Math.exp(-step/(1.1*R0)));
+      const to=raw+strength*wrap(axis+turn-raw);
+      pts[i].x=pts[i-1].x+step*Math.cos(to); pts[i].z=pts[i-1].z+step*Math.sin(to);
+    }
+  }
+}
+
 // ケヤキの根は、先へ向かって細くなりながら土へ浅く潜る。地表に出ている区間の後ろ側で断面を絞り、背の線を
 // なだらかに地面の下まで導く（太いまま急に潜ると、丸い端が地面に載って見える）。平面上の経路と分岐は変えない。
 function tuckRootTips(roots,R0,strength){
   if(!strength) return;
   const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, crest=.84;
   const drop=new Map(), slim=new Map();   // 根ごとの、各行を下げた量と細くした割合。子の根を同じだけ下げ、細くする
-  const before=new Map(roots.map(r=>[r.id,r.pts.map(v=>v.clone())]));
+  const before=new Map(roots.map(r=>[r.id,r.pts.map(v=>v.clone())])), parents=new Map(roots.map(r=>[r.id,r]));
   for(const root of roots){
     const {pts,rs}=root, moved=new Float64Array(pts.length);
     const ratio=new Float64Array(pts.length).fill(1);
     drop.set(root.id,moved); slim.set(root.id,ratio);
     const line=before.get(root.parent);
+    let twig=!root.y0 && !root.surfaceFork;
     if(line){
       const row=root.forkRow ?? line.findIndex(v=>v.distanceToSquared(root.pts[0])<1e-9);
       const shift=row>=0 ? drop.get(root.parent)[row] : 0;
       if(shift) for(let i=0;i<pts.length;i++){ pts[i].y-=shift; moved[i]=shift; }
       const thin=row>=0 ? slim.get(root.parent)[row] : 1;
       if(thin<1) for(let i=0;i<pts.length;i++){ rs[i]*=thin; ratio[i]=thin; }
+      if(root.surfaceFork && row>=0) twig=rs[1]<.42*parents.get(root.parent).rs[row];
     }
-    if(!root.y0 && !root.surfaceFork) continue;
+    if(twig){
+      // 根の先から出る細い根と、親に比べて細すぎる側根は土の中だけを通す。地表へ抜けると、とげや小さな輪に見える。
+      for(let i=1;i<pts.length;i++){
+        const y=lerp(pts[i].y,Math.min(pts[i].y,-1.1*rs[i]-.02),strength);
+        moved[i]+=pts[i].y-y; pts[i].y=y;
+      }
+      continue;
+    }
     const along=[0];
     for(let i=1;i<pts.length;i++) along.push(along[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
     let first=root.y0 ? pts.findIndex(v=>Math.hypot(v.x,v.z)>1.5*R0) : 1, end=-1;
@@ -579,7 +624,7 @@ function tuckRootTips(roots,R0,strength){
     if(end<first) continue;
     // 太い根ほど長くかけて細くする。
     let from=lerp(along[first],along[end],root.y0 ? .22 : .1);
-    let to=Math.max(along[end]+2.2*rs[first],from+7*rs[first]);
+    let to=Math.max(along[end]+2.2*rs[first],from+(root.y0 ? 7 : 16)*rs[first]);
     if(root.y0){
       // 主根は裾の広がりが終わる所から背を下げ始め、幹の半径の5〜8倍の所までに土に隠れる。
       // 太さを先に絞ってから長くかけて沈めるので、先は細く残る。届く距離は根ごとに変える。
@@ -591,10 +636,10 @@ function tuckRootTips(roots,R0,strength){
     const top=Math.max(.35*rs[at],pts[at].y+crest*rs[at]);
     for(let i=at;i<pts.length;i++){
       const t=Math.min(1,(along[i]-from)/(to-from));
-      const thin=lerp(1,root.y0 ? .1+.9*Math.exp(-2.6*t) : 1-.74*smooth(t,0,.9),strength);
+      const thin=lerp(1,root.y0 ? .1+.9*Math.exp(-2.6*t) : .16+.84*Math.exp(-2.2*t),strength);
       rs[i]*=thin; ratio[i]*=thin;
       const back=top*(1-t)**(root.y0 ? 2.3 : 1.7)-.02*t, deep=pts[i].y;
-      const y=t<1 ? lerp(deep,back-crest*rs[i],strength*smooth(t,0,.3)) : Math.min(deep,-crest*rs[i]-.03);
+      const y=t<1 ? lerp(deep,back-crest*rs[i],strength*smooth(t,0,root.y0 ? .3 : .05)) : Math.min(deep,-crest*rs[i]-.03);
       moved[i]+=deep-y; pts[i].y=y;
     }
   }
