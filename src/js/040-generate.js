@@ -190,6 +190,8 @@ function generate(p, quick = false){
     const old=THREE.MathUtils.smoothstep(p.age,35,70);
     unhookLimbs(tree,.85*old,1.04,1.2,10);
     gatherCrown(tree,.8*old,p.sim?.forkH||0,.5);   // 伸びた枝で1本だけ梢が離れるので、もう一度輪郭へ寄せる
+    balanceCherry(tree,p);
+    fillCherryCrown(tree,p);
     taperCherry(tree,old);
   }
   if(p.species==='マツ') dropBareTwigs(tree,p);
@@ -202,7 +204,12 @@ function generate(p, quick = false){
     gatherCrown(tree,THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0,.6);
     if(!p.sim?.tc) unhookLimbs(tree);
     // 輪郭へ寄せると枝先の偏りが少し戻るので、2回繰り返す
-    for(let pass=0;pass<2;pass++){ fanCrown(tree,p); domeZelkova(tree,p); }
+    const loose=p.sim?.tc ? 0 : THREE.MathUtils.smoothstep(p.age,50,90);
+    for(let pass=0;pass<2;pass++){
+      fanCrown(tree,p);
+      loosenCrown(tree,loose,p.sim?.forkH||0);
+      domeZelkova(tree,p);
+    }
     // 輪郭へ広げると、葉の少ない枝も伸びて1本だけ飛び出すので、周りの茂みへもう一度寄せる
     gatherCrown(tree,.8*THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0,.6);
     if(!p.sim?.tc) unhookLimbs(tree);
