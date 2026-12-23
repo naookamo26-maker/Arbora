@@ -370,6 +370,64 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
       const i=nodes[k], j=nodes[k+1], most=rad[j]*(1+.34*(dist[k+1]-dist[k]))+.035*thickness*(dist[k+1]-dist[k]);
       if(rad[i]>most) rad[i]=Math.max(floor[i],rad[i]+(most-rad[i])*w*smooth(k,0,2));
     }
+    // 分かれ目のない長い区間でも、先へ向かって1mあたり1割ずつ細くする
+    for(let k=1;k<nodes.length;k++){
+      const i=nodes[k], most=rad[nodes[k-1]]*Math.exp(-.1*(dist[k]-dist[k-1]));
+      if(rad[i]>most) rad[i]=Math.max(Math.min(rad[i],floor[i]),rad[i]+(most-rad[i])*w);
+    }
+    // 支持に要る太さで削れずに残った円柱は、付け根の太さを超えない範囲で手前側を太らせて勾配を付ける
+    for(let k=nodes.length-2;k>0;k--){
+      const i=nodes[k], least=Math.min(base,rad[nodes[k+1]]*Math.exp(.07*w*(dist[k+1]-dist[k])));
+      if(rad[i]<least && rad[nodes[k+1]]>.03*thickness) rad[i]=least;
+    }
+  }
+  for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
+  // 二股の手前が枝の合計より細いと、分かれ目だけがふくれて付け根がくびれて見える。
+  // 断面積の合計が親の1.15倍に収まるよう手前を太らせ、足りない分だけ枝の側を根元から先まで同じ割合で細くする。
+  const area=new Float64Array(n), before=Float64Array.from(rad);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], w=mature*smooth(rad[i]/thickness,.035,.08);
+    if(area[i]) rad[i]=Math.max(rad[i],Math.min(1.16*before[i],Math.sqrt(area[i]/1.15)));
+    if(w && cont[q]===i) rad[q]=Math.max(rad[q],rad[i]);
+    area[q]+=w*rad[i]*rad[i];
+  }
+  const slim=new Float64Array(n).fill(1);
+  for(let i=1;i<n;i++){
+    const q=par[i], over=area[q] ? Math.min(1,Math.sqrt(1.15*rad[q]*rad[q]/Math.max(1e-9,area[q]))) : 1;
+    slim[i]=slim[q]*(1-(1-Math.max(.88,over))*mature*smooth(rad[i]/thickness,.035,.08));
+  }
+  for(let i=1;i<n;i++) rad[i]=Math.min(rad[par[i]],Math.max(Math.min(rad[i],.92*floor[i]),rad[i]*Math.max(.82,slim[i])));
+  // 太い枝を分けた後、すぐ次の分かれ目が来る短い区間は、元の断面積から分けた枝の分だけを引いた太さを保つ。
+  for(let i=1;i<n;i++){
+    const q=par[i], w=mature*smooth(rad[i]/thickness,.06,.14);
+    if(cont[q]!==i || !w || !(area[q]>rad[i]*rad[i]*1.15)) continue;
+    const nodes=[i];
+    let j=i, d=step(i);
+    for(;cont[j]>=0 && !(area[j]>rad[cont[j]]**2*1.15) && d<9*rad[q];j=cont[j]){ d+=step(cont[j]); nodes.push(cont[j]); }
+    const near=1-smooth(d,4*rad[q],9*rad[q]), sides=Math.max(0,area[q]-rad[i]*rad[i]);
+    const keep=Math.min(1.3*rad[i],Math.sqrt(Math.max(0,1.12*rad[q]*rad[q]-sides)));
+    for(const k of nodes) if(keep>rad[k]) rad[k]+=(keep-rad[k])*w*near;
+  }
+  // 最初の分かれ目だけが根元より太く見えないよう、手前の幹を少し太らせ、分かれた直後の主枝を少し絞る。
+  let fork=0;
+  while(cont[fork]>=0 && rad[cont[fork]]>.9*rad[0]) fork=cont[fork];
+  const R=rad[fork];
+  if(fork && cont[fork]>=0) for(let start=1;start<n;start++){
+    if(par[start]!==fork || start===cont[fork]) continue;
+    for(let i=start,d=step(i);i>=0 && d<26*R;d+=cont[i]>=0?step(cont[i]):0,i=cont[i])
+      rad[i]*=1-.09*mature*(1-smooth(d,4*R,26*R));
+  }
+  for(let i=fork,k=0;;i=par[i]){ rad[i]*=1+.08*mature; if(!i||k++>99) break; }
+  // 枝を分ける手前の区間は、分けた後の枝の断面積の合計より一回り太く保つ。分かれ目より付け根が細く見えるのを防ぐ。
+  const load=new Float64Array(n), held=Float64Array.from(rad);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], c=cont[i], w=mature*smooth(rad[i]/thickness,.06,.14);
+    if(w && c>=0){
+      const side=load[i]-rad[c]*rad[c];
+      const want=side>.1*rad[c]*rad[c] ? 1.05*Math.sqrt(load[i]) : rad[c]*Math.exp(.05*step(c));
+      rad[i]+=w*Math.max(0,Math.min(1.15*held[i],want)-rad[i]);
+    }
+    load[q]+=rad[i]*rad[i];
   }
   for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
 }

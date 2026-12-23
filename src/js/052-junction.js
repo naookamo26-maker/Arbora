@@ -104,6 +104,8 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
 
   // スギは細い横枝が幹に多数付く。大きな肩を作ると幹が節ごとにふくらむので、開口も張り出しも小さくする。
   const slim=trunk.barkName==='sugi';
+  // 切り口の周の長さを円に直した半径
+  const mouth=rim=>rim.reduce((l,v,i)=>l+point(v).distanceTo(point(rim[(i+1)%rim.length])),0)/(2*Math.PI);
   // 分岐の出口に近い格子を探す。既存の切り口と重なるときは幅を縮める。
   function opening(g, center, radius, anchor, limb, surface){
     const row=nearest(g,anchor), n=g.seg;
@@ -128,7 +130,16 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     const end=large ? nearest(g,center) : row;
     if(large) for(let shift=3;shift<=Math.abs(end-row)+1;shift++)
       offsets.push(Math.sign(end-row)*shift);
-    for(let width=w;width>=1;width--) for(const offset of offsets){
+    const ringOf=(lo,hi,left,right)=>{
+      const rim=[];
+      for(let j=left;j<right;j++) rim.push(g.at(lo,j));
+      for(let i=lo;i<hi;i++) rim.push(g.at(i,right));
+      for(let j=right;j>left;j--) rim.push(g.at(hi,j));
+      for(let i=hi;i>lo;i--) rim.push(g.at(i,left));
+      return rim;
+    };
+    const roomy=limb && radius>=.08;
+    search: for(let width=w;width>=1;width--) for(const offset of offsets){
       lo=bottom+offset; hi=top+offset;
       if(lo<g.first || hi>g.last) continue;
       if(lo>row || hi<row){
@@ -139,13 +150,33 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
       const cells=[];
       for(let i=lo;i<hi;i++) for(let j=left;j<right;j++) cells.push(g.at(i,j));
       if(!cells.length || cells.some(v=>g.cuts.has(v))) continue;
+      const rim=ringOf(lo,hi,left,right);
+      if(roomy && mouth(rim)<.75*radius) break search;
       cells.forEach(v=>g.cuts.add(v));
-      const rim=[];
-      for(let j=left;j<right;j++) rim.push(g.at(lo,j));
-      for(let i=lo;i<hi;i++) rim.push(g.at(i,right));
-      for(let j=right;j>left;j--) rim.push(g.at(hi,j));
-      for(let i=hi;i>lo;i--) rim.push(g.at(i,left));
       return rim;
+    }
+    // 隣の枝に場所を取られて切り口が枝よりずっと細くなると、付け根が糸のようにくびれる。
+    // 近くへずらしてでも、枝の太さに見合う空きを選ぶ。
+    if(roomy){
+      let spot=null;
+      best=Infinity;
+      const tall=Math.max(1,top-bottom), stepRow=Math.max(1,Math.round(tall/6)), reach=2*tall;
+      for(const high of [tall,Math.ceil(.75*tall),Math.ceil(.55*tall)]) for(let width=w;width>=Math.max(1,Math.ceil(.55*w));width--)
+        for(let from=Math.max(g.first,bottom-reach);from+high<=Math.min(g.last,top+reach);from+=stepRow) for(let turn=-Math.ceil(n/5);turn<=Math.ceil(n/5);turn++){
+          const left=col-Math.floor(width/2)+turn, right=left+width, to=from+high;
+          let open=true;
+          for(let i=from;open && i<to;i++) for(let j=left;j<right;j++) if(g.cuts.has(g.at(i,j))){ open=false; break; }
+          if(!open) continue;
+          const away=point(g.at(Math.round((from+to)/2),Math.round((left+right)/2))).distanceTo(center)/radius;
+          if(away>=best) continue;
+          const size=mouth(ringOf(from,to,left,right))/radius, score=away+2.5*Math.max(0,1.05-size);
+          if(size>=.6 && score<best){ best=score; spot=[from,to,left,right]; }
+        }
+      if(spot){
+        const [from,to,left,right]=spot;
+        for(let i=from;i<to;i++) for(let j=left;j<right;j++) g.cuts.add(g.at(i,j));
+        return ringOf(from,to,left,right);
+      }
     }
     // 密集部では最も近い既存の三角形を開口に置き換える。
     // 混み合う分岐でも遠い先端へ接続しない。近傍の空きセルを優先する。
@@ -314,6 +345,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     const exit=child.pts[k];
     const anchor=child.root ? exit : child.origin.clone().lerp(exit,0.40);
     const rim=opening(parent,exit,child.rs[k],anchor,!child.root,child.surface);
+    child.mouth=mouth(rim)/child.rs[k];   // 切り口と枝の太さの比。検査で使う
     const extrude=child.growFork && child.fork && rim.length>=8 && formFork(parent,child,baseRow);
     const firstFace=parent.faces.length;
     stitch(parent,rim,child,extrude);
@@ -978,8 +1010,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     if(mask.has(idx[i])||mask.has(idx[i+1])||mask.has(idx[i+2])) active.push(i);
   }
   if(!active.length) return shadeCollar();
-  // 松は上の幹・主枝・根の割れにも頂点を配る。
-  const limit=pos.length/3+(plates ? 56000 : 42000);
+  // 松は上の幹・主枝・根の割れに、桜は幹と主枝の起伏にも頂点を配る。
+  const limit=pos.length/3+(plates || cherry ? 56000 : 42000);
   // 松は縦の割れをまたぐ辺だけを細かく分け、板の面の三角形は増やさない。
   const ridged=plates && (trunk.pineMaturity||0)>.3 ? barkHeightSampler(trunk.barkName) : null;
   function crossesFissure(a,b,span){
@@ -1000,7 +1032,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       // 変位の重みが地面付近で弱まっても、急に粗い面には戻さない。
       const height=(pos[3*a+1]+pos[3*b+1])*.5;
       const step=grids[0].barkName==='sakura'
-        ? .043+.035*(1-w)*smooth(height,.1,.65)+.05*smooth(height,1.5,6.5)
+        ? .036+.035*(1-w)*smooth(height,.1,.65)+.05*smooth(height,1.5,6.5)
         : grids[0].barkName==='matsu'
         ? .054+.036*(1-w)+.035*smooth(pos[3*a+1]+pos[3*b+1],2,18)
         : 0.018+0.058*(1-w)+0.075*smooth(pos[3*a+1]+pos[3*b+1],4,13);
@@ -1046,8 +1078,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     limitAt[a]=Math.min(limitAt[a],span);
     limitAt[b]=Math.min(limitAt[b],span);
   }
-  // 短い辺が一つおきに並ぶ谷では、頂点ごとの上限の差が横じわになる。松の深い割れでは上限を周囲とならす。
-  if(plates) for(let pass=0;pass<4;pass++){
+  // 短い辺が一つおきに並ぶ谷では、頂点ごとの上限の差が横じわになる。松の深い割れと桜の起伏では上限を周囲とならす。
+  if(plates || cherry) for(let pass=0;pass<4;pass++){
     const sum=new Float32Array(limitAt.length), links=new Uint16Array(limitAt.length);
     for(const i of active) for(let j=0;j<3;j++){
       const a=idx[i+j], b=idx[i+(j+1)%3];
@@ -1103,11 +1135,41 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
         plates.set(v,THREE.MathUtils.lerp(plates.get(v),s.sum/s.weight,.26*s.amount));
     }
   }
+  // 股や谷では隣り合う面の向きが急に変わる。そこへ起伏を足すと面が折れるので、曲がりの強い所と周りでは弱める
+  const calm=new Map();
   if(cherry){
+    for(const i of active) for(let j=0;j<3;j++){
+      const x=idx[i+j], y=idx[i+(j+1)%3];
+      const flat=smooth(nor[3*x]*nor[3*y]+nor[3*x+1]*nor[3*y+1]+nor[3*x+2]*nor[3*y+2],.72,.95);
+      for(const v of [x,y]) if(flat<(calm.get(v)??1)) calm.set(v,flat);
+    }
+    for(let pass=0;pass<4;pass++) for(const i of active) for(let j=0;j<3;j++){
+      const x=idx[i+j], y=idx[i+(j+1)%3], a=calm.get(x)??1, b=calm.get(y)??1;
+      if(a+.2<b) calm.set(y,a+.2); else if(b+.2<a) calm.set(x,b+.2);
+    }
+  }
+  // 画像の割れより大きい筋とこぶ（053-cherry-relief.js）。辺の短い所と地際では弱める
+  function gnarl(v,w){
+    const x=pos[3*v], y=pos[3*v+1], z=pos[3*v+2], room=1.1*limitAt[v]*(1-.9*smooth(limitAt[v],.025,.045));   // 周りの面が粗い細枝では、つぶれて見えるので抑える
+    const upright=1-smooth(Math.abs(nor[3*v+1]),.35,.8);
+    return (calm.get(v)??1)*THREE.MathUtils.clamp(strength*w*smooth(y,.02,.4)*cherryGnarl(x,y,z,upright),-room,room);
+  }
+  // 起伏は先に全頂点で求め、周りと2回平均する。面が粗い所で山と谷が頂点ごとに入れ替わるのを防ぐ
+  const lumps=new Map();
+  if(cherry){
+    for(const [v,w] of mask) lumps.set(v,gnarl(v,w));
+    for(let pass=0;pass<2;pass++){
+      const sum=new Map();
+      for(const i of active) for(let j=0;j<3;j++){
+        const x=idx[i+j], y=idx[i+(j+1)%3];
+        for(const [v,u] of [[x,y],[y,x]]){ let t=sum.get(v); if(!t) sum.set(v,t=[0,0]); t[0]+=lumps.get(u)||0; t[1]++; }
+      }
+      for(const [v,h] of lumps){ const t=sum.get(v); if(t) lumps.set(v,.5*h+.5*t[0]/t[1]); }
+    }
     for(const [v,w] of mask){
       const h=local.get(v)??sample(uv[2*v],uv[2*v+1]);
       const cap=Math.min(.007,.23*limitAt[v]);
-      cherry.set(v,THREE.MathUtils.clamp(strength*w*h*(cherry.get(v)??0),-cap,cap));
+      cherry.set(v,THREE.MathUtils.clamp(strength*w*h*(cherry.get(v)??0),-cap,cap)+lumps.get(v));
     }
   }
   const displacements=plates || cherry;
@@ -1115,9 +1177,17 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   // 地際の既存接合面を維持し、18〜65cmの高さで共通Heightに移す。
   // ここでの補間は生成時の頂点位置だけで、材質のサンプル数は変わらない。
   if(cherry) for(const [v,w] of mask){
-    const old=THREE.MathUtils.clamp(strength*w*(legacyLocal.get(v)??legacySample(uv[2*v],uv[2*v+1])) ,-.32*limitAt[v],.32*limitAt[v]);
+    const old=THREE.MathUtils.clamp(strength*w*(legacyLocal.get(v)??legacySample(uv[2*v],uv[2*v+1])),-.32*limitAt[v],.32*limitAt[v])+lumps.get(v);
     const blend=THREE.MathUtils.smoothstep(pos[3*v+1],.18,.65);
     cherry.set(v,THREE.MathUtils.lerp(old,cherry.get(v),blend));
+  }
+  // 筋とこぶの落差が辺の長さに対して急だと面が折れるので、低い側に合わせて傾きを抑える
+  if(cherry) for(let pass=0;pass<3;pass++) for(const i of active) for(let j=0;j<3;j++){
+    const x=idx[i+j], y=idx[i+(j+1)%3], hx=cherry.get(x)||0, hy=cherry.get(y)||0;
+    const most=.35*A.fromArray(pos,3*x).distanceTo(B.fromArray(pos,3*y));
+    if(Math.abs(hx-hy)<=most) continue;
+    const v=Math.abs(hx)>Math.abs(hy) ? x : y;
+    if(cherry.has(v)) cherry.set(v,v===x ? hy+Math.sign(hx-hy)*most : hx+Math.sign(hy-hx)*most);
   }
   for(const [v,w] of mask){
     A.fromArray(pos,3*v); B.fromArray(nor,3*v);
@@ -1194,12 +1264,14 @@ function relaxBarkFolds(pos,idx,active,mask){
   const links=new Map();
   for(const v of region) if(mask.has(v)) links.set(v,[]);
   for(const i of active) for(let j=0;j<3;j++) links.get(idx[i+j])?.push(idx[i+(j+1)%3]);
-  const targets=new Map();
+  // 面の粗い細枝では、ならしで断面ごとつぶれないよう、動く量を2cmまでにする。面の細かい幹と太枝では制限しない
+  const free=new Map([...links].map(([v,ring])=>[v,ring.reduce((l,u)=>l+a.fromArray(pos,3*v).distanceTo(b.fromArray(pos,3*u)),0)/ring.length>.05 ? .02 : 9]));
+  const targets=new Map(), origin=new Map([...links.keys()].map(v=>[v,new THREE.Vector3().fromArray(pos,3*v)]));
   for(let pass=0;pass<14;pass++){
     for(const [v,ring] of links){
       a.set(0,0,0);
       for(const u of ring) a.add(b.fromArray(pos,3*u));
-      targets.set(v,b.fromArray(pos,3*v).lerp(a.divideScalar(ring.length),.72).clone());
+      targets.set(v,b.fromArray(pos,3*v).lerp(a.divideScalar(ring.length),.72).sub(origin.get(v)).clampLength(0,free.get(v)).add(origin.get(v)).clone());
     }
     for(const [v,target] of targets) target.toArray(pos,3*v);
   }

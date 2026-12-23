@@ -153,8 +153,11 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
         node('UV',await array(new Float64Array(uv.array)));
         node('UVIndex',await array(new Int32Array(indices)));
       }else if(indexed){
-        node('UV',await array(new Float64Array(uv.array)));
-        node('UVIndex',await array(Int32Array.from(faces,(_,i)=>indices?indices[i%corners]:i%corners)));
+        // 花の濃淡：画像を濃さの数だけ縦に並べ、小枝ごとに使う段を選ぶ（頂点カラーは使わない）
+        const tones=source.tones, rows=tones?source.toneColors.length:1, coords=new Float64Array(uv.array.length*rows);
+        for(let r=0;r<rows;r++) for(let i=0;i<uv.array.length;i++) coords[r*uv.array.length+i]=i%2 ? (uv.array[i]+r)/rows : uv.array[i];
+        node('UV',await array(coords));
+        node('UVIndex',await array(Int32Array.from(faces,(_,i)=>(indices?indices[i%corners]:i%corners)+(tones?tones[Math.floor(i/corners)]*uv.count:0))));
       }else node('UV',await array(new Float64Array(uv.array)));
       finish();
     }
@@ -233,7 +236,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
 // 画面の樹皮・葉のマテリアルから、FBXに埋め込む PBR のマップ（BaseColor・Normal・Roughness・AO）を作る。
 // BaseColor は画面と同じ色になるよう色味を掛ける。Normal は OpenGL 形式（緑が上）。
 // Roughness と AO は three.js と同じく、それぞれのマップの G と R チャンネルを白黒にする。
-async function fbxTextures(mat,tint){
+async function fbxTextures(mat,tint,rows){
   if(!mat.map) return null;
   await Promise.all([mat.map,mat.normalMap,mat.roughnessMap,mat.aoMap].filter(Boolean).map(t=>t.userData.ready));
   if(!mat.map?.image?.width)return null;
@@ -252,7 +255,18 @@ async function fbxTextures(mat,tint){
   const linear=c=>c<0.04045?c/12.92:((c+0.055)/1.055)**2.4;
   const srgb=c=>c<0.0031308?c*12.92:1.055*c**(1/2.4)-0.055;
   const toLinear=new Float32Array(256).map((_,i)=>linear(i/255));
-  const color=pixels(mat.map), d=color.data, k=[tint.r,tint.g,tint.b];
+  let color=pixels(mat.map);
+  if(rows){
+    // 濃淡の段を下から順に並べる（UV の v は画像の下端が 0）
+    const {width:w,height:h,data}=color, all=new ImageData(w,h*rows.length);
+    rows.forEach((c,r)=>{
+      const part=Uint8ClampedArray.from(data), at=4*w*h*(rows.length-1-r);
+      for(let i=0;i<part.length;i+=4) [c.r,c.g,c.b].forEach((m,j)=>{ part[i+j]=255*srgb(Math.min(1,toLinear[data[i+j]]*m)); });
+      all.data.set(part,at);
+    });
+    color=all;
+  }
+  const d=color.data, k=[tint.r,tint.g,tint.b];
   for(let i=0;i<d.length;i+=4){
     for(let c=0;c<3;c++) d[i+c]=255*srgb(Math.min(1,toLinear[d[i+c]]*k[c]));
     d[i+3]=255;
@@ -323,7 +337,7 @@ async function fbxTextures(mat,tint){
       const name='Arbora_'+P.seed+suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):'')+'.fbx', parts=exportParts(choice);
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom;
-      const white=new THREE.Color(0xffffff), textures={Leaves:await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor))};
+      const white=new THREE.Color(0xffffff), textures={Leaves:await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),bloom && parts.canopy?.toneColors)};
       for(const [geometry,names,mats,tint] of [[parts.wood.geometry,FBX_BARKS,BARK_MATS,barkTint()],[parts.moss?.geometry,FBX_MOSS,MOSS_MATS,white]])
         for(const k of new Set(geometry ? geometry.groups.length ? geometry.groups.map(g=>g.materialIndex) : [0] : [])) textures[names[k]]=await fbxTextures(mats[k],tint);
       progress('幹・枝・根');

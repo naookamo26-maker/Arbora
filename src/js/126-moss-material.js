@@ -50,12 +50,13 @@ function mossyBarks(map,normal){
  const sorted=Float32Array.from({length:4096},(_,i)=>field[Math.floor(i*n/4096)]).sort(),soft=(sorted[3480]-sorted[615])*.3;
  const texture=(data,srgb)=>{const c=canvas();c.getContext('2d',{willReadFrequently:true}).putImageData(new ImageData(data,size,size),0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t};
  // 松は割れが深いので、一番厚い所でも板の背を残し、緑を暗めにして割れの陰になじませる
- const pine=P.species==='マツ', tone=pine||P.species==='スギ'?[.68,.76,.74]:[.80,.91,.90];
- const list=MOSS_COVER.map(thick=>{
+ const cherry=P.species==='サクラ', pine=P.species==='マツ', tone=pine||P.species==='スギ'?[.68,.76,.74]:[.80,.91,.90];
+ // 桜は、苔の縁が樹皮の割れ目から少しずつ始まるよう、薄い段ほど少なくし、下地の染みも弱める
+ const list=(cherry?[.13,.4,.68,.96]:MOSS_COVER).map(thick=>{
   const cover=pine?thick*.76:P.species==='スギ'?thick*.72:thick;
   const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
   for(let i=0;i<n;i++){
-   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
+   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=cherry?.42*cover+.03:.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
    for(let k=0;k<3;k++){
     const damp=bark[4*i+k]+(lum[i]*[.66,.60,.34][k]-bark[4*i+k])*stain;
     const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*tone[k];

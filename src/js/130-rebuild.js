@@ -41,7 +41,7 @@ async function rebuild(){
   const geo = await meshBuilder.build(next, Q, mossSpec.enabled);
   if (run !== buildRun) { geo.dispose(); return null; }
   let mossGeometry=null;
-  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}const {name,age,seed,height,density}=mossSpec;const field=mossBarkField(name,age,a);mossGeometry=await meshBuilder.moss(geo,field,age,seed,4*height/1.8,{height,density:density*(MOSS_AMOUNT[name]??1),fullAge:name==="matsu"?60:50,dryRidge:MOSS_DRY_RIDGE[name]});}catch(e){console.warn("Moss generation skipped",e)}}
+  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}const {name,age,seed,height,density}=mossSpec;const field=mossBarkField(name,age,a);mossGeometry=await meshBuilder.moss(geo,field,age,seed,4*height/1.8,{height,density:density*(MOSS_AMOUNT[name]??1),fullAge:name==="matsu"?60:50,dryRidge:MOSS_DRY_RIDGE[name],cover:name==='sakura'?[.15,.33,.51,.68]:undefined});}catch(e){console.warn("Moss generation skipped",e)}}
   if(run!==buildRun){geo.dispose();mossGeometry?.dispose();return null;}
   const t2 = performance.now();
   tree = next;

@@ -88,6 +88,7 @@ function imageBarkGet(name){
         }
         ctxN.putImageData(np,0,0);ctxO.putImageData(dst,0,0);
       }
+      if(name==='sakuraImage') paintLichen(map,orm);
       return {map,normal,orm,younger:youngBark(name,{map,normal,orm})};
     })().catch(e=>{
       console.warn('Image bark unavailable; using plain material:',name,e);
@@ -198,9 +199,9 @@ function applyTextures(){
       mat.map=drawn ? drawn() : surfaceTexture(leaf+'-leaf.jpg',true);
       if(photo){
         mat.normalMap=surfaceTexture(leaf+'-leaf-normal.png',false);
-        mat.normalScale.setScalar(.36);
+        mat.normalScale.setScalar(P.species==='サクラ' ? .8 : .36);
         mat.roughnessMap=surfaceTexture(leaf+'-leaf-rough.jpg',false);
-        mat.roughness=1;
+        mat.roughness=P.species==='サクラ' ? .8 : 1;   // 桜の葉は表につやがある
       }
     }
     mat.needsUpdate = true;

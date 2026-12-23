@@ -406,7 +406,9 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     if (!prune && !joined && !FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
       // 急な角の節は残す。間引くと角が斜めに切り取られ、その節から出る枝や葉が宙に浮く
       const keep = pts.map((v, i) => i === 0 || i >= pts.length - 2 || i % 2 === 0 ||
-        v.clone().sub(pts[i-1]).angleTo(pts[i+1].clone().sub(v)) > THIN_TURN);
+        v.clone().sub(pts[i-1]).angleTo(pts[i+1].clone().sub(v)) > THIN_TURN ||
+        // 別の枝が出る節は、間引いた後の直線から枝の太さの分も離れるなら残す
+        (nodeOf.has(v) && T.kids[nodeOf.get(v)].length > 1 && new THREE.Line3(pts[i-1], pts[i+1]).closestPointToPoint(v, true, new THREE.Vector3()).distanceTo(v) > .8 * rs[i]));
       for (const arr of [pts, rs, PA, PB]) { const f = arr.filter((_, i) => keep[i]); arr.length = 0; arr.push(...f); }
     }
     // 親の軸に埋め込んだ枝（J）は、曲線が終わる最初の節から丸める。ここを残すと、二股のすぐ先の折れで枝が帯のように潰れる
@@ -535,7 +537,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
           // 間隔は枝の太さに合わせる（太さの約9倍ごと）。同じ間隔の波にせず、周期の違う2つを重ねる。
           const beat=s===0 ? 3.6 : .7/Math.max(.05,KN.base||rs[i]), t=KN.al*beat;
           const swell=s===0 ? Math.sin(t+KN.sd+.55*Math.sin(KN.al*1.8)) : .62*Math.sin(t+KN.sd)+.38*Math.sin(1.73*t+2*KN.sd);
-          kn.girth=(s===0 ? (swell>0 ? .07 : .10) : (swell>0 ? .17 : .15))*Math.min(1,kn.age)*swell;
+          kn.girth=(s===0 ? (swell>0 ? .07 : .10) : (swell>0 ? .06 : .09)*THREE.MathUtils.smoothstep(KN.al,2*rs[0],9*rs[0]))*Math.min(1,kn.age)*swell;
           kn.angle=KN.sd+KN.al*1.45;
           kn.scar=Math.pow(Math.max(0,Math.cos(KN.al*5.4+KN.sd)),5);
         }

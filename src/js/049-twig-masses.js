@@ -13,6 +13,8 @@ function massTwigs(T,p,src){
   if(p.species!=='サクラ' || p.crown || p.sim?.tc) return;
   const mature=THREE.MathUtils.smoothstep(p.age,18,36);
   if(!mature) return;
+  // 老木は小枝が減るので、残った枝を落とさず、塊の外の枝にも花を残す（老いた桜は短い枝が増え、枝いっぱいに咲く）
+  const old=THREE.MathUtils.smoothstep(p.age,55,95);
   const kept=twigMasses(T,p.seed,src);
   if(!kept.length) return;
   const weight=new Float32Array(T.n), id=new Int32Array(T.n);
@@ -23,7 +25,7 @@ function massTwigs(T,p,src){
     kept.forEach((c,k)=>{ const d=Math.hypot(x-c.x,(y-c.y)*MASS_FLAT,z-c.z)/c.r; if(d<best){ best=d; id[i]=k; } });
     weight[i]=1-THREE.MathUtils.smoothstep(best+.13*wave(x,y,z),.86,1.16);
   }
-  T.masses={weight,id,gap:1-.94*mature};
+  T.masses={weight,id,gap:1-.86*mature*(1-.5*old), old};
   // 塊に届かない細い側枝。枝の続き（cont）は残し、太い切り口を作らない
   const top=weight.slice(), drop=new Uint8Array(T.n);
   for(let i=T.n-1;i>0;i--){
@@ -32,12 +34,18 @@ function massTwigs(T,p,src){
   }
   for(let i=1;i<T.n;i++){
     const q=T.par[i];
-    drop[i]=drop[q] || (T.cont[q]!==i && T.rad[i]<MASS_DROP && top[i]<.2*mature) ? 1 : 0;
+    drop[i]=drop[q] || (T.cont[q]!==i && T.rad[i]<MASS_DROP && top[i]<.2*mature*(1-old)) ? 1 : 0;
   }
   // 除いた細い枝の長さ（半径2cm未満）。花の総数は除く前の枝の長さで決め、塊へ回す
   let lost=0;
   for(let i=1;i<T.n;i++) if(drop[i] && T.rad[i]<.02){ const q=T.par[i]; lost+=Math.hypot(T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]); }
   T.masses.lost=lost;
+  // 塊の外に残る、先に小枝のほとんどない古い細枝は半分ほどに縮める。樹冠の内側で針金のように長く交差して見えるため
+  const X=T.px.slice(), Y=T.py.slice(), Z=T.pz.slice(), S=THREE.MathUtils.smoothstep;
+  for(let i=1;i<T.n;i++){
+    const q=T.par[i], k=T.broken?.has(i) ? 1 : 1-.55*mature*(1-S(T.rad[i],.007,.014))*(1-S(top[i],.1,.5))*(1-S(T.tips[i],2,8));
+    T.px[i]=T.px[q]+k*(X[i]-X[q]); T.py[i]=T.py[q]+k*(Y[i]-Y[q]); T.pz[i]=T.pz[q]+k*(Z[i]-Z[q]);
+  }
   dropNodes(T,drop);
 }
 // 塊の中心と半径。大きく外側の塊から選び、重なる塊は除く

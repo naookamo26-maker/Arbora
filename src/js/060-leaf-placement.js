@@ -38,7 +38,7 @@ function leafMatrices(tree, p){
   // ナラは葉が枝先に集まり（輪生状）、枝の途中の短枝は少ない。ケヤキは細い小枝の先に葉が並び、太い枝の途中にはほとんどつかない。
   // spur：短枝1か所あたりの葉の量（房の数）。spurAge：短枝が葉をつけ続ける枝の年数。spurTips：その先の枝先の数がこれ以下の枝だけ
   const SPx = SPECIES[p.species] || {}, spur = T.young && !p.needle ? (SPx.spur ?? 1) : 0, spurAge = SPx.spurAge ?? 10, spurTips = SPx.spurTips ?? 24;
-  const isSpur = i => spur > 0 && !isLeafNode0(i) && (allThin && T.rad[i] < 0.035 || T.young[i] <= spurAge * keep && T.tips[i] <= spurTips * keep);
+  const isSpur = i => spur > 0 && !isLeafNode0(i) && (allThin && T.rad[i] < 0.035 + 0.03 * (tree.masses?.old || 0) || T.young[i] <= spurAge * keep && T.tips[i] <= spurTips * keep);
   const liveCount=T.liveNodeCount??T.n;
   const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && (T.leafy ? T.leafy[i] === 1 : isLeafNode0(i) || isSpur(i));
   if (T.young) {

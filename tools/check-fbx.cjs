@@ -43,6 +43,17 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  for(const slot of ['DiffuseColor','NormalMap','ShininessExponent','AmbientOcclusion']) assert.ok(count(slot)>=2,slot);
  if(process.argv[2])fs.writeFileSync(process.argv[2],data);
  console.log(data.length);
+ // 花の濃淡：小枝ごとに画像の段を選び、頂点カラーは書かない
+ {
+   const {FBXLoader}=await import('three/addons/loaders/FBXLoader.js');
+   const bloom={isInstancedMesh:true,count:3,geometry:leaves.geometry.toNonIndexed(),getMatrixAt:(i,m)=>m.makeTranslation(i,2,0),
+     tones:Uint8Array.of(0,2,1),toneColors:[0,1,2].map(()=>new THREE.Color(1,1,1))};
+   const toned=await (await treeFBX(wood,bloom,{barkColor:'#765443',leafColor:'#238321',bloom:true})).arrayBuffer();
+   const mesh=new FBXLoader().parse(toned,'').getObjectByName('Blossoms'), uv=mesh.geometry.attributes.uv;
+   assert.equal(uv.count,18);assert.equal(mesh.geometry.attributes.color,undefined);
+   [0,2,1].forEach((row,k)=>{for(let i=6*k;i<6*k+6;i++) assert.ok(uv.getY(i)>=row/3-1e-6 && uv.getY(i)<=(row+1)/3+1e-6,'花の濃淡のUV');});
+   console.log('花の濃淡 OK');
+ }
  const moss=new THREE.Mesh(new THREE.BoxGeometry(.1,.2,.1));moss.geometry.clearGroups();
  const mossFBX=Buffer.from(await (await treeFBX(wood,null,{
    moss,barkColor:'#765443',leafColor:'#238321',textures:{Bark:maps,Leaves:{BaseColor:png},MossTrace:{BaseColor:png,Normal:png}}

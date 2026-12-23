@@ -13,8 +13,10 @@ trunkJunctions=function(pos,nor,idx,trunk,limbs,channels){
 return {P,speciesDefaults,derive,generate,windRigOf,buildBranches};`)(THREE,(limbs,pos)=>measure(limbs,pos));
 
 // 一体の面に入る枝：断面の輪ごとに、周りの長さから求めた太さを樹形の太さと比べる
-let slim=[];
+let slim=[], mouths=[];
 function measure(limbs,pos){
+  // 幹や親枝に開けたつなぎ口の太さ。枝よりずっと細いと、付け根が糸のようにくびれる
+  for(const g of limbs) if(g.rs[g.first]>=.08) mouths.push({ratio:g.mouth,r:g.rs[g.first],at:g.pts[g.first].toArray().map(v=>+v.toFixed(2))});
   for(const g of limbs){
     if(!g.at || g.rs[g.first]<.012) continue;
     let worst=1, where=0;
@@ -99,16 +101,19 @@ function floating(geometry){
 
 const list=process.argv.slice(2).length ? process.argv.slice(2) :
   ['サクラ,7784,100','サクラ,17,70','サクラ,5,35','サクラ,7,20','マツ,17,60','マツ,7,20','スギ,7,20','ケヤキ,12,60',
-   'ケヤキ,5,20','ケヤキ,7,20','ケヤキ,12,20','ケヤキ,60,20','ケヤキ,7079,35','ケヤキ,7,35,0.6','ケヤキ,17,35,0.6'];
+   'ケヤキ,5,20','ケヤキ,7,20','ケヤキ,12,20','ケヤキ,60,20','ケヤキ,7079,35','ケヤキ,7,35,0.6','ケヤキ,17,35,0.6',
+   // 幹の太さ・曲がり・節を動かした設定。枝の付け根が場所を取り合いやすい
+   'サクラ,7784,50,1.52,.09,1.44','サクラ,7784,80,1.8,.09,1.44'];
 let failed=0;
 for(const item of list){
-  const [species,seed,age,thick]=item.split(',');
-  const p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age,breakage:true,...(thick ? {trunkThick:+thick,trunkBend:.5} : {})});
+  const [species,seed,age,thick,bend=.5,knobby]=item.split(',');
+  const p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age,breakage:true,...(thick ? {trunkThick:+thick,trunkBend:+bend,...(knobby ? {knobby:+knobby} : {})} : {})});
   const tree=app.generate(p); tree.rig=app.windRigOf(tree);
-  slim=[];
+  slim=[]; mouths=[];
   const lost=floating(app.buildBranches(tree,p,{barkStages:true}));
   const thin=slim.filter(s=>s.ratio<.7).sort((a,b)=>a.ratio-b.ratio);
-  console.log(species,seed,age,thick ? '太さ'+thick : '','浮いた枝',lost.length,'細りすぎ',thin.length+'/'+slim.length,'最小',Math.min(1,...slim.map(s=>s.ratio)).toFixed(2));
-  if(lost.length || thin.length){ failed++; console.log(JSON.stringify({lost:lost.slice(0,5),thin:thin.slice(0,5)})); }
+  const tight=mouths.filter(m=>!(m.ratio>=.6));
+  console.log(species,seed,age,thick ? '太さ'+thick : '','細いつなぎ口',tight.length+'/'+mouths.length,'浮いた枝',lost.length,'細りすぎ',thin.length+'/'+slim.length,'最小',Math.min(1,...slim.map(s=>s.ratio)).toFixed(2));
+  if(lost.length || thin.length || tight.length){ failed++; console.log(JSON.stringify({tight:tight.slice(0,5),lost:lost.slice(0,5),thin:thin.slice(0,5)})); }
 }
 assert.equal(failed,0,'枝が宙に浮いているか、付け根が細りすぎています');
