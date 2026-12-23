@@ -36,7 +36,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   // 樹形から縦のUV切れ目を選ぶ。太枝は親との股、細い枝は下面を優先。
   // 同じ列を平行移動フレームに沿って追い、途中で切れ目を飛ばさない。
   function hiddenColumn(g,parent){
-    // スギの幹は、根へ流れる帯を切らないよう、主根の間の一番広い谷に切れ目を置く。
+    // 裾のある幹は、根へ流れる樹皮を切らないよう、主根の間の一番広い谷に切れ目を置く。
     if(g.collar){
       const gap=j=>Math.min(...g.collar.sectors.map(s=>{ const d=Math.abs(j-s.col)%g.seg; return Math.min(d,g.seg-d); }));
       return Array.from({length:g.seg},(_,j)=>j).reduce((a,j)=>gap(j)>gap(a) ? j : a,0);
@@ -1137,10 +1137,11 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   // 股や谷では隣り合う面の向きが急に変わる。そこへ起伏を足すと面が折れるので、曲がりの強い所と周りでは弱める
   const calm=new Map();
-  if(cherry){
+  if(plates || cherry){
+    const [bent,even]=cherry ? [.72,.95] : [.2,.7];   // マツの厚い板は、向かい合う面がぶつかる深い股だけで弱める
     for(const i of active) for(let j=0;j<3;j++){
       const x=idx[i+j], y=idx[i+(j+1)%3];
-      const flat=smooth(nor[3*x]*nor[3*y]+nor[3*x+1]*nor[3*y+1]+nor[3*x+2]*nor[3*y+2],.72,.95);
+      const flat=smooth(nor[3*x]*nor[3*y]+nor[3*x+1]*nor[3*y+1]+nor[3*x+2]*nor[3*y+2],bent,even);
       for(const v of [x,y]) if(flat<(calm.get(v)??1)) calm.set(v,flat);
     }
     for(let pass=0;pass<4;pass++) for(const i of active) for(let j=0;j<3;j++){
@@ -1172,6 +1173,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       cherry.set(v,THREE.MathUtils.clamp(strength*w*h*(cherry.get(v)??0),-cap,cap)+lumps.get(v));
     }
   }
+  if(plates) for(const [v,k] of calm) if(plates.has(v)) plates.set(v,k*plates.get(v));
   const displacements=plates || cherry;
   if(displacements) guardBarkFaces(pos,nor,idx,active,displacements);
   // 地際の既存接合面を維持し、18〜65cmの高さで共通Heightに移す。
