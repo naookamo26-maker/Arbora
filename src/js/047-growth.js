@@ -269,7 +269,9 @@ function fluteTrunk(trunk,grids,pos,vertices){
       crest=Math.max(crest,power*fade*Math.exp(-.5*(arc/w)**2));
     }
     // 谷は根元で最も深く、筋の消える高さで元の断面へ戻る。
-    const reach=smooth(h,.02,.38)*(1-.55*smooth(h,1.7,3.4))*(1-smooth(h,3.6,7.6));
+    // スギは裾の広がりが消える前に谷も浅くし、裾のすぐ上が幹より細くくびれるのを防ぐ。
+    const reach=smooth(h,.02,.38)*(trunk.cedarFoot ? (1-.82*smooth(h,1.5,3.3))*(1-smooth(h,3,5.4)) :
+      (1-.55*smooth(h,1.7,3.4))*(1-smooth(h,3.6,7.6)));
     const depth=.54*reach*(1-crest)**1.35-.13*reach*crest;
     const shift=-strength*near*depth*Math.min(d,1.6*R);
     if(Math.abs(shift)<1e-5) continue;
