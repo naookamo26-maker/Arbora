@@ -15,7 +15,9 @@ const VARIANTS = {
   wood: ['', '--forks', '--uv-matrix', '--young', '--roots', '--profile'],
   veteran: ['--mesh'],
 };
-const all = fs.readdirSync(__dirname).map(f => /^check-(.+)\.cjs$/.exec(f)?.[1]).filter(n => n && n !== 'all').sort()
+// qa-inspect は撮影済みの報告2つを引数で受け取るので、ここでは動かさない（docs/qa-review.md）
+const SKIP = ['all', 'qa-inspect'];
+const all = fs.readdirSync(__dirname).map(f => /^check-(.+)\.cjs$/.exec(f)?.[1]).filter(n => n && !SKIP.includes(n)).sort()
   .flatMap(n => (VARIANTS[n] ?? ['']).map(option => `${n} ${option}`.trim()));
 
 const words = process.argv.slice(2);
