@@ -571,7 +571,7 @@ function easeRootPaths(roots,R0,strength,creep){
     if(root.y0){
       first=pts.findIndex(v=>Math.hypot(v.x,v.z)>1.3*R0);
       if(first<0) continue;
-      axis=Math.atan2(pts[first].z,pts[first].x); bend=creep ? .6 : .8;
+      axis=Math.atan2(pts[first].z,pts[first].x); bend=creep ? .42 : .8;
     }else if(line){
       const row=root.forkRow ?? line.findIndex(v=>v.distanceToSquared(path[0])<1e-9);
       if(row<0) continue;
