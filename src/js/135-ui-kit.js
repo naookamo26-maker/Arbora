@@ -2,6 +2,7 @@
    スライダー・切替・選択・ボタン・折り畳みの小さな部品。どれも { el, update, show } を返す。
    スライダーは、つまみを離したとき（または数値を確定したとき）に1回だけ onChange を呼ぶ。
    onDrag があれば、つまみを動かしている間は onDrag(値) を、離したときは onDrag(null, 値が変わったか) を呼ぶ。
+   auto があれば、値が null の間は「自動」と出し、auto() の値を見せる。動かすと固定、↺ で自動に戻る。
    標準値 def() と違う値になった項目は印を付け、項目ごとに標準へ戻せる。 */
 const UIKit = (() => {
   const all = new Set();
@@ -23,17 +24,18 @@ const UIKit = (() => {
   }
   // 小数の桁は刻み幅に合わせる
   const digits = step => Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  function slider(parent, obj, key, { min, max, step = 0.01, label, onChange, onDrag, def }) {
+  function slider(parent, obj, key, { min, max, step = 0.01, label, onChange, onDrag, def, auto }) {
     const id = 'ui' + (++uid);
     const range = el('input', { type: 'range', id, min, max, step });
     const num = el('input', { type: 'number', min, max, step });
     num.setAttribute('aria-label', label);
-    const reset = el('button', { type: 'button', className: 'reset', textContent: '↺', title: '標準に戻す' });
+    const reset = el('button', { type: 'button', className: 'reset', textContent: '↺', title: auto ? '自動に戻す' : '標準に戻す' });
     const root = el('div', { className: 'ctl' }, el('label', { htmlFor: id, textContent: label }), range, num, reset);
     parent.append(root);
     const fmt = v => (+v).toFixed(digits(step));
-    const changed = () => def && def() !== undefined && Math.abs(obj[key] - def()) > step / 2;
-    const paint = () => root.classList.toggle('changed', !!changed());
+    const isAuto = () => !!auto && obj[key] === null, shown = () => isAuto() ? Math.min(max, Math.max(min, auto())) : obj[key];
+    const changed = () => auto ? !isAuto() : def && def() !== undefined && Math.abs(obj[key] - def()) > step / 2;
+    const paint = () => { root.classList.toggle('changed', !!changed()); if (auto) root.firstChild.textContent = label + (isAuto() ? '・自動' : ''); };
     const set = v => {
       v = Math.min(max, Math.max(min, Math.round(+v / step) * step));
       if (!Number.isFinite(v)) return update();
@@ -41,11 +43,11 @@ const UIKit = (() => {
       if (v === obj[key]) return update();
       obj[key] = v; update(); onChange?.(v);
     };
-    function update() { range.value = obj[key]; num.value = num.dataset.committed = fmt(obj[key]); paint(); }
+    function update() { range.value = shown(); num.value = num.dataset.committed = fmt(shown()); paint(); }
     range.oninput = () => { num.value = fmt(range.value); onDrag?.(+range.value); };
     range.onchange = () => { const before = obj[key]; set(range.value); onDrag?.(null, obj[key] !== before); };
     num.onchange = () => set(num.value);
-    reset.onclick = () => { if (def) set(def()); };
+    reset.onclick = () => { if (auto) { obj[key] = null; update(); onChange?.(null); } else if (def) set(def()); };
     update();
     return control(root, update);
   }
