@@ -479,7 +479,7 @@ function growRoots(T, p, FL){
       }
     }
   }
-  if(FL.rootTuck && !S.rock) tuckRootTips(roots,R0,FL.rootTuck);
+  if(FL.rootTuck && !S.rock) tuckRootTips(roots,R0,FL.rootTuck,FL.rootReach,FL.rootTip);
   shapeRoots(roots,p,R0,S);
   // 根の編集後の方向で受け持ちを決める。地表の経路・分岐数は維持。
   if(FL.load && !S.rock) for(const rt of mains){
@@ -596,7 +596,8 @@ function easeRootPaths(roots,R0,strength){
 
 // ケヤキの根は、先へ向かって細くなりながら土へ浅く潜る。地表に出ている区間の後ろ側で断面を絞り、背の線を
 // なだらかに地面の下まで導く（太いまま急に潜ると、丸い端が地面に載って見える）。平面上の経路と分岐は変えない。
-function tuckRootTips(roots,R0,strength){
+// tip：背が隠れる所での太さの割合。小さいほど先がとがる
+function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1){
   if(!strength) return;
   const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, crest=.84;
   const drop=new Map(), slim=new Map();   // 根ごとの、各行を下げた量と細くした割合。子の根を同じだけ下げ、細くする
@@ -634,9 +635,9 @@ function tuckRootTips(roots,R0,strength){
     let from=lerp(along[first],along[end],root.y0 ? .22 : .1);
     let to=Math.max(along[end]+2.2*rs[first],from+(root.y0 ? 7 : 16)*rs[first]);
     if(root.y0){
-      // 主根は裾の広がりが終わる所から背を下げ始め、幹の半径の5〜8倍の所までに土に隠れる。
+      // 主根は裾の広がりが終わる所から背を下げ始め、span（幹の半径の何倍か）の所までに土に隠れる。
       // 太さを先に絞ってから長くかけて沈めるので、先は細く残る。届く距離は根ごとに変える。
-      const reach=R0*(5.2+2.8*(.5+.5*Math.sin(root.id*2.7+R0*31))**2);
+      const reach=R0*(span[0]+span[1]*(.5+.5*Math.sin(root.id*2.7+R0*31))**2);
       from=Math.min(from,along[first]); to=Math.min(to,Math.max(from+4*rs[first],along[first]+reach-1.5*R0));
     }
     const at=along.findIndex(d=>d>=from);
@@ -644,7 +645,7 @@ function tuckRootTips(roots,R0,strength){
     const top=Math.max(.35*rs[at],pts[at].y+crest*rs[at]);
     for(let i=at;i<pts.length;i++){
       const t=Math.min(1,(along[i]-from)/(to-from));
-      const thin=lerp(1,root.y0 ? .1+.9*Math.exp(-2.6*t) : .16+.84*Math.exp(-2.2*t),strength);
+      const thin=lerp(1,root.y0 ? tip+(1-tip)*Math.exp(-2.6*t) : .16+.84*Math.exp(-2.2*t),strength);
       rs[i]*=thin; ratio[i]*=thin;
       const back=top*(1-t)**(root.y0 ? 2.3 : 1.7)-.02*t, deep=pts[i].y;
       const y=t<1 ? lerp(deep,back-crest*rs[i],strength*smooth(t,0,root.y0 ? .3 : .05)) : Math.min(deep,-crest*rs[i]-.03);
