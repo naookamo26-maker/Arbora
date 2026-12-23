@@ -2,7 +2,7 @@
 // 履歴は変更しない。節間を積み直してから長さ・太さ・接合部を求める。
 function shapeHabit(T,p){
   const pine=p.species==='マツ';
-  if((!pine && p.species!=='サクラ') || p.crown || p.sim?.tc) return;
+  if((!pine && p.species!=='サクラ') || p.sim?.tc) return;
   const {px,py,pz,dx,dy,dz,par,order,young}=T;
   const smooth=THREE.MathUtils.smoothstep, n=px.length;
   const source=Array.from({length:n},(_,i)=>new THREE.Vector3(px[i],py[i],pz[i]));
@@ -220,7 +220,7 @@ function shortenPineSnags(T,p){
 function bendOldPine(T,p){
   const bend=leanOf(p);
   const amount=THREE.MathUtils.smoothstep(p.age,12,64)*(bend<=1 ? bend : 1+0.25*(bend-1));
-  if(!amount || p.crown || p.sim?.tc) return;
+  if(!amount || p.sim?.tc) return;
   const {px,py,pz,par,order,dx,dy,dz}=T;
   const R=rng(p.seed*731+97), angle=leanDir(p,R()*Math.PI*2);
   const x=Math.cos(angle), z=Math.sin(angle);

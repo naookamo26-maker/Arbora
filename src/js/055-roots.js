@@ -183,7 +183,9 @@ function retainRootSection(root,R,rMin){
 // 根の骨組みを育てる。戻り値は根ごとの点列 { pts, rs, nrm, depth, id, rise }
 //   地表に見える部分のあと、地中も「地中の根の深さ」まで少しずつ潜りながら「地中の根の長さ」だけ伸ばす（書き出しで地面を外しても根がある）
 //   根どうしは重なってよいが、めり込まないよう、近づいたら押し出す（地表ではほかの根の上へ乗り上げる向きに押す）
-function growRoots(T, p, FL){
+function growRoots(T, p, FL){ return finishRoots(T, p, FL, draftRoots(T, p, FL)); }
+// 主根の手直しを掛ける前まで。造形のドラッグ中は、この結果を控えて finishRoots だけをやり直す（088 の rootDraft）
+function draftRoots(T, p, FL){
   // 樹齢が若くルートフレアがまだ無い木（FL が null）は、張り出しなしとして根を伸ばす
   FL ??= { pineAge: 0, supports: [] };
   // 地面モードの骨格は地表からの相対高で育て、編集後に親子を一緒に地形へ沿わせる。
@@ -480,9 +482,14 @@ function growRoots(T, p, FL){
     }
   }
   if(FL.rootTuck && !S.rock) tuckRootTips(roots,R0,FL.rootTuck,FL.rootReach,FL.rootTip,FL.rootBuried,FL.rootCreep);
+  return roots;
+}
+// 主根の手直しと、その向きで決まる太さ・地形への沿わせ
+function finishRoots(T, p, FL, roots){
+  const surface=rootSurface(p), S=surface.height ? ROOT_SURFACES.ground({}) : surface, R0=T.rad[0], mains=roots.filter(rt=>rt.y0);
   shapeRoots(roots,p,R0,S);
   // 根の編集後の方向で受け持ちを決める。地表の経路・分岐数は維持。
-  if(FL.load && !S.rock) for(const rt of mains){
+  if(FL?.load && !S.rock) for(const rt of mains){
     const v=rt.pts[rt.handle], force=FL.load.support(v.x,v.z);
     rt.flare.weight*=1+.21*force;
     rt.flare.width*=1+.14*force;

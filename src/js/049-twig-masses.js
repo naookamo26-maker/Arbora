@@ -10,7 +10,7 @@ const MASS_EDGE = 1.6;     // この範囲（半径比）に塊のある枝先�
 const MASS_FLAT = 2;   // 塊の平たさ（幅÷高さ）
 // src：成長シミュレーションの節の番号。塊の大きさをこの番号で決め、樹齢が進んでも塊が入れ替わりにくいようにする
 function massTwigs(T,p,src){
-  if(p.species!=='サクラ' || p.crown || p.sim?.tc) return;
+  if(p.species!=='サクラ' || p.sim?.tc) return;
   const mature=THREE.MathUtils.smoothstep(p.age,18,36);
   if(!mature) return;
   // 老木は小枝が減るので、残った枝を落とさず、塊の外の枝にも花を残す（老いた桜は短い枝が増え、枝いっぱいに咲く）
@@ -154,12 +154,13 @@ function dropNodes(T,drop){
   for(let i=0;i<n;i++) if(!drop[i]){ map[i]=keep.length; keep.push(i); }
   if(keep.length===n) return;
   const pick=a=>a.constructor.from(keep,i=>a[i]);
-  for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light','leafy','src']) if(T[k]) T[k]=pick(T[k]);
+  for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light','leafy','src','leafYaw','leafGain','home']) if(T[k]) T[k]=pick(T[k]);
+  if(T.leafRest) for(const k in T.leafRest) T.leafRest[k]=pick(T.leafRest[k]);
   if(T.masses) for(const k of ['weight','id']) T.masses[k]=pick(T.masses[k]);
   T.par=pick(T.par).map(q=>q<0 ? -1 : map[q]);
   T.cont=pick(T.cont).map(c=>c<0 ? -1 : map[c]);
   T.kids=pick(T.kids).map(a=>a.map(c=>map[c]).filter(c=>c>=0));
-  for(const k of ['broken','deadWood']) if(T[k]) T[k]=new Map([...T[k]].filter(([i])=>map[i]>=0).map(([i,v])=>[map[i],v]));
+  for(const k of ['broken','deadWood','deadWear']) if(T[k]) T[k]=new Map([...T[k]].filter(([i])=>map[i]>=0).map(([i,v])=>[map[i],v]));
   T.scars=remapScars(T,map);
   T.n=keep.length;
   T.tips=new Int32Array(T.n);

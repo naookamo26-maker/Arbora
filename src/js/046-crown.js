@@ -3,7 +3,7 @@
 function spreadZelkova(T,p){
   const smooth=THREE.MathUtils.smoothstep;
   const maturity=smooth(p.age,8,38);
-  if(!maturity || p.crown || p.sim?.tc) return;
+  if(!maturity || p.sim?.tc) return;
   const {n,par,kids,px,py,pz,dx,dy,dz,tips}=T;
   const pos=Array.from({length:n},(_,i)=>new THREE.Vector3(px[i],py[i],pz[i]));
   const centers=pos.map((v,i)=>kids[i].length ? new THREE.Vector3() : v.clone());
@@ -503,7 +503,7 @@ function unhookLimbs(T,amount=1,from=1.03,to=1.16,free=20){
 // まず方角、次に仰角で均すように、枝先ほど大きく回す。どの枝も同じ滑らかな写像で動くので、枝の並びとつながりは変わらない。
 function fanCrown(T,p){
   const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, amount=.75*smooth(p.age,14,30), forkH=p.sim?.forkH||0;
-  if(!amount || p.crown || p.sim?.tc) return;
+  if(!amount || p.sim?.tc) return;
   const {n,px,py,pz,par,dx,dy,dz,kids}=T;
   let fork=0;
   while(T.cont[fork]>=0 && py[fork]<forkH*.9) fork=T.cont[fork];
@@ -629,7 +629,7 @@ function loosenCrown(T,amount,forkH){
 const ZELKOVA_OUTLINE=[[.05,.34],[.12,.58],[.25,.82],[.4,.96],[.55,1],[.7,.94],[.82,.78],[.92,.53],[1,.02]];
 function domeZelkova(T,p){
   const smooth=THREE.MathUtils.smoothstep, amount=.9*smooth(p.age,16,36), forkH=p.sim?.forkH||0;
-  if(!amount || p.crown || p.sim?.tc) return;
+  if(!amount || p.sim?.tc) return;
   const {n,px,py,pz,par,dx,dy,dz,kids}=T;
   let fork=0;
   while(T.cont[fork]>=0 && py[fork]<forkH*.9) fork=T.cont[fork];
