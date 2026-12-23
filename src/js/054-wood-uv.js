@@ -96,6 +96,9 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
     links[fill[p]++]=corners[3*k+(j+2)%3];
   }
   for(let p=0;p<n;p++){ normalizeAt(N,3*p); normalizeAt(U,3*p); }
+  // 裾の幹の面は、ならしの間も縦の向きへ引き戻す。引き戻さないと、下の根や地中の向きに引かれ、裾全体が一方へ傾いて帯が渦を巻く。
+  const hold=foot ? new Float64Array(n) : null, upright=foot ? U.slice() : null;
+  if(foot) for(let p=0;p<n;p++) if(foot[p]) hold[p]=cut.follow(P[3*p],P[3*p+1],P[3*p+2]);
   // 近傍の向きを接平面に移し、細い三角形の向きのばらつきを抑える。
   for(let pass=0;pass<(cut ? 60 : 10);pass++){
     for(let p=0;p<n;p++){
@@ -113,6 +116,10 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
       const lift=-(nx*x+ny*y+nz*z);
       V[i]=x+nx*lift; V[i+1]=y+ny*lift; V[i+2]=z+nz*lift;
       normalizeAt(V,i);
+      if(hold?.[p]){
+        for(let j=0;j<3;j++) V[i+j]+=hold[p]*(upright[i+j]-V[i+j])*.5;
+        normalizeAt(V,i);
+      }
     }
     U.set(V);
   }
