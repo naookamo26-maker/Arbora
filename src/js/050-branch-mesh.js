@@ -779,6 +779,7 @@ function buildBranches(T, p, {barkStages=false}={}){
   channels.push([skI,4],[skW,4]);
   if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, channels);
   if (g.userData.junctions) seatBranches(loose, pos, uvs, idx, g.userData.junctions.start, trunkGrid.tile);
+  if (g.userData.junctions && slim) weldBranches(loose, pos, nor, idx, channels, g.userData.junctions, trunkGrid.tile);
   if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],...channels]);
   if(barkGrade) g.userData.barkGrade=Float32Array.from(barkGrade);
   if(tint && g.userData.junctions?.peel?.added){
