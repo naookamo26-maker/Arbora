@@ -147,10 +147,15 @@ function poiseCherry(T,p){
   const X=px.slice(), Y=py.slice(), Z=pz.slice();
   const hx=new Float64Array(n), hy=new Float64Array(n), hz=new Float64Array(n);
   const e=new THREE.Vector3(), heading=new THREE.Vector3();
+  // 枝ごとの癖。付け根の位置だけから決めるので、年をまたいでも急には変わらない
+  const habit=new Float64Array(n), along=new Float64Array(n);
+  const wave=(x,y,z)=>Math.sin(9.1*x+4.3*y)*Math.sin(8.3*z-5.1*y+1.7)+.5*Math.sin(5.7*(x-z)+3.9*y+.6);
   for(let i=1;i<n;i++){
     const q=par[i];
     e.set(X[i]-X[q],Y[i]-Y[q],Z[i]-Z[q]);
-    const len=e.length();
+    const len=e.length(), own=cont[q]===i;
+    habit[i]=own && q ? habit[q] : clamp(wave(X[q],Y[q],Z[q]),-1,1);
+    along[i]=(own ? along[q] : 0)+len;
     if(len<1e-6){ px[i]=px[q]; py[i]=py[q]; pz[i]=pz[q]; hx[i]=hx[q]; hy[i]=hy[q]; hz[i]=hz[q]; continue; }
     e.divideScalar(len);
     const weight=mature*smooth((Y[i]+Y[q])*.5-fy,.2,1.4);
@@ -168,16 +173,26 @@ function poiseCherry(T,p){
       const steep=weight*side*smooth(e.y,.55,.95)*(.1+.2*smooth(high,.35,1))*(.6+.8*p.open);
       e.x+=ox*steep; e.z+=oz*steep;
       // 外周ほど枝先が緩く下がる。若木と樹冠の内側では上を向いたまま
-      const sag=weight*old*thin*smooth(edge,.45,1.15)*(.3+.3*smooth(len+rad[i]*20,0,.6));
+      const sag=weight*old*thin*smooth(edge,.45,1.15)*(.3+.3*smooth(len+rad[i]*20,0,.6))*(1+.75*habit[i]);
       e.y-=sag*smooth(e.y,-.6,.1);
+      // 老木の垂れ枝は1本ずつ向きを変え、先へ向かって緩く波打たせる。同じ向きの直線が平行に並ぶのを防ぐ
+      const sway=weight*old*thin*smooth(edge,.35,.8);
+      if(sway){
+        const swing=sway*(.3*habit[i]+.2*Math.sin(2.1*along[i]+5*habit[i])), lift=sway*.17*Math.sin(2.7*along[i]+9*habit[i]);
+        e.x-=oz*swing; e.z+=ox*swing; e.y+=lift;
+      }
       e.normalize();
       // 真下へ垂れる細い枝はしだれ桜に見えるので、斜め下までに留める
       const hang=thin*mature*smooth(-e.y,.4,.9);
       if(hang){ e.x+=ox*hang*.9; e.z+=oz*hang*.9; e.y+=hang*.55; e.normalize(); }
+      // 腕より太い枝は下へ垂らさない。垂れるのは先の細い枝だけにする
+      const firm=weight*smooth(rad[i],.04,.13);
+      if(firm && e.y<-.12){ e.y+=(-.12-e.y)*firm; e.normalize(); }
       // 節ごとの向きが枝全体の流れから大きく外れたときだけ戻す
       if(cont[q]===i && hx[q]*hx[q]+hy[q]*hy[q]+hz[q]*hz[q]>1e-6){
         heading.set(hx[q],hy[q],hz[q]).normalize();
-        const off=1-smooth(e.dot(heading),.3,.9);
+        // 太い枝は曲がりを緩く保ち、輪のように巻き戻らないようにする
+        const stout=smooth(rad[i],.03,.08), off=1-smooth(e.dot(heading),.3+.25*stout,.9+.09*stout);
         if(off) e.lerp(heading,.7*weight*off).normalize();
       }
     }
@@ -191,7 +206,8 @@ function poiseCherry(T,p){
 // ケヤキの老木で、周りの枝先からぽつんと飛び出した長い枝を、樹冠の輪郭の近くまで縮める。続きの枝が途中で落ち、
 // 1本だけ伸び残ると、葉の少ない枝が扇形から突き出して見える。分かれ目から見た方角ごとに、枝先の届く距離の目安を求め、
 // それを大きく超える分だけを滑らかに詰める。細枝は形を変えず、付け根と一緒に動かす。
-function gatherCrown(T,amount,forkH){
+// keep：縮めたあとも各区間に残す、元の長さの割合。0より大きいと、節が重なったり枝が折り返したりしない
+function gatherCrown(T,amount,forkH,keep=0){
   if(!amount) return;
   const {n,px,py,pz,par,dx,dy,dz,kids,rad}=T, smooth=THREE.MathUtils.smoothstep;
   let fork=0;
@@ -239,9 +255,50 @@ function gatherCrown(T,amount,forkH){
     const pull=[x*k,y*k,z*k];
     for(let j=0;j<3;j++) move[3*i+j]=move[3*q+j]+own*(pull[j]-move[3*q+j]);
   }
+  const want=move.slice();
+  if(keep) for(let i=1;i<n;i++){
+    const q=par[i], o=[px[i]-px[q],py[i]-py[q],pz[i]-pz[q]], l=Math.hypot(...o); if(l<1e-6) continue;
+    // 親を直した分も受け継ぐよう、区間の差分で比べる
+    const d=o.map((v,j)=>v+want[3*i+j]-want[3*q+j]), along=(d[0]*o[0]+d[1]*o[1]+d[2]*o[2])/l, add=Math.max(0,keep*l-along)/l;
+    for(let j=0;j<3;j++) move[3*i+j]=move[3*q+j]+d[j]-o[j]+o[j]*add;
+  }
   for(let i=1;i<n;i++){ px[i]+=move[3*i]; py[i]+=move[3*i+1]; pz[i]+=move[3*i+2]; }
   for(let i=1;i<n;i++){
     const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
     if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
+// 桜の樹冠で折れて終わる太い枝。同じ太さのまま長く伸びてぶつ切りに見えるので、葉のない区間を短くし、折れ口へ向けて細らせる。
+function fadeStubs(T){
+  const {par,kids,px,py,pz,rad,broken}=T;
+  for(const tip of broken?.keys()||[]){
+    if(rad[tip]<.03) continue;
+    const nodes=[tip];
+    let q=tip, bare=0;
+    for(;par[q]>=0;q=par[q]){
+      bare+=Math.hypot(px[q]-px[par[q]],py[q]-py[par[q]],pz[q]-pz[par[q]]);
+      if(kids[par[q]].length>1) break;
+      nodes.push(par[q]);
+    }
+    const root=par[q];
+    if(root<0 || !bare) continue;
+    const base=rad[nodes.at(-1)], scale=Math.min(1,(4*base+.12)/bare);
+    const [x,y,z]=[px[root],py[root],pz[root]];
+    let left=0;
+    nodes.forEach(i=>{
+      const p=par[i], step=Math.hypot(px[i]-px[p],py[i]-py[p],pz[i]-pz[p]);
+      rad[i]*=1-.42*(1-left/bare)**1.5;
+      left+=step;
+    });
+    // 折れ口までの枝も、手前から緩く細らせる。脇の枝より細くはしない
+    let below=nodes.at(-1);
+    for(let i=root,d=0;par[i]>=0 && T.cont[i]===below && d<4;below=i,i=par[i]){
+      let least=rad[below]*1.02;
+      for(const j of kids[i]) if(j!==below) least=Math.max(least,rad[j]*1.15);
+      rad[i]=Math.max(Math.min(rad[i],least),rad[i]*(1-.42*(1-d/4)));
+      d+=Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]);
+    }
+    for(const i of nodes){ px[i]=x+(px[i]-x)*scale; py[i]=y+(py[i]-y)*scale; pz[i]=z+(pz[i]-z)*scale; }
   }
 }

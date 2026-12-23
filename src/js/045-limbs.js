@@ -417,7 +417,9 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
     for(let i=start,d=step(i);i>=0 && d<26*R;d+=cont[i]>=0?step(cont[i]):0,i=cont[i])
       rad[i]*=1-.09*mature*(1-smooth(d,4*R,26*R));
   }
-  for(let i=fork,k=0;;i=par[i]){ rad[i]*=1+.08*mature; if(!i||k++>99) break; }
+  // 若い幹は寸胴なので、根元へ向けて緩く太らせる。老木は根張りがあるので控えめにする
+  const young=.17*smooth(age,6,15)*(1-.7*smooth(age,25,50)), rise=Math.max(.5,py[fork]-py[0]);
+  for(let i=fork,k=0;;i=par[i]){ rad[i]*=1+.08*mature+young*Math.min(1,(py[fork]-py[i])/rise); if(!i||k++>99) break; }
   // 枝を分ける手前の区間は、分けた後の枝の断面積の合計より一回り太く保つ。分かれ目より付け根が細く見えるのを防ぐ。
   const load=new Float64Array(n), held=Float64Array.from(rad);
   for(let i=n-1;i>0;i--){

@@ -1,6 +1,6 @@
 // 平滑化後の実寸に合わせて樹皮UVを緩和。切れ目の両側を別の点として解く。
 // 点と面は番号で扱い、値は型付き配列に並べる（同じ近傍を100回以上読むため、オブジェクトをたどるより速い）。
-function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,cut=null){
+function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,cut=null,even=false){
   const rootFaces=cut ? joinRootUV(cut,pos,idx,start,uv,charts,tile) : null;
   // 点：木部の頂点番号と元のUV。同じ頂点でUVが違う点は nextAt でつなぐ
   const vertexOf=[], startU=[], startW=[], sideOf=[], nextAt=[];
@@ -179,6 +179,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
     const bb=distanceSq(b,a), cc=distanceSq(c,a);
     metric[3*k]=bb; metric[3*k+1]=cc; metric[3*k+2]=.5*(bb+cc-distanceSq(b,c));
   }
+  if(even) evenPatches(X,Y,W,corners,faceCount,metric,tile,alignSeams);
   // マツと桜の地際を先に解き、全体の最初の8回で密度の外れを抑え、最後は反転と潰れだけを直す。固定点は動かさない。
   for(let pass=nearRoots.includes(1) ? -32 : 0;pass<12;pass++){
     alignSeams();
@@ -240,6 +241,50 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
       const p=corners[3*k+j], to=chart ? 2*j : 2*vertexOf[p];
       (chart||uv)[to]=X[p]; (chart||uv)[to+1]=Y[p];
     }
+  }
+}
+
+// 向きの場が合わさる谷や股では、樹皮が引き伸ばされたり細かく波打ったりする。伸びの強い面とその周りだけを選び、
+// 面ごとに、いまの向きのまま実寸に戻した形を目標にして、頂点をその平均へ寄せる。
+function evenPatches(X,Y,W,corners,faceCount,metric,tile,alignSeams){
+  const near=new Uint8Array(X.length);
+  for(let k=0;k<faceCount;k++){
+    const a=corners[3*k], b=corners[3*k+1], c=corners[3*k+2], bb=metric[3*k], cc=metric[3*k+1], bc=metric[3*k+2];
+    const x=X[b]-X[a], y=Y[b]-Y[a], z=X[c]-X[a], w=Y[c]-Y[a], size=x*w-y*z, area=Math.sqrt(Math.max(0,bb*cc-bc*bc));
+    if(size<=0 || (x*x+y*y)*cc+(z*z+w*w)*bb-2*(x*z+y*w)*bc>2.15*area*size) near[a]=near[b]=near[c]=1;
+  }
+  for(let ring=2;ring<10;ring++) for(let k=0;k<faceCount;k++){
+    const ps=[corners[3*k],corners[3*k+1],corners[3*k+2]];
+    if(ps.some(p=>near[p] && near[p]<ring)) for(const p of ps) if(!near[p]) near[p]=ring;
+  }
+  const faces=[];
+  for(let k=0;k<faceCount;k++) if(near[corners[3*k]] || near[corners[3*k+1]] || near[corners[3*k+2]]) faces.push(k);
+  if(!faces.length) return;
+  const sx=new Float64Array(X.length), sy=sx.slice(), count=sx.slice();
+  for(let pass=0;pass<120;pass++){
+    sx.fill(0); sy.fill(0); count.fill(0);
+    for(const k of faces){
+      const a=corners[3*k], b=corners[3*k+1], c=corners[3*k+2], l=Math.sqrt(metric[3*k])/tile;
+      if(!(l>1e-7)) continue;
+      // 三角形を平面に置いた形（a が原点、b が横軸の上）
+      const cx=metric[3*k+2]/(tile*tile*l), cy=Math.sqrt(Math.max(0,metric[3*k+1]/(tile*tile)-cx*cx));
+      const mx=(X[a]+X[b]+X[c])/3, my=(Y[a]+Y[b]+Y[c])/3, ox=(l+cx)/3, oy=cy/3;
+      // いまの形に最も近い回転
+      let p=0,q=0;
+      for(const [v,u,w] of [[a,-ox,-oy],[b,l-ox,-oy],[c,cx-ox,cy-oy]]){
+        p+=u*(X[v]-mx)+w*(Y[v]-my); q+=u*(Y[v]-my)-w*(X[v]-mx);
+      }
+      const r=Math.hypot(p,q); if(r<1e-14) continue;
+      p/=r; q/=r;
+      for(const [v,u,w] of [[a,-ox,-oy],[b,l-ox,-oy],[c,cx-ox,cy-oy]]){
+        sx[v]+=mx+p*u-q*w; sy[v]+=my+q*u+p*w; count[v]++;
+      }
+    }
+    for(let v=0;v<X.length;v++) if(near[v] && count[v] && W[v]){
+      const t=1.5*Math.min(1,2*W[v])*(near[v]>7 ? .4 : 1);
+      X[v]+=t*(sx[v]/count[v]-X[v]); Y[v]+=t*(sy[v]/count[v]-Y[v]);
+    }
+    alignSeams();
   }
 }
 

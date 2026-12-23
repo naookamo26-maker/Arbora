@@ -181,7 +181,11 @@ function generate(p, quick = false){
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
   if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
-  if(p.species==='サクラ' && !p.crown && !p.sim?.tc) poiseCherry(tree,p);
+  if(p.species==='サクラ' && !p.crown && !p.sim?.tc){
+    poiseCherry(tree,p);
+    gatherCrown(tree,.7*THREE.MathUtils.smoothstep(p.age,12,35),p.sim?.forkH||0,.5);   // 1本だけ長く飛び出す枝を、樹冠の輪郭の近くまで縮める
+    fadeStubs(tree);
+  }
   if(p.species==='マツ') dropBareTwigs(tree,p);
   // 桜は手首より細い枝まで丸める。角ばった折れは、花も付かない小枝にだけ残す。
   if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.012,.03);

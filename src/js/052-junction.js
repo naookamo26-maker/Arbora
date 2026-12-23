@@ -988,7 +988,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
   relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile,
-    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.flute>.05) ? soil : null,trunk.flute ? .3 : 1.5,trunk.cedarFoot>.05 ? cedarFootCuts(trunk,grids) : null);
+    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.flute>.05) ? soil : null,trunk.flute ? .3 : 1.5,trunk.cedarFoot>.05 ? cedarFootCuts(trunk,grids) : null,trunk.barkName==='sakura');
   // 裾の法線と周辺の平均法線との差だけを強調。樹皮の再計算後にも反映する。
   const accent=new Map();
   if(relief.size){
@@ -1369,7 +1369,7 @@ function supportForks(grids,pos,idx,start,blend,upper){
       const depth=envelope-distance;
       if(depth<=0) continue;
       // 隆起の両端で変位の勾配をゼロに近づける。
-      const lift=(trunk.slim ? 0 : .53)*r*Math.tanh(depth/(.53*r))*smooth(depth,0,.18*r);
+      const lift=(trunk.slim ? 0 : trunk.barkName==='sakura' ? .28 : .53)*r*Math.tanh(depth/(.53*r))*smooth(depth,0,.18*r);
       const delta=lift*(1-upper[id])*width*(1-smooth(y,h-r*.7,h+.5*r))*smooth(y,-4*r,-r);
       if(delta>best){best=delta;move.copy(radial);}
     }
