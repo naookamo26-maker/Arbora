@@ -184,7 +184,7 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       }
       const fade=1-smooth(d,1.45,5.8);
       const scale=smooth(i,0,bottom+1);
-      const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5))+cedar*.95*Math.exp(-d/2.3);
+      const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5))+cedar*.42*Math.exp(-d/1.3);
       const radius=scale*(1+extra+.16*(load?.support(x,z)??0)+strength*(.28/(1+.85*d)));
       const lift=smooth(i,bottom,top)*strength*(.09+.64*ridge)/(1+.23*d);
       // 傾斜の内側を支え、地面へ近づくほど速く裾を広げる。
