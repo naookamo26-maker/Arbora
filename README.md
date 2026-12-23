@@ -1,6 +1,6 @@
 # Arbora
 
-[開発計画・進捗・再開手順](ROADMAP.md) ｜ [木部の必須品質基準](ROADMAP.md#木部の必須品質基準) ｜ [木部の品質目標と比較画像](docs/wood/README.md)
+[開発計画](ROADMAP.md) ｜ [品質の目標と確認方法](docs/QUALITY.md) ｜ [構成と制約](docs/ARCHITECTURE.md)
 
 ブラウザで動く樹木ジェネレーター（試作）。芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作り、three.js で描画します。
 
@@ -41,7 +41,7 @@ npm run serve              # http://localhost:8766/ で dist を開く
 - `src/index.html`・`src/style.css`・`src/js/*.js`（ファイル名の順）をつなげて `dist/index.html` を作ります。JS は1つの `<script type="module">` になり、ファイル同士は同じスコープを共有します。
 - オフライン版は、three.js・背景画像・マテリアル画像をすべて1つの通常の `<script>` に埋め込んだ単体 HTML です（Teams などの埋め込み表示でも動くよう、importmap や data URL のモジュールは使いません）。
 
-構成・仕様・守ること・公開のしかたは [HANDOFF.md](HANDOFF.md) にまとめています。
+`npm run check:quality` で基本の検査、`npm run check:all` ですべての検査を実行します。構成とコードの制約は [ARCHITECTURE](docs/ARCHITECTURE.md) にまとめています。
 
 ## 素材
 
