@@ -9,6 +9,7 @@
   let current = null, lastReport = null, running = false;
   /* QA_METERS */
   /* QA_MEASURES */
+  /* QA_FIT */
   // 樹形の値と範囲は、保存データ（011-edit-state.js）と同じものを使う。項目が増えれば、ここでも使える
   const {seed:seedRange,age:ageRange,...shapeRanges}=treeProject.limits;
   const flags=[...treeProject.flags,'hdriBg','shadows'], ranges={...shapeRanges,envLight:[0,2]};
@@ -106,13 +107,15 @@
       barkMaps:BARK_MATS.map(m=>({base:!!m.map,normal:!!m.normalMap,ao:!!m.aoMap})),
       surfaceImages:surfaceTextures.size}};
   }
-  // 手の編集は、保存データの edits と同じ形で受け取る（roots・trunk・crown のうち必要なものだけでよい）。
+  // 手の編集は、保存データの edits と同じ形で受け取る（必要な項目だけでよい）。
+  // sculpt は操作の配列だけでもよく、その場合は作る木のシードと樹齢を補う。
   // 検証と反映はアプリの「開く」と同じ処理に任せる
   function applyEdits(edits){
     const doc=JSON.parse(treeProject.save());
     if(!edits||typeof edits!=='object'||Object.keys(edits).some(k=>!Object.hasOwn(doc.edits,k)))
       throw Error('Unknown edits; use: '+Object.keys(doc.edits));
-    for(const [k,v] of Object.entries(edits)) doc.edits[k]=Array.isArray(v)?v:{...doc.edits[k],...v};
+    for(const [k,v] of Object.entries(edits)) doc.edits[k]=k==='sculpt'&&v?{seed:P.seed,age:P.age,...(Array.isArray(v)?{strokes:v}:v)}:
+      Array.isArray(v)?v:{...doc.edits[k],...v};
     treeProject.restore(JSON.stringify(doc));
   }
   const describe=()=>({species:Object.fromEntries(Object.entries(SPECIES_PRESET).map(([k,v])=>[k,{...v}])),
@@ -186,5 +189,5 @@
   }
   // QA pages are disposable, noninteractive and never read/write saved projects.
   renderer.setAnimationLoop(null);
-  window.arboraQA=Object.freeze({version:2,inspect,diagnose,measure,describe,save:()=>treeProject.save(),generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
+  window.arboraQA=Object.freeze({version:2,inspect,diagnose,measure,loadTarget,targetGap,fit,describe,save:()=>treeProject.save(),generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
 })();

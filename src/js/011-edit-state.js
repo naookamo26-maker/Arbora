@@ -2,7 +2,7 @@
 const treeProject = (() => {
   const empty = () => ({
     rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
-    crown:null, useCrown:true
+    crown:null, useCrown:true, woodSculpt:null
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
   for (const key of Object.keys(empty())) Object.defineProperty(P,key,{
@@ -33,7 +33,8 @@ const treeProject = (() => {
       edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
-        crown:{enabled:P.useCrown, outline:P.crown}
+        crown:{enabled:P.useCrown, outline:P.crown},
+        sculpt:P.woodSculpt
       }
     },null,2);
   }
@@ -60,7 +61,7 @@ const treeProject = (() => {
     check(d?.format==='Arbora' && d.version===VERSION && d.units==='m' && d.axes==='XYZ-Y-up' && d.origin==='root');
     check(base && layers.has(base.species) && t?.rootLocked===true && c);
     const edit={rootEdits:d.edits.roots,trunkProfile:t.profile,trunkPins:t.pins,trunkLocal:t.local,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
-      useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
+      useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled,woodSculpt:d.edits.sculpt??null};
     for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
@@ -89,6 +90,12 @@ const treeProject = (() => {
       pins.every(i=>Number.isInteger(i) && i>0 && i<points?.length));
     if(edit.trunkLocal!==null) check(curve(edit.trunkLocal).length===points?.length);
     edit.crown=outline(edit.crown);
+    const sculpt=edit.woodSculpt;
+    if(sculpt!==null){
+      const {seed,age,strokes}=sculpt;
+      check(Number.isInteger(seed) && range(seed,...limits.seed) && Number.isInteger(age) && range(age,...limits.age));
+      check(Array.isArray(strokes) && strokes.length<=256 && strokes.every(validSculpt));
+    }
     // 全項目の検証が終わるまで編集中の木に触れない。
     layers.set(base.species,edit);
     Object.assign(P,speciesDefaults(base.species),Object.fromEntries(keys.map(k=>[k,base[k]])));

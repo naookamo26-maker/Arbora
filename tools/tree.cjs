@@ -13,6 +13,7 @@ const USAGE = `使い方: node tools/tree.cjs <命令> <樹種,..|all> [条件]
   shot    サクラ            撮影して1枚の画像に並べる
   diff    サクラ            前の版（--ref、標準は origin/main）と数値・画像を同じ視点で比べる
   pick    サクラ --at .5,.6 画像のその位置にある部位、番号、地面からの高さ（左上が 0,0、右下が 1,1）
+  fit     サクラ --target 目標.glb  木部の面を目標の3Dモデルへ寄せる編集を作り、前後を測って並べる
   save    サクラ            アプリで開ける樹形データ（.json）を書き出す
 
 条件
@@ -22,6 +23,8 @@ const USAGE = `使い方: node tools/tree.cjs <命令> <樹種,..|all> [条件]
   --edits 編集.json                 手の編集（樹形データの edits と同じ形。樹形データそのものも可）
   --views full,root   --angle 0.57 撮る範囲（${VIEWS.join('・')}）と向き（ラジアン。,で複数）
   --size 520                       画像1コマの幅。省くと枚数に合わせる
+  --top 1.5 --reach 1.3            fit で寄せる範囲。高さと、幹の中心からの距離（m）
+  --amount 0.5 --cells .4,.2,.1    fit で寄せる割合（0〜1）と、寄せる格子の間隔（m、粗い順）
   --all                            measure・diff で、問題や差のない木も1本ずつ表示
   --out DIR                        出力先（標準は dist/tree/<命令>）
   --jobs N                         同時に作る本数`;
@@ -47,7 +50,7 @@ const newest = target => {
 };
 const python = (...args) => execFileSync(process.platform === 'win32' ? 'py' : 'python3', args, {cwd: REPO, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8'});
 const git = (...args) => execFileSync('git', args, {cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 29}).trim();
-const qaSources = () => ['build.py', 'build-qa.py', 'qa-review-browser.js', 'qa-inspect.js', 'qa-measure.js'].map(f => path.join(__dirname, f));
+const qaSources = () => ['build.py', 'build-qa.py', 'qa-review-browser.js', 'qa-inspect.js', 'qa-measure.js', 'qa-fit.js'].map(f => path.join(__dirname, f));
 function currentPage(){
   const page = path.join(DIST, 'arbora-qa.html');
   const inputs = [path.join(REPO, 'src'), path.join(REPO, 'assets'), ...qaSources()];
@@ -106,6 +109,27 @@ const generate = (page, spec, measured) => page.evaluate(async ({spec, measured}
     broken: m.wood.nonFinite + m.wood.invalidIndices, ...(measured && arboraQA.measure())};
 }, {spec, measured});
 const capture = (page, view) => page.evaluate(v => arboraQA.capture(v), view);
+
+// 目標の3Dモデル（.glb）の頂点と法線。根元が原点、Y が上、単位は m のものに限る
+function readTarget(file){
+  const b = fs.readFileSync(file);
+  if (b.toString('latin1', 0, 4) !== 'glTF') fail('--target は .glb を指定します');
+  const length = b.readUInt32LE(12), gltf = JSON.parse(b.toString('utf8', 20, 20 + length)), data = b.subarray(28 + length);
+  if (gltf.extensionsRequired?.length) fail('圧縮された .glb は読めません: ' + gltf.extensionsRequired);
+  if (gltf.nodes?.some(n => n.matrix || n.translation || n.rotation || n.scale)) fail('移動・回転・拡大を頂点に適用した .glb にしてください');
+  const read = index => {
+    const a = gltf.accessors[index], view = gltf.bufferViews[a?.bufferView], stride = view?.byteStride ?? 12;
+    if (!view || a.componentType !== 5126 || a.type !== 'VEC3' || a.sparse) fail('頂点と法線は float の VEC3 に限ります');
+    const from = (view.byteOffset ?? 0) + (a.byteOffset ?? 0), out = Buffer.alloc(12 * a.count);
+    for (let i = 0; i < a.count; i++) data.copy(out, 12 * i, from + stride * i, from + stride * i + 12);
+    return out;
+  };
+  const parts = gltf.meshes.flatMap(m => m.primitives).map(({attributes: a}) => {
+    if (a.NORMAL === undefined) fail('法線のない .glb は使えません');
+    return [read(a.POSITION), read(a.NORMAL)];
+  });
+  return [0, 1].map(k => Buffer.concat(parts.map(p => p[k])).toString('base64'));
+}
 
 /* ---------- 表示 ---------- */
 const fixed = (v, digits) => Number.isFinite(v) ? v.toFixed(digits) : '-';
@@ -168,10 +192,11 @@ const frameSize = (requested, columns) => {
   const {values: o, positionals: [command, names]} = parseArgs({allowPositionals: true, options: {
     seeds: {type: 'string'}, ages: {type: 'string'}, standard: {type: 'boolean'}, set: {type: 'string', multiple: true}, edits: {type: 'string'},
     views: {type: 'string'}, angle: {type: 'string', default: '0.57'}, size: {type: 'string'}, at: {type: 'string'}, ref: {type: 'string', default: 'origin/main'},
+    target: {type: 'string'}, top: {type: 'string', default: '1.5'}, reach: {type: 'string', default: '1.3'}, amount: {type: 'string', default: '1'}, cells: {type: 'string', default: '.4,.2,.1,.05'},
     all: {type: 'boolean'}, out: {type: 'string'}, jobs: {type: 'string'}, help: {type: 'boolean'},
   }});
   if (o.help || !command) return console.log(USAGE);
-  if (!['info', 'measure', 'shot', 'diff', 'pick', 'save'].includes(command)) fail('命令が不正です: ' + command + '\n' + USAGE);
+  if (!['info', 'measure', 'shot', 'diff', 'pick', 'fit', 'save'].includes(command)) fail('命令が不正です: ' + command + '\n' + USAGE);
   const jobs = o.jobs ? integers(o.jobs)[0] : Math.max(1, Math.min(4, os.availableParallelism()));
   const views = list(o.views ?? (command === 'pick' ? 'root' : 'full,root'));
   for (const v of views) if (!VIEWS.includes(v)) fail(`撮る範囲が不正です: ${v}（${VIEWS.join('・')}）`);
@@ -269,6 +294,29 @@ const frameSize = (requested, columns) => {
       }
       console.log('詳細: ' + report({ref: before.sha, cases: cases.map((c, i) => ({...c, before: a[i], after: b[i]}))}));
       if ([...a, ...b].some(r => r.error)) process.exitCode = 1;
+    } else if (command === 'fit') {
+      if (cases.length !== 1) fail('fit は1本ずつ使います');
+      const target = readTarget(o.target ?? fail('--target 目標.glb を指定してください')), [c] = cases, page = await openPage(browser, file);
+      const options = {top: +o.top, reach: +o.reach, amount: +o.amount, cells: list(o.cells).map(Number), max: .35};
+      if (!(options.top > 0 && options.reach > 0 && options.amount > 0 && options.amount <= 1 && options.cells.every(v => v >= .02 && v <= 5))) fail('--top・--reach・--amount・--cells の値が不正です');
+      const fitViews = o.views ? shots : ['full', 'root', 'clay'].map(view => ({view, angle: angles[0]})), size = frameSize(o.size && integers(o.size)[0], fitViews.length);
+      const cells = [], take = async tag => { for (const [k, v] of fitViews.entries()) cells.push({png: (await capture(page, {...v, ...size, ...(tag === '後' && {pose: poses[k]})})).png, label: `${tag}：${labelOf(c)} ${v.view} ${v.angle}`}); };
+      const poses = [];
+      const before = await generate(page, specOf(c), true);
+      for (const v of fitViews) poses.push((await capture(page, {...v, ...size})).pose);
+      await take('前');
+      const made = await page.evaluate(([target, options]) => { arboraQA.loadTarget(...target); return arboraQA.fit(options); }, [target, options]);
+      // 先にある頂点の編集に続けて掛ける
+      const sculpt = {seed: c.seed, age: c.age, strokes: [...(Array.isArray(edits?.sculpt) ? edits.sculpt : edits?.sculpt?.strokes ?? []), ...made.strokes]};
+      const edited = {...c, edits: {...edits, sculpt}}, after = await generate(page, specOf(edited), true);
+      await take('後');
+      const editFile = path.join(out, `${c.species}-${c.seed}-${c.age}.json`), image = path.join(out, 'sheet.jpg');
+      fs.writeFileSync(editFile, await page.evaluate(() => arboraQA.save()));
+      await sheet(browser, cells, fitViews.length, size, image);
+      const gap = g => `平均${fixed(g.meanCm, 1)}cm 9割が${fixed(g.p90Cm, 1)}cm以内 対応なし${fixed(100 * g.unmatched / g.points, 0)}%`;
+      console.log(`目標との差（参考）: 前 ${gap(made.before)} → 後 ${gap(made.after)}`);
+      for (const [tag, r] of [['前', before], ['後', after]]) console.log([tag, row(r), concerns(r).length ? '← ' + concerns(r).join('、') : ''].filter(Boolean).join(' | '));
+      console.log(`画像: ${show(image)}\n編集した木: ${show(editFile)}（--edits とアプリの「開く」で使える）\n詳細: ` + report({case: c, options, gap: {before: made.before, after: made.after}, before, after}));
     } else if (command === 'pick') {
       const [x, y] = list(o.at ?? fail('--at x,y を指定してください')).map(Number);
       if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) fail('--at は 0〜1 で指定します');
