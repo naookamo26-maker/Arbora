@@ -176,11 +176,11 @@ function generate(p, quick = false){
   if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
   if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
     clearPineForks(tree);
-    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age);
-    steerPineLimbs(tree); levelPineLimbs(tree,p.age);   // 交差を避けて回した枝が垂れることがあるので、もう一度寝かせる
+    steerPineLimbs(tree);   // 主枝の交差を先に解く。後に回すと、寝かせた枝を避けて樹頂の枝まで大きく倒れることがある
+    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed);
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
-  if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
+  if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
   if(p.species==='マツ') dropBareTwigs(tree,p);
   // 桜は手首より細い枝まで丸める。角ばった折れは、花も付かない小枝にだけ残す。
   if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.012,.03);
