@@ -50,3 +50,7 @@ npm run serve              # http://localhost:8766/ で dist を開く
 ### 共有用ダウンロードページ
 
 初回は `npm ci` を実行します。以降は `npm run build` で `dist/share/` に配布ページ一式を生成します。AIやAPIキーは不要です。既存の `src/share/` を使い回し、ダウンロードと全文コピーは同じ `arbora-offline.html` を参照します。公開時はこの3ファイルを既存サイトの `dist/` に反映してデプロイします。ビルドだけでは公開されません。
+
+## 開発用のAI品質検証
+
+[品質検証API・定型撮影・同条件の前後比較](docs/qa-review.md)（通常版には含まれません）。

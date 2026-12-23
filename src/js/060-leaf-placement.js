@@ -4,6 +4,7 @@
 const BLOOM_UNIT = 0.1;    // 花の小枝の座標の単位（m）
 const SPRIG_MAX = 48000;   // 置く小枝の数の上限（針葉樹は 58000）
 const PINE_SPRIG_MAX = 36000;   // 松の上限。全景で描く三角形を約140万までに収める
+const BLOOM_PUFF = .7;    // 花の玉の中心どうしの間隔（m）
 const BLOOM_GAP = .06;     // 花の塊の外に残す花の割合
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
@@ -106,7 +107,8 @@ function leafMatrices(tree, p){
   // 満開時は若い短枝の周囲にも房を重ね、枝ごとに花の濃淡を作る。
   // 小枝の塊（049-twig-masses.js）の外は花を減らし、塊の間に空と枝を見せる
   const mass=blooming ? tree.masses : null;
-  const full=i=>mass && i<mass.weight.length ? mass.gap+(1-mass.gap)*mass.weight[i] : 1;
+  const puffs=blooming ? bloomPuffs(T,p.seed,isLeafNode) : null;
+  const full=i=>(mass && i<mass.weight.length ? mass.gap+(1-mass.gap)*mass.weight[i] : 1)*(puffs ? puffs.weight[i] : 1);
   const bloomWeight=i=>(isSpur(i) ? 2.8 : 1)*(1+0.23*Math.sin(clumpOf[i]*1.73+p.seed));
   const rawOf=i=>T.sprouts?.has(i) ? 2*p.leafAmount : rawBase(i)*(blooming ? bloomWeight(i)*room(i)*full(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i))*pineDense(i) : 1);
   let sum = 0, nodes = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) { sum += rawOf(i); nodes += room(i)*full(i); }
@@ -119,7 +121,7 @@ function leafMatrices(tree, p){
     want = Math.max(byLength, Math.sqrt(byLength * SP.sprigArea * Math.PI * w * w)) * p.leafAmount / baseShape.leafAmount;
   }
   // 枝張りを縮めても花の量は減らさない。樹冠が狭い分だけ花を密にする
-  if(blooming && tree.masses) want/=cherrySpread(p.age);
+  if(blooming && tree.masses) want/=Math.min(1,cherrySpread(p.age));
   want = Math.min(want, T.young ? (pine ? PINE_SPRIG_MAX : SPRIG_MAX) : 58000);
   // 上限を超えるときも途中で打ち切らず、全体を同じ割合で減らす。半分は葉の付く節へ均等に配り、裸の枝を残さない
   const even = T.young ? 0.5 : 0, perNode = want / Math.max(1, nodes), perRaw = want / Math.max(1e-6, sum);
@@ -184,6 +186,7 @@ function leafMatrices(tree, p){
         m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);
       }else m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
       if (p.crown && p.crownS * crownMargin(p.crown, m4.elements[12] / p.crownS, m4.elements[13] / p.crownS, m4.elements[14] / p.crownS) < -1.5) continue;   // 輪郭から大きくはみ出す葉だけ付けない（縁は枝先の葉のままにする）
+      if(puffs) m4.puff=puffs.near[i];
       m4.node = i; m4.clump = clumpOf[i]; if(mass) m4.mass=mass.id[i]??-1;
       if(tree.leafRest){
         const q=T.par[i], u=pine ? 0.96*f : f;
@@ -233,9 +236,43 @@ function leafMatrices(tree, p){
       w.set(e[12]-b[0],1.3*(e[13]-b[1]),e[14]-b[2]);
       v.multiplyScalar(.35).addScaledVector(w,1.5/(w.length()||1));
     }
+    if(m.puff>=0){
+      // 花の玉ごとの丸み。隣の玉との谷は互いに横を向き、上側は日なた、下側は陰になる
+      const a=puffs.at[m.puff], h=.13/(Math.hypot(e[4],e[5],e[6])||1);
+      w.set(e[12]+h*e[4]-a[0],1.2*(e[13]+h*e[5]-a[1]),e[14]+h*e[6]-a[2]);
+      v.normalize().addScaledVector(w,2/(w.length()||1));
+    }
     v.multiplyScalar(c[3] > 2 ? 1 : 0.3).addScaledVector(w.set(e[12] - gx, (e[13] - gy) * 0.6, e[14] - gz).normalize(), 0.45).add(new THREE.Vector3(0, 0.25, 0)).normalize();
     m.cn = [v.x, v.y, v.z]; m.cid = ids.get(m.clump);
   }
   return out;
 }
 
+// 花の玉。満開の枝は短枝ごとの花束が集まって、こぶし二つほどから頭ほどの玉が連なって見える。
+// 細い枝の上に玉の中心を一定の間隔で選び、中心の近くへ花を寄せて、玉と玉の間に谷を作る。
+// 返す値：玉の中心 at、節ごとの一番近い玉 near、花の濃さ weight
+function bloomPuffs(T,seed,has){
+  const S=BLOOM_PUFF, {n,px,py,pz}=T, at=[], cells=new Map(), ids=[], lot=new Float32Array(n), R=rng(seed*41+9);
+  const key=(x,y,z)=>`${x},${y},${z}`, cell=v=>Math.floor(v/S);
+  for(let i=1;i<n;i++) if(has(i)){ ids.push(i); lot[i]=R(); }
+  const find=(x,y,z,reach)=>{
+    let best=reach, hit=-1; const a=cell(x), b=cell(y), c=cell(z);
+    for(let u=-1;u<2;u++) for(let v=-1;v<2;v++) for(let w=-1;w<2;w++) for(const k of cells.get(key(a+u,b+v,c+w))||[]){
+      const d=Math.hypot(x-at[k][0],y-at[k][1],z-at[k][2]);
+      if(d<best){ best=d; hit=k; }
+    }
+    return [hit,best];
+  };
+  for(const i of ids.slice().sort((a,b)=>lot[a]-lot[b])){
+    if(find(px[i],py[i],pz[i],S*(.8+.35*(lot[i]*17%1)))[0]>=0) continue;
+    const k=key(cell(px[i]),cell(py[i]),cell(pz[i]));
+    if(!cells.has(k)) cells.set(k,[]);
+    cells.get(k).push(at.length); at.push([px[i],py[i],pz[i]]);
+  }
+  const near=new Int32Array(n).fill(-1), weight=new Float32Array(n).fill(1);
+  for(const i of ids){
+    const [k,d]=find(px[i],py[i],pz[i],1.2*S);
+    near[i]=k; weight[i]=1-.9*THREE.MathUtils.smoothstep(d/S,.22,.62);
+  }
+  return {at,near,weight};
+}
