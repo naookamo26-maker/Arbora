@@ -131,8 +131,8 @@ function dropEarlyLeaves(){
 }
 // 完成している木（tree）の葉。先に出した葉があるときも、書き出しは tree とそろったものを使う
 const finishedLeaves = () => held ? held.leaves : leaves;
-// 葉を画面に出すか：葉の表示を切っていない、かつ、木か先に出した葉が見えている
-const syncLeavesShown = () => { const on = P.leaves && (!!held || !trunk || trunk.visible); for (const m of leafChunks) m.visible = on; if (closeUp && !on) closeUp.visible = false; };
+// 葉を画面に出すか：葉の表示を切っていない、造形で隠していない（130 の leavesVeiled）、かつ、木か先に出した葉が見えている
+const syncLeavesShown = () => { const on = P.leaves && !leavesVeiled() && (!!held || !trunk || trunk.visible); for (const m of leafChunks) m.visible = on; if (closeUp && !on) closeUp.visible = false; };
 // 書き出しの細かさ。level は葉・花の段（112-leaf-lod.js）
 const EXPORT_LEVELS = { '近景（手前に置く木）': 2, '標準（全身が見える木）': 3, '遠景（並木や林の奥）': 4 };
 let lodScale = 1, lodRaised = 0;   // 予算に合わせた細かさの倍率（1が本来）と、最後に細かくした時刻

@@ -119,13 +119,16 @@ const growthShow = (() => {
   const woodDepth = growing(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }));
   const rootMat = new THREE.MeshStandardMaterial({ roughness: 1 });
   rootMat.customProgramCacheKey = () => 'grow-root'; rootMat.onBeforeCompile = sh => melting(sh);
+  // 根元の面（088 の rootRelief）
+  const footMat = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide });
+  footMat.customProgramCacheKey = () => 'grow-foot'; footMat.onBeforeCompile = sh => melting(sh, 'vec3 transformed = position;');
   const tube = sides => new THREE.CylinderGeometry(1, 1, 1, sides, 1, true).translate(0, .5, 0);
   const thick = tube(7), thin = tube(3), rootTube = tube(8);   // 細い枝は遠目に線なので、3角の筒で足りる
   // 本物の樹皮を遠くから見た色。樹種の樹皮色は赤みや明るさが強く、入れ替わるときに目立つ
   const BARK = { 'ケヤキ': 0x67605a, 'サクラ': 0x54473f, 'マツ': 0x6a6157, 'スギ': 0x74624f };
   function paint(){
     if (P.textures) woodMat.color.set(BARK[P.species]); else woodMat.color.set(PLAIN_COLOR);
-    rootMat.color.copy(woodMat.color);
+    rootMat.color.copy(woodMat.color); footMat.color.copy(woodMat.color);
   }
   function makeWood(grown){
     const T = grown.tree, Q = derive(P), { born, axis } = births(T, P.age, Q.Hc), group = new THREE.Group();
@@ -144,13 +147,19 @@ const growthShow = (() => {
       g.instanceCount = part.length;
       add(new THREE.Mesh(g, woodMat), woodDepth);
     }
-    // 根は簡易表示の円柱（087）を、幹の太さに合わせて広げる
-    const count = grown.count - grown.wood;
+    // 根は簡易表示の円柱（087）と根元の面（088）を、幹の太さに合わせて広げる
+    const roots = group.userData.roots = [], count = grown.count - grown.wood;
     if (count > 0) {
-      const roots = new THREE.InstancedMesh(rootTube, rootMat, count);
-      roots.instanceMatrix.array.set(grown.matrices.subarray(grown.wood * 16, grown.count * 16));
-      add(roots); group.userData.roots = roots;
+      const tubes = new THREE.InstancedMesh(rootTube, rootMat, count);
+      tubes.instanceMatrix.array.set(grown.matrices.subarray(grown.wood * 16, grown.count * 16));
+      roots.push(tubes);
     }
+    if (grown.base) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(grown.base, 3)); g.setIndex(reliefIndex()); g.computeVertexNormals();
+      roots.push(new THREE.Mesh(g, footMat));
+    }
+    for (const m of roots) add(m);
     return group;
   }
 
@@ -177,8 +186,8 @@ const growthShow = (() => {
     const A = run.age, first = Math.min(.3, A), y = first + (A - first) * (1 - (1 - run.grow) ** 1.25);
     G.uYear.value = y; G.uAge.value = A; G.uMelt.value = run.melt * 1.01;
     U.uOpen.value = run.open;
-    const roots = run.wood.userData.roots;
-    if (roots) { const s = Math.max(.02, (y / A) ** .85); roots.scale.set(s, Math.min(1, 1.2 * s), s); }
+    const s = Math.max(.02, (y / A) ** .85);
+    for (const m of run.wood.userData.roots) m.scale.set(s, Math.min(1, 1.2 * s), s);
     if (++run.frame % 2 || run.grow >= 1) shadowDirty = true;   // 影は2コマに1回
     invalidate();
     $('msg').textContent = '成長を再生中　' + Math.max(1, Math.round(y)) + ' 年';
@@ -222,6 +231,7 @@ const growthShow = (() => {
     get running(){ return !!run; },
     toggle(){
       if (run || wanted) { stop(); return; }
+      modeler.leave();
       if (grownNow) start(grownNow); else { wanted = true; label(); }
     },
     // 130 から：骨格ができた／木が完成した／値が変わった／生成をやめた

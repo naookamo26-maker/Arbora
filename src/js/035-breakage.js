@@ -38,13 +38,14 @@ function breakLateral(st,p){
 // スギは段ごとに再生成するので、段ができた年と枝番号から折れた年を復元する。
 function breakCedar(T){
   const U=newTree(), map=new Int32Array(T.par.length).fill(-1);
-  U.broken=new Map();
+  U.broken=new Map(); U.limb=new Map();
   if(T.light) U.light=[];
   for(let i=0;i<T.par.length;i++){
     const q=T.par[i], parent=i ? map[q] : -1;
     if(i && (parent<0 || U.broken.has(parent))) continue;
     map[i]=U.add(T.px[i],T.py[i],T.pz[i],parent,T.dx[i],T.dy[i],T.dz[i]);
     if(U.light) U.light.push(T.light[i]);
+    if(T.limb?.has(i)) U.limb.set(map[i],T.limb.get(i));
     if(T.storm?.has(i) && T.kids[i].length) U.broken.set(map[i],T.storm.get(i));
   }
   U.scars=remapScars(T,map);

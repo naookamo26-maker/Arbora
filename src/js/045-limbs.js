@@ -123,7 +123,7 @@ function angularGrowthOffsets({n,par,cont,rad},p,V,shift){
     if(start && cont[par[start]]===start) continue;
     if(cont[start]<0 || cont[cont[start]]<0) continue;
     const trunk=start===0;
-    if(trunk && (p.tc || p.sim?.tc || p.crown)) continue;
+    if(trunk && (p.tc || p.sim?.tc)) continue;
     const strength=trunk ? .235*Math.min(1.35,swayOf(p)) : .19;
     const arched=trunk ? Math.min(1.35,leanOf(p)) : 0;   // 傾いた側への張り出し
     if(!strength && !arched) continue;

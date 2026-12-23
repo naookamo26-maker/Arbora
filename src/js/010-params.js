@@ -55,19 +55,6 @@ Object.assign(P, speciesDefaults(P.species));
 
 // 樹齢から内部の値を決める。成長は若いうちに速く、老齢でゆるやかになる
 const growth = (t, tau) => 1 - Math.exp(-Math.max(0, t) / tau);
-// 樹冠の輪郭（スケッチ）：高さごとの左右の半幅（m）。正面（z方向から見た図）の左＝-x、右＝+x。
-// 奥行き方向は左右の幅を方角に応じてなめらかにつなぐ（幹を軸に回した形）。
-// 戻り値は「輪郭までの余裕（m）」。正なら内側、負なら外側
-function crownMargin(C, x, y, z){
-  if (y < 0) return -1;
-  const f = y / C.H * C.n - 0.5; if (f > C.n - 0.5) return -(y - C.H) - 0.01;
-  const i0 = Math.max(0, Math.min(C.n - 1, Math.floor(f))), i1 = Math.min(C.n - 1, i0 + 1), t = Math.max(0, Math.min(1, f - i0));
-  const wl = C.L[i0] + (C.L[i1] - C.L[i0]) * t, wr = C.R[i0] + (C.R[i1] - C.R[i0]) * t;
-  const r = Math.hypot(x, z), c = r > 1e-6 ? x / r : 0;
-  const w = wr * (1 + c) / 2 + wl * (1 - c) / 2;
-  return w - r;
-}
-const crownTop = C => { if (C.top) return C.top; let t = 0; for (let i = 0; i < C.n; i++) if (C.L[i] + C.R[i] > 0.05) t = (i + 1) / C.n * C.H; return t; };
 // 幹のカーブを成長シミュレーションへ渡す形にする（使わないときは null）。w は沿う強さ
 const trunkCurveParam = p => p.trunkCurveMode === 'guide' && p.useTrunkCurve && p.trunkCurve && p.trunkCurve.length >= 2 ? { pts: p.trunkCurve, w: 0.9 } : null;
 function derive(p){
@@ -76,25 +63,22 @@ function derive(p){
   if (conifer) {
     const Hc = t => S.H * 1.15 * (0.3 + 27 * growth(t, 45));   // t 年目の樹高
     const g = growth(p.age, 45), H = Hc(p.age);
-    return { ...p, conifer: true, crown: null, g, H, Hc,
+    return { ...p, conifer: true, g, H, Hc,
       clear: H * (0.12 + 0.25 * g * g),          // 下枝が落ちて幹が見える高さ
       Rb: H * (1 - 0.12 - 0.25 * g * g) / (2 * S.aspect),   // 樹冠の根元の半径
       seg: 0.2, needle: true, tc: trunkCurveParam(p),
       leafZone: p.leafZone + 6, leafPer: 3 * p.leafAmount, leafTilt: 70 };
   }
   const g = growth(p.age, 40), o = p.open || 0;
-  // 輪郭のスケッチがあるときは、描いたときの樹齢でその高さに届くように、成長量と伸びる速さを合わせる
-  const crown = p.useCrown && p.crown ? p.crown : null;
   // 孤立木（o）：周りに木がなく横からも光が入る。下枝が残り、太い枝が横へ張り出し、背は低めで横に広い樹冠になる
   const Hb = t => S.H * 1.25 * (1.2 + 20 * growth(t, 40));          // 目安の樹高
   const dH = t => S.H * 1.25 * 20 / 40 * Math.exp(-t / 40);          // 1年に伸びる高さ
-  const sC = crown ? Math.min(2.5, Math.max(0.4, crownTop(crown) / (0.92 * Hb(crown.age)))) : 1;
   const inter = t => 1.25 * (0.25 + 0.17 * Math.min(1, t / 30));   // 節間を長めにして枝分かれの数を抑える（枝の総延長は同じ）                  // 節間の長さ
   return { ...p, conifer: false, g, H: Hb(p.age), needle: !!S.needle, leafTilt: S.needle ? 60 : p.leafTilt, seg: inter(p.age),
     // 成長シミュレーションの値（樹齢によらない。年ごとの値は関数で渡す）
     sim: { breakage:p.breakage, seed: p.seed, species: p.species, inter,
-      vmax: t => S.vmax / 1.25 * (1 + 0.8 * o) * p.density * (sC * Hb(t)) ** 2, open: o, crown, sC, scafUp: S.scafUp || 0, scafLam: S.scafLam || 0, fountain: S.fountain || 0, straight: S.straight ?? 1, forkH: (S.forkH || 0) * Math.sqrt(sC), bendK: 0.003 * p.bend * (S.bendMul ?? 1), crownK: t => Hb(t) / Hb(crown ? crown.age : 1),
-      maxShoot: t => sC * dH(t) * 1.15 / inter(t),   // 1本の芽が1年に伸びる節の数の上限（端数は確率）
+      vmax: t => S.vmax / 1.25 * (1 + 0.8 * o) * p.density * Hb(t) ** 2, open: o, scafUp: S.scafUp || 0, scafLam: S.scafLam || 0, fountain: S.fountain || 0, straight: S.straight ?? 1, forkH: S.forkH || 0, bendK: 0.003 * p.bend * (S.bendMul ?? 1),
+      maxShoot: t => dH(t) * 1.15 / inter(t),   // 1本の芽が1年に伸びる節の数の上限（端数は確率）
       alpha: 2, shadeK: 0.6, xi: 0.3,
       tc: trunkCurveParam(p),
       lam: S.lam - 0.04 * o, lamB: (S.lamB ?? S.lam) - 0.04 * o, lamLeader: S.lamL,
@@ -104,7 +88,7 @@ function derive(p){
       budP: Math.min(1, 0.4 + 0.35 * p.density), tipBreak: 1.6, budLife: 2,
       shedTh: Math.max(0.03, (0.1 + 0.3 * p.prune + S.shed) * (1 - 0.55 * o)), leaderMin: Math.max(0.1 - 0.06 * o, S.lead), whip: 2.5, clearFrac: S.clear * (1 - 0.2 * o),
       scaf: S.scaf ?? 8, scaf2: S.scaf2 ?? 5, spread: THREE.MathUtils.degToRad(S.spread ?? 9), scafGap: 0.45, scafTop: 0.12 },
-    open: o, crown, crownS: crown ? Hb(p.age) / Hb(crown.age) : 1,
+    open: o,
     leafPer: 16 * p.leafAmount * (1 + 1.5 * g * g), leafYears: (S.leafYears ?? 3 + Math.round(4 * g * g)) + Math.round(1 * o), /* 老木ほど古い枝の短枝にも葉がつく */ };
 }
 

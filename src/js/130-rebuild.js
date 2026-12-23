@@ -25,6 +25,7 @@ async function rebuild(){
   if (run !== buildRun) return null;
   const next = grown.tree;
   next.rig = windRigOf(next);   // 風の骨（幹と主枝）
+  modeler.grown(next, grown);
   const t1 = performance.now();
   busy(true, '枝のメッシュを作成中…');
   if (mossSpec.enabled) mossTextures().catch(() => {});   // 苔の画像は、枝を待つ間に読んでおく
@@ -95,7 +96,6 @@ async function rebuild(){
   clearMoss();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   trunk = wood; trunk.material = displayedWoodMaterial(geo);   // 準備の間に樹皮の画像が届いていれば反映する
-  rootEditor.sync();
   windAttach(trunk, tree.rig);
   scene.add(trunk);
   attachMoss(mossGeometry, trunk);
@@ -166,6 +166,15 @@ async function prepareShaders(wood, mossGeometry, made){
    木は作り直さない（以前は切り替えのたびに骨格から作り直していた）。
    葉を作らずに生成した木（葉を切ったまま作り直した木）で表示をオンにしたときだけ、葉を作るために作り直す。
    幹の自己遮蔽は葉を作ったときの値（葉の陰を含む）のまま残す。 */
+// 造形で幹と枝を直す間だけ、葉を隠す（157）。表示だけの切り替えで、設定・履歴・書き出しには残さない
+let leafVeil = false;
+const leavesVeiled = () => leafVeil;
+function veilLeaves(on){
+  leafVeil = on;
+  syncLeavesShown();
+  treePreview.veil();
+  shadowDirty = true; invalidate();
+}
 let leavesBuilt = false, showTreeStats = () => {};
 function setLeavesShown(){
   if (P.leaves && !leavesBuilt) { schedule(false); return; }

@@ -75,28 +75,21 @@
   <dl class="stats" id="stats"><dt>読み込み中…</dt><dd></dd></dl>
 </div>
 
-<!-- 編集パネルは、それぞれのモードのページへ移して表示する（140-ui.js） -->
-<div id="sketch" class="editor" role="region" aria-label="樹冠の輪郭">
-  <p>正面から見た葉のかたまりの外形を、ぐるっと囲むように描きます。囲んだ内側が葉の茂る範囲になり、何回かに分けて描くと足し合わされます。点は今の木の枝です。</p>
-  <canvas id="skcv" width="552" height="460"></canvas>
-  <div class="row"><button id="skdraw" aria-pressed="true">描く</button><button id="skerase" aria-pressed="false">消しゴム</button><button id="skclear">全部消す</button><button id="sknow">今の形をなぞる</button></div>
-  <div class="row"><button class="main" id="skapply">この輪郭で育てる</button><button id="skoff">輪郭を使わない</button><button id="skclose">編集を終了</button></div>
-  <p id="skmsg" role="status"></p>
-</div>
-<div id="tcpanel" class="editor" role="region" aria-label="幹のカーブ">
-  <div class="row tchead"><output id="tccount"></output><button class="main" id="tcclose">編集を終了</button></div>
-  <p>点を選んでドラッグします。水色は選択中、紫は固定中です。視点は画面上の「正面・側面・上面」で切り替えます。</p>
-  <div class="row"><select id="tcaction" aria-label="点の操作"><option value="move">移動</option><option value="multi">複数選択</option><option value="pin">固定・解除</option></select><select id="tclayer" aria-label="編集対象"><option value="base">全体</option><option value="local">局所</option></select></div>
-  <div class="row"><button id="tcundo" data-hist="undo">戻す</button><button id="tcredo" data-hist="redo">やり直す</button><button id="tcflatten">局所を解除</button></div>
-  <label>影響半径 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
-  <div class="row bendrow">曲がり<button id="tcsoften">緩める</button><button id="tcsharpen">強める</button></div>
-  <div class="row bendrow">太さ<output id="tcsize"></output><button id="tcthin">−10%</button><button id="tcthick">＋10%</button></div>
-  <div class="row bendrow">ねじれ<output id="tcangle"></output><button id="tcleft">−15°</button><button id="tcright">＋15°</button></div>
-  <div class="row"><button id="tcneutral">選択点の太さとねじれを戻す</button></div>
-  <div class="row"><button id="tcadd">点を増やす</button><button id="tcdel">点を減らす</button><button id="tcstraight">まっすぐに戻す</button><button id="tcnow">元の形に戻す</button></div>
-  <div class="row"><button id="tcoff">カーブを使わない</button></div>
+<!-- 幹のパスの操作。「造形」のページへ移して表示する（157-modeler.js） -->
+<div id="tcpanel" role="group" aria-label="幹のパス" hidden>
+  <div class="btnrow bendrow"><span>曲がり</span><button id="tcsoften">緩める</button><button id="tcsharpen">強める</button></div>
+  <div class="btnrow bendrow"><span>太さ</span><output id="tcsize"></output><button id="tcthin">−10%</button><button id="tcthick">＋10%</button></div>
+  <label class="tcrange">一緒に動く範囲 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
+  <div class="btnrow"><button id="tcnow">幹を元の形に戻す</button></div>
+  <details class="sec" id="tcmore"><summary>幹の詳しい調整</summary>
+    <div class="btnrow bendrow"><span>点の操作</span><select id="tcaction" aria-label="点の操作"><option value="move">1点ずつ動かす</option><option value="multi">複数の点を選ぶ</option><option value="pin">点を固定・解除</option></select></div>
+    <div class="btnrow bendrow"><span>重ね方</span><select id="tclayer" aria-label="編集の重ね方"><option value="base">全体の形</option><option value="local">局所の調整</option></select><button id="tcflatten">局所を解除</button></div>
+    <div class="btnrow bendrow"><span>ねじれ</span><output id="tcangle"></output><button id="tcleft">−15°</button><button id="tcright">＋15°</button></div>
+    <div class="btnrow"><button id="tcneutral">選んだ点の太さとねじれを戻す</button></div>
+    <div class="btnrow"><button id="tcadd">点を増やす</button><button id="tcdel">点を減らす</button><button id="tcstraight">まっすぐにする</button></div>
+  </details>
   <p id="tccontacts" hidden role="status"></p>
-  <p id="tcmsg" role="status"></p>
+  <p id="tcmsg" class="hint" role="status"></p>
 </div>
 
 <dialog id="help" aria-labelledby="helptitle">
@@ -105,10 +98,12 @@
   <h3>流れ</h3>
   <ol>
     <li>「生成」で樹種と樹齢を決め、「別のシード」か「候補」（シード違いを並べて選ぶ）で気に入る個体を探します。</li>
-    <li>「幹」「樹冠」「根」で形を整えます。幹と樹冠の編集は樹種ごと、主根の編集はシードごとに残ります。</li>
+    <li>「造形」で、幹と主枝のパス、樹冠の形、主根を画面で直接つかんで直します。「幹」「樹冠」「根」では全体の値を調整します。幹のパスは樹種ごと、主枝・樹冠・主根の編集はシードごとに残ります。</li>
     <li>上の ↶ ↷（Ctrl+Z／Ctrl+Shift+Z）で、値の変更と編集をまとめて戻す・やり直すことができます。<span id="autosavehelp"></span></li>
     <li>PCでは「保存」で設定と編集をJSONに残し、「書き出し（FBX）」でモデルを書き出します。</li>
   </ol>
+  <h3>造形の操作</h3>
+  <p>幹・枝は「幹」「主枝」「その先の枝」の順に表示を細かくできます。押して選び、丸い点をドラッグして動かします。樹冠は葉全体を包む縦と横の線を引いて、ふくらみと高さを変えます。点や線のない所をドラッグすると視点が回ります。</p>
   <h3>視点の操作</h3>
   <p>マウスは左ドラッグで回転、中ドラッグ（またはShift＋左ドラッグ）で移動、ホイールか右ドラッグでカーソルの位置へズーム。タッチは1本指で回転、2本指で移動とズーム。画面上の「全体・正面・側面・上面・見上げ」で視点を切り替えます。</p>
   <h3>素材</h3>

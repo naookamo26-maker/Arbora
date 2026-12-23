@@ -27,8 +27,9 @@ function growConifer(p, R0){
   }
   const C = SPECIES[p.species].cone || {}, flat = C.flat || 0;
   T.storm=new Map();
+  T.limb=new Map();   // 幹から出る枝の番号（出た年・段・順番）。樹齢が変わっても同じ枝を指す（042）
   T.scars=[];
-  let damage;
+  let damage, limbId=0;
   const smooth = THREE.MathUtils.smoothstep;
   // sag：枝の途中で下がる角度、rise：先で起き上がる角度（ラジアン）。スギの枝は自重で弓なりに垂れ、先だけ光へ向いて起きる
   const grow = (from, dir, len, sag, rise, level) => {
@@ -41,6 +42,7 @@ function growConifer(p, R0){
       az += (R()-0.5) * 0.16;
       d.set(Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
       j = add(T.px[j] + d.x*seg, T.py[j] + d.y*seg, T.pz[j] + d.z*seg, j, d.x, d.y, d.z);
+      if(level===0 && i===0) T.limb.set(j,limbId);
       if(level===0 && damage && i===2 && steps>=5) T.storm.set(j,damage);
       s += seg;
       // 幹に近い側は日陰で小枝が枯れ落ち、葉の塊は枝の外側に集まる
@@ -101,7 +103,7 @@ function growConifer(p, R0){
         if(lost-t>=4) T.scars.push({node:trunk[ti],id:t*100+u,year:lost,life:lost-t,x:Math.cos(az),y:0,z:Math.sin(az)});
         break;
       }
-      damage=null;
+      damage=null; limbId=t*1000+u*100+b;
       if(p.breakage){
         const year=t+7;
         if(year<=p.age && stormYear(p.seed,year) && u===0 && b===0) damage={year,load:32};

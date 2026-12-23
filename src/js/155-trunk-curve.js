@@ -1,4 +1,5 @@
-/* ---------- 幹のカーブ（3Dビューで制御点をドラッグして編集） ----------
+/* ---------- 幹のパス（3Dビューで制御点をドラッグして編集） ----------
+   開く・閉じるは 157-modeler.js が決める（「造形」で幹を選んでいる間だけ開く）。
    P.trunkCurve は制御点 [x,y,z]（m）の配列。1点目は根元（0,0,0）で動かさない。
    カーブは成長の「道しるべ」で、主軸がこのカーブに沿って伸びる（020・030 の trunkSteer / trunkCurveAt）。
    編集中は、カーブの線と制御点を木の手前に重ねて表示する（奥行きで隠れない）。点のドラッグは、
@@ -20,10 +21,13 @@ const TC = (() => {
   const C_BASE = new THREE.Color(0x9a9a9a), C_PT = new THREE.Color(0xffb02e), C_ON = new THREE.Color(0xff5a2e);
   let open_ = false, drag = null, hover = -1;
   const msg = t => $('tcmsg').textContent = t;
+  // 編集前の骨格（157 が持つ）。主枝や塊の編集を掛ける前の形から、幹のパスを作る
+  const bare = () => modeler.base;
   const curveOf = a => new THREE.CatmullRomCurve3(a.map(q => new THREE.Vector3(q[0], q[1], q[2])), false, 'centripetal');
 
   // いまの木の幹（主軸）をたどって、なめらかな制御点を作る。広葉樹はシミュレーションの主軸（ord 0）、針葉樹は太い子をたどった筋
   function fromTree(){
+    const tree = bare();
     // 根元から分かれ目までは、描画中の木の幹（ゆるい曲がりを含む、太い子をたどる筋）を、シミュレーションの主軸（ord 0）の長さまで使う。
     // 分かれ目のある樹種（ケヤキ・サクラなど）は主軸がそこで終わるので、その先は樹冠の真ん中（高さごとの枝の重心）を通して、てっぺん近くまで延ばす。
     // 太い主枝をたどると、横へ寝た枝に乗り移って変なカーブになるため（ユーザーの提案）
@@ -51,7 +55,7 @@ const TC = (() => {
       out.push([0, 1, 2].map(c => +(a[c] + (b[c] - a[c]) * t).toFixed(3))); }
     return out;
   }
-  const rebuildTop = () => { let t = 0; if (tree) for (const y of tree.py) t = Math.max(t, y); return t; };
+  const rebuildTop = () => { let t = 0; const tree = bare(); if (tree) for (const y of tree.py) t = Math.max(t, y); return t; };
   const straight = (h, n = 5) => Array.from({ length: n }, (_, k) => [0, +(h * k / (n - 1)).toFixed(3), 0]);
 
   const selected=new Set(), action=$('tcaction');
@@ -131,10 +135,9 @@ const TC = (() => {
     const a = P.trunkCurve; if (!a) return;
     const editable=[...selected].some(i=>i>0 && i<a.length-1 && !P.trunkPins.includes(i));
     $('tcsoften').disabled=$('tcsharpen').disabled=!!drag || !editable;
-    $('tccount').textContent=selected.size+'点選択';
     // 木全体を曲げるときは、点を結ぶ折れ線の角を丸めた線（小さな角はなめらかに、大きな角は節で折れたように）。点どうしは点線で結ぶ
     const bend = P.trunkCurveMode !== 'guide';
-    updateLine(lineGeo,bend ? elbowPoints(a, trunkRadiusFn(tree)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
+    updateLine(lineGeo,bend ? elbowPoints(a, trunkRadiusFn(bare())) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
     updateLine(cageGeo,a.map(q => new THREE.Vector3(q[0], q[1], q[2]))); cage.computeLineDistances(); cage.visible = bend;
     const pos = new Float32Array(a.length * 3), col = new Float32Array(a.length * 3);
     const weights=drag?.weights || (hover>0?groupWeights(hover):[]);
@@ -147,7 +150,7 @@ const TC = (() => {
     ptGeo.computeBoundingSphere();
   }
   // 編集したら、カーブに沿って育て直す（カメラはそのまま）
-  const regrow = () => { P.useTrunkCurve = true; tcShow(); refresh(); schedule(false); };
+  const regrow = () => { treePreview.end(true); P.useTrunkCurve = true; tcShow(); refresh(); schedule(false); };
 
   // 画面上でいちばん近い制御点（根元を除く。CSS px で 18 以内）
   const v3 = new THREE.Vector3();
@@ -193,11 +196,13 @@ const TC = (() => {
       +(v-drag.points[i][k]+(drag.local?.[i][k]||0)).toFixed(6)));
     drag.moved=true;
     redraw();
+    // ドラッグ中も、曲げた木を簡易表示で見せる。育て直す設定のときは時間がかかるので、離してから作る
+    if(P.trunkCurveMode!=='guide') treePreview.request({useTrunkCurve:true});
   }, true);
   const end = e => {
     if (!drag || e.pointerId!==drag.id) return;
     if(e.type==='pointercancel'){
-      P.trunkCurve=drag.points; P.trunkLocal=drag.local; drag.moved=false;
+      P.trunkCurve=drag.points; P.trunkLocal=drag.local; drag.moved=false; treePreview.end(false);
     }
     if(drag.multi && !drag.moved){
       if(e.type==='pointercancel'?!drag.already:drag.already) selected.delete(drag.i);
@@ -236,18 +241,24 @@ const TC = (() => {
     a.splice(bi, 1); if (P.trunkCurveRest) P.trunkCurveRest.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
   };
   $('tcstraight').onclick = () => { P.trunkLocal=null; const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
-  $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; P.trunkLocal=null; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('カーブを作ったときの形に戻しました'); };
-  $('tcoff').onclick = () => { P.useTrunkCurve = false; refresh(); schedule(false); close(); $('msg').textContent = '幹のカーブを使わずに育てています。描いたカーブは残っています'; };
-  $('tcclose').onclick = () => close();
+  $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; P.trunkLocal=null; P.trunkProfile=null; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('幹を元の形に戻しました'); };
 
+
+  // まだ動かしていないパスは、樹齢などが変わったら今の木から作り直す
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const untouched=()=>!P.trunkCurve || (same(P.trunkCurve,P.trunkCurveRest) && !P.trunkProfile && !P.trunkPins.length && P.trunkCurve.length===6 && P.trunkCurveMode==='bend');
+  function trace(){
+    if(!bare() || drag || !untouched()) return;
+    const next=fromTree();
+    if(same(next,P.trunkCurveRest)) return;
+    P.trunkCurve=next; P.trunkCurveRest=next.map(q=>q.slice()); P.trunkLocal=null;
+    editHistory.amend();
+  }
   function open(){
-    selected.clear(); action.value="move";
-    SK.close();
-    const made=!P.trunkCurve;
-    if (made) { P.trunkCurve = fromTree(); P.trunkCurveRest = P.trunkCurve.map(q => q.slice()); msg('今の幹の形からカーブを作りました。点をドラッグして曲げてください'); }
-    else msg(P.useTrunkCurve ? '' : 'いまはカーブを使っていません。点を動かすと、カーブに沿って育て直します');
-    open_ = true; group.visible = true; $('tcpanel').classList.add('on'); tcShow(); redraw();
-    if(made) editHistory.amend();
+    if(!open_){ selected.clear(); action.value='move'; msg(''); }
+    trace();
+    if(!P.trunkCurve) return;
+    open_ = true; group.visible = true; $('tcpanel').hidden=false; tcShow(); redraw();
   }
   // 戻す・やり直すのあと：選択を外して描き直す。カーブを作る前まで戻ったら編集を終える
   function synced(){
@@ -255,7 +266,7 @@ const TC = (() => {
     if(!P.trunkCurve){ close(); return; }
     selected.clear(); redraw();
   }
-  function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').classList.remove('on'); }
+  function close(){ open_ = false; drag = null; hover = -1; group.visible = false; controls.enabled = true; canvas.style.cursor = ''; $('tcpanel').hidden=true; }
   const alerts=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({
     color:0xff2742,size:16,map:dot,alphaTest:.5,sizeAttenuation:false,depthTest:false,transparent:true,toneMapped:false
   }));
@@ -267,5 +278,5 @@ const TC = (() => {
     $('tccontacts').hidden=!points.length;
     $('tccontacts').textContent='赤い点は主枝が干渉する可能性のある位置です（'+points.length+'か所）';
   }
-  return { open, close, redraw, contacts, synced, get dragging(){ return !!drag; } };
+  return { open, close, redraw, contacts, synced, dot, get dragging(){ return !!drag; } };
 })();

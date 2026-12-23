@@ -177,6 +177,7 @@ const meshBuilder = (() => {
         if (!w) { job = null; runLocal(j); return; }
         const send = { ...t };
         delete send.rig;   // 関数を含むので送らない（Worker で作り直す）
+        delete send.shapeBase; delete send.home;   // 画面での編集だけに使う
         try { w.postMessage({ id: j.id, tree: send, p: P, keep }); }
         catch (e) { console.error(e); fail(); }
       });

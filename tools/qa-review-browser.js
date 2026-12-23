@@ -110,8 +110,30 @@
   // 手の編集は、保存データの edits と同じ形で受け取る（必要な項目だけでよい）。
   // sculpt は操作の配列だけでもよく、その場合は作る木のシードと樹齢を補う。
   // 検証と反映はアプリの「開く」と同じ処理に任せる
+  // limbs（主枝）と crown（樹冠の形）は、parts() の番号と変える値だけの短い形でもよい。残りは「変えない」値で補う。
+  // swell は全体で1つの倍率、または下からの5段それぞれの倍率でも書ける
+  function fillShape(edits){
+    const out={...edits}, still=()=>LIMB_AT.map(()=>[0,0,0]);
+    if(Array.isArray(out.limbs)) out.limbs=out.limbs.map(e=>({seed:P.seed,bend:still(),length:1,thick:1,cut:null,...e}));
+    if(Array.isArray(out.crown)) out.crown=out.crown.map(e=>{
+      const full={...crownBlank(P.seed,e.key ?? 0),...e}, rows=Array.isArray(full.swell)?full.swell:Array(RINGS).fill(full.swell);
+      full.swell=rows.map(r=>Array.isArray(r)?r:Array(SIDES).fill(r));
+      return full;
+    });
+    return out;
+  }
+  // 編集できる枝（編集前の位置）と、樹冠の形の一覧。樹冠は、枝の編集を掛けた後の形で答える
+  function parts(){
+    if(!current||running)throw Error('Generate first; wait for completion');
+    const B=tree.shapeBase, cm=v=>Math.round(v*100)/100, spot=i=>[B.px[i],B.py[i],B.pz[i]].map(cm);
+    return {
+      limbs:mainLimbs(B).map(l=>({id:l.id,parent:l.parent,from:spot(l.nodes[0]),tip:spot(l.nodes.at(-1)),lengthM:cm(l.length),radiusCm:Math.round(B.rad[l.start]*1000)/10})),
+      crown:crownNow(B,P).shells.map(s=>({key:s.key,center:s.center.map(cm),bottomM:cm(s.bottom),topM:cm(s.bottom+s.height),radius:s.radius.map((r,j)=>r.map(v=>cm(v*Math.sin(Math.PI*(j+1)/(RINGS+1)))))})),
+    };
+  }
   function applyEdits(edits){
     const doc=JSON.parse(treeProject.save());
+    edits=fillShape(edits);
     if(!edits||typeof edits!=='object'||Object.keys(edits).some(k=>!Object.hasOwn(doc.edits,k)))
       throw Error('Unknown edits; use: '+Object.keys(doc.edits));
     for(const [k,v] of Object.entries(edits)) doc.edits[k]=k==='sculpt'&&v?{seed:P.seed,age:P.age,...(Array.isArray(v)?{strokes:v}:v)}:
@@ -189,5 +211,5 @@
   }
   // QA pages are disposable, noninteractive and never read/write saved projects.
   renderer.setAnimationLoop(null);
-  window.arboraQA=Object.freeze({version:2,inspect,diagnose,measure,loadTarget,targetGap,fit,describe,save:()=>treeProject.save(),generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
+  window.arboraQA=Object.freeze({version:2,inspect,diagnose,measure,parts,loadTarget,targetGap,fit,describe,save:()=>treeProject.save(),generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
 })();

@@ -55,7 +55,7 @@ function measureLean(T,species){
 // 幹の下部を決めた角度へ合わせる。上へ行くほど傾きの差を弱めて元の向きへ戻し、枝は付け根と一緒に平行に動かす。
 function settleLean(T,p){
   const tilt=p.tilt;
-  if(!tilt || (tilt.deg===null && tilt.dir===null) || p.crown || p.tc || p.sim?.tc) return;
+  if(!tilt || (tilt.deg===null && tilt.dir===null) || p.tc || p.sim?.tc) return;
   const {n,px,py,pz,par,cont,dx,dy,dz}=T, smooth=THREE.MathUtils.smoothstep;
   const h=leanHeight(p.species,treeHeight(T)), at=h>.3 && trunkOffset(T,h);
   if(!at) return;
