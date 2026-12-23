@@ -499,6 +499,68 @@ function unhookLimbs(T,amount=1,from=1.03,to=1.16,free=20){
   }
 }
 
+// ケヤキの樹冠が、枝の少ない方角で割れたり、茂みの間に穴があいたりするのを防ぐ。分かれ目から見た枝先の多さを、
+// まず方角、次に仰角で均すように、枝先ほど大きく回す。どの枝も同じ滑らかな写像で動くので、枝の並びとつながりは変わらない。
+function fanCrown(T,p){
+  const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, amount=.75*smooth(p.age,14,30), forkH=p.sim?.forkH||0;
+  if(!amount || p.crown || p.sim?.tc) return;
+  const {n,px,py,pz,par,dx,dy,dz,kids}=T;
+  let fork=0;
+  while(T.cont[fork]>=0 && py[fork]<forkH*.9) fork=T.cont[fork];
+  const ox=px[fork], oy=py[fork], oz=pz[fork], ends=[];
+  for(let i=1;i<n;i++) if(!kids[i].length && py[i]>oy) ends.push(i);
+  if(ends.length<40) return;
+  const far=ends.reduce((a,i)=>a+Math.hypot(px[i]-ox,pz[i]-oz),0)/ends.length;
+  const polar=i=>{ const x=px[i]-ox, y=py[i]-oy, z=pz[i]-oz, h=Math.hypot(x,z); return [h,y,(Math.atan2(z,x)/(2*Math.PI)+1)%1,Math.atan2(y,h)]; };
+  const weigh=(h,y)=>amount*smooth(Math.hypot(h,y),.35*far,1.9*far)*smooth(y,-.5,1);
+
+  // 方角：積み上げた割合と方角の差が、均すために回す角度になる
+  const bins=72, step=2*Math.PI/bins, raw=new Float64Array(bins), turn=new Float64Array(bins+1);
+  for(const i of ends){ const [h,,b]=polar(i); raw[Math.floor(b*bins)%bins]+=h; }
+  const share=raw.map((_,k)=>{ let v=0; for(let j=-12;j<=12;j++) v+=raw[(k+j+bins)%bins]*Math.exp(-((j*step/.3)**2)/2); return v; });
+  const total=share.reduce((a,b)=>a+b,0);
+  for(let k=0;k<bins;k++) turn[k+1]=turn[k]+2*Math.PI*share[k]/total-step;
+  const mean=turn.slice(0,bins).reduce((a,b)=>a+b,0)/bins;
+  for(let i=1;i<n;i++){
+    const [h,y,b]=polar(i), w=weigh(h,y);
+    if(!w || h<1e-6) continue;
+    const at=b*bins, k=Math.min(bins-1,Math.floor(at)), a=lerp(turn[k],turn[k+1],at-k)-mean;
+    const by=w*.7*Math.tanh(a/.7), c=Math.cos(by), q=Math.sin(by), x=px[i]-ox, z=pz[i]-oz;
+    px[i]=ox+x*c-z*q; pz[i]=oz+x*q+z*c;
+  }
+
+  // 仰角：方角ごとの枝先の分布を、木全体の分布へ寄せる
+  const cols=24, rows=36, tall=Math.PI/2/rows, local=Array.from({length:cols},()=>new Float64Array(rows+1)), all=new Float64Array(rows+1);
+  for(const i of ends){
+    const [,,b,a]=polar(i);
+    for(let r=0;r<rows;r++){
+      const v=Math.exp(-((((r+.5)*tall-a)/.1)**2)/2);
+      all[r+1]+=v;
+      for(let c=0;c<cols;c++){ const d=((c-b*cols)%cols+cols*1.5)%cols-cols/2; if(Math.abs(d)<5) local[c][r+1]+=v*Math.exp(-((d*2*Math.PI/cols/.32)**2)/2); }
+    }
+  }
+  for(const f of [all,...local]){
+    for(let r=0;r<rows;r++) f[r+1]+=f[r]+1e-6;
+    for(let r=0;r<=rows;r++) f[r]/=f[rows];
+  }
+  const shift=local.map(f=>f.map((v,r)=>{
+    let q=0; while(q<rows-1 && all[q+1]<v) q++;
+    return (q+THREE.MathUtils.clamp((v-all[q])/(all[q+1]-all[q]),0,1)-r)*tall;
+  }));
+  for(let i=1;i<n;i++){
+    const [h,y,b,a]=polar(i), w=weigh(h,y);
+    if(!w || h<1e-6 || a<=0) continue;
+    const u=b*cols, c=Math.floor(u), v=Math.min(rows-1e-6,a/tall), r=Math.floor(v);
+    const get=k=>lerp(shift[k%cols][r],shift[k%cols][r+1],v-r), by=lerp(get(c),get(c+1),u-c);
+    const to=Math.min(Math.PI/2-.01,a+w*.4*Math.tanh(by/.4)), l=Math.hypot(h,y), k=l*Math.cos(to)/h;
+    px[i]=ox+(px[i]-ox)*k; pz[i]=oz+(pz[i]-oz)*k; py[i]=oy+l*Math.sin(to);
+  }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
 // ケヤキの成木の樹冠を、実物の輪郭（分かれ目から扇形に開き、高さの6割で最も広く、上が丸い）へ寄せる。
 // 枝張りは、孤立した成木の写真と測定値から樹高の約1倍、老木で1.1倍余りとする。分かれ目から見た向きごとに、
 // 枝先の届く距離を輪郭までの距離と比べ、空間全体を滑らかに伸び縮みさせる。枝のつながりと凹凸の一部は残る。
