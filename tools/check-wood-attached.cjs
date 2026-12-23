@@ -112,7 +112,8 @@ for(const item of list){
   slim=[]; mouths=[];
   const lost=floating(app.buildBranches(tree,p,{barkStages:true}));
   const thin=slim.filter(s=>s.ratio<.7).sort((a,b)=>a.ratio-b.ratio);
-  console.log(species,seed,age,thick ? '太さ'+thick : '','浮いた枝',lost.length,'細りすぎ',thin.length+'/'+slim.length,'最小',Math.min(1,...slim.map(s=>s.ratio)).toFixed(2));
-  if(lost.length || thin.length){ failed++; console.log(JSON.stringify({lost:lost.slice(0,5),thin:thin.slice(0,5)})); }
+  const tight=mouths.filter(m=>!(m.ratio>=.6));
+  console.log(species,seed,age,thick ? '太さ'+thick : '','細いつなぎ口',tight.length+'/'+mouths.length,'浮いた枝',lost.length,'細りすぎ',thin.length+'/'+slim.length,'最小',Math.min(1,...slim.map(s=>s.ratio)).toFixed(2));
+  if(lost.length || thin.length || tight.length){ failed++; console.log(JSON.stringify({tight:tight.slice(0,5),lost:lost.slice(0,5),thin:thin.slice(0,5)})); }
 }
 assert.equal(failed,0,'枝が宙に浮いているか、付け根が細りすぎています');
