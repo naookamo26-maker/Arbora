@@ -283,30 +283,56 @@ function fluteTrunk(trunk,grids,pos,vertices){
   return moved;
 }
 
-// スギの広がった裾のUVは、一枚のまま開くと円錐の展開と同じで、帯が端ほど横へ流れる。
-// 主根の間の谷で縦に切り開き、どの面でも帯を幹に沿わせる（054）。切れ目は苔の集まる谷に隠れる。
-function cedarFootCuts(trunk,grids){
-  const R=trunk.rs[0], TAU=2*Math.PI, angles=[];
+// 広がった裾のUVは、一枚のまま開くと円錐の展開と同じで、樹皮の割れ目が端ほど横へ流れ、根の背でぶつかってねじれて見える。
+// 主根の間の谷で縦に切り開き、どの面でも割れ目を幹の軸に沿わせる（054）。切れ目は苔の集まる谷に隠れる。
+// 幹が傾いたり曲がったりした木でも効くように、角度と距離は、その高さの幹の軸から測る。
+function rootFlareCuts(trunk,grids,pos){
+  const R=trunk.rs[0], TAU=2*Math.PI, angles=[], smooth=THREE.MathUtils.smoothstep;
+  // 根の先の向きではなく、幹から出る位置で測る。根が混み合うと、付け根は隣とずらして並ぶ
   for(const g of grids) if(g.ring){
-    let k=1;
-    while(k<g.last && Math.hypot(g.pts[k].x,g.pts[k].z)<1.9*R) k++;
-    angles.push(Math.atan2(g.pts[k].z,g.pts[k].x));
+    const sum=k=>g.ring.reduce((a,v)=>a+pos[3*v+k],0);
+    angles.push(Math.atan2(sum(2),sum(0)));
   }
   if(angles.length<3) return null;
+  const top=4.4*R, path=trunk.pts.filter(q=>q.y>=0), line=[];
+  if(path.length<2) return null;
+  // 地面から裾の上までの幹の軸。0.1R ごとに、前後をならした位置と向きを持つ
+  const at=y=>{
+    let i=1;
+    while(i<path.length-1 && path[i].y<y) i++;
+    const a=path[i-1], b=path[i];
+    return a.clone().lerp(b,THREE.MathUtils.clamp((y-a.y)/Math.max(1e-6,b.y-a.y),0,1));
+  };
+  for(let k=0;k<=80;k++){
+    const y=.1*R*k, center=new THREE.Vector3();
+    for(let q=-2;q<=2;q++) center.addScaledVector(at(Math.max(0,y+.35*R*q)),.2);
+    const low=at(Math.max(0,y-.9*R)), axis=at(y+.9*R).sub(low).normalize();
+    // 地際の裾は、傾いた幹でもまっすぐ土へ下りる
+    line.push({center,axis:axis.lerp(new THREE.Vector3(0,1,0),1-smooth(y,.4*R,1.8*R)).normalize()});
+  }
+  const row=y=>line[THREE.MathUtils.clamp(Math.round(y/(.1*R)),0,80)];
+  const from=(x,y,z)=>{ const {center}=row(y); return [x-center.x,z-center.z]; };
   angles.sort((a,b)=>a-b);
   const valleys=angles.map((a,i)=>{ const next=i+1<angles.length ? angles[i+1] : angles[0]+TAU; return (a+next)/2; });
-  // 最後の谷は一周を越えることがあるので、最初の谷からの角度で数える。
-  const sector=(x,z)=>{
-    const a=(Math.atan2(z,x)-valleys[0]+2*TAU)%TAU;
-    return valleys.reduce((k,v,i)=>a>=v-valleys[0] ? i+1 : k,1);
-  };
-  const smooth=THREE.MathUtils.smoothstep;
+  const radius=(x,y,z)=>Math.hypot(...from(x,y,z));
   return {
-    sector, top:4.4*R, radius:R, wrap:trunk.wrap,
-    // 区画の中央（主根の向き）から測った角度。UVの横と同じ向きを正とする
-    turn(k,x,z){ const a=Math.atan2(z,x)-angles[k%angles.length]; return TAU*Math.round(a/TAU)-a; },
-    open:(x,y,z)=>y<4.4*R && Math.hypot(x,z)<2.6*R,
-    follow:(x,y,z)=>(1-smooth(y,4.4*R,7*R))*(1-smooth(Math.hypot(x,z),2*R,2.8*R)),
+    top, wrap:trunk.wrap,
+    // 幹の面か（主根と枝を除く）
+    stem:(x,y,z)=>y>top && y<1.4*top && radius(x,y,z)<1.5*R,
+    // 最後の谷は一周を越えることがあるので、最初の谷からの角度で数える。
+    sector(x,y,z){
+      const [dx,dz]=from(x,y,z), a=(Math.atan2(dz,dx)-valleys[0]+2*TAU)%TAU;
+      return valleys.reduce((k,v,i)=>a>=v-valleys[0] ? i+1 : k,1);
+    },
+    // 区画の中央（主根の向き）から横へ測った長さ。UVの横と同じ向きを正とする
+    spread(k,x,y,z){
+      const [dx,dz]=from(x,y,z), a=Math.atan2(dz,dx)-angles[k%angles.length];
+      return (TAU*Math.round(a/TAU)-a)*Math.hypot(dx,dz);
+    },
+    // 幹の周方向（軸と、軸からの向きに直交する）
+    around(x,y,z,to){ const [dx,dz]=from(x,y,z); return to.set(dx,0,dz).cross(row(y).axis); },
+    open:(x,y,z)=>y<top && radius(x,y,z)<2.6*R,
+    follow:(x,y,z)=>(1-smooth(y,top,7*R))*(1-smooth(radius(x,y,z),2*R,2.8*R)),
   };
 }
 

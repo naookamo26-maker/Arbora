@@ -37,7 +37,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   // 同じ列を平行移動フレームに沿って追い、途中で切れ目を飛ばさない。
   function hiddenColumn(g,parent){
     // スギの幹は、根へ流れる帯を切らないよう、主根の間の一番広い谷に切れ目を置く。
-    if(g.cedarFoot && g.collar){
+    if(g.collar){
       const gap=j=>Math.min(...g.collar.sectors.map(s=>{ const d=Math.abs(j-s.col)%g.seg; return Math.min(d,g.seg-d); }));
       return Array.from({length:g.seg},(_,j)=>j).reduce((a,j)=>gap(j)>gap(a) ? j : a,0);
     }
@@ -988,7 +988,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
   relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile,
-    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.flute>.05) ? soil : null,trunk.flute ? .3 : 1.5,trunk.cedarFoot>.05 ? cedarFootCuts(trunk,grids) : null,trunk.barkName==='sakura');
+    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.flute>.05) ? soil : null,trunk.flute ? .3 : 1.5,collar ? rootFlareCuts(trunk,grids,pos) : null,trunk.barkName==='sakura' || !!collar);
   // 裾の法線と周辺の平均法線との差だけを強調。樹皮の再計算後にも反映する。
   const accent=new Map();
   if(relief.size){

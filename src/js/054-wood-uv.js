@@ -19,7 +19,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
     const chart=charts.get(i);
     rawFaces.push(i);
     // cut：縦に切り開く区画。区画の境目では、同じ頂点でも別の点にする。
-    const sector=cut ? cut.sector(...[0,2].map(k=>(pos[3*idx[i]+k]+pos[3*idx[i+1]+k]+pos[3*idx[i+2]+k])/3)) : 0;
+    const sector=cut ? cut.sector(...[0,1,2].map(k=>(pos[3*idx[i]+k]+pos[3*idx[i+1]+k]+pos[3*idx[i+2]+k])/3)) : 0;
     const open=cut ? [0,1,2].map(j=>cut.open(pos[3*idx[i+j]],pos[3*idx[i+j]+1],pos[3*idx[i+j]+2])) : null;
     for(let j=0;j<3;j++){
       const v=idx[i+j];
@@ -67,7 +67,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
     if(foot?.[a] && !rootFaces.has(rawFaces[k])){
       const x=(P[3*a]+P[3*b]+P[3*c])/3, y=(P[3*a+1]+P[3*b+1]+P[3*c+1])/3, z=(P[3*a+2]+P[3*b+2]+P[3*c+2])/3, amount=cut.follow(x,y,z);
       if(amount){
-        across.set(-z,0,x);across.addScaledVector(normal,-across.dot(normal)).normalize();
+        cut.around(x,y,z,across);across.addScaledVector(normal,-across.dot(normal)).normalize();
         if(across.dot(along)<0) across.negate();
         along.lerp(across,amount).normalize();
       }
@@ -288,6 +288,15 @@ function evenPatches(X,Y,W,corners,faceCount,metric,tile,alignSeams){
   }
 }
 
+// 区画の横のずれを、幹の縦の切れ目の両側で別々に平均した値 means（[合計, 個数] の2つ組）から選ぶ。
+// 切れ目の片側に基準の点が無い区画では、反対側の値を一周ぶんずらして使う。どちらにも無ければ null
+function sectorShift(means,half,wrap,near){
+  if(means?.[half][1]) return means[half][0]/means[half][1];
+  const other=means?.[1-half];
+  if(!other?.[1]) return null;
+  return [-wrap,0,wrap].map(d=>other[0]/other[1]+d).reduce((a,b)=>Math.abs(b-near)<Math.abs(a-near) ? b : a);
+}
+
 // 裾の区画ごとに、主根の列を中心にして横へ開いた座標を初期値にする。上の端では元のUVへつなぐ。
 // 戻り値は幹の面の点に 1。根の面はUVが別なので触らない。
 function unrollFoot(cut,P,corners,isRoot,sideOf,X,tile){
@@ -295,21 +304,22 @@ function unrollFoot(cut,P,corners,isRoot,sideOf,X,tile){
   const find=i=>{ while(group[i]!==i) i=group[i]=group[group[i]]; return i; };
   for(let k=0;k<corners.length;k+=3) if(!isRoot[k/3]) for(const j of [1,2]) group[find(corners[k+j])]=find(corners[k]);
   const stem=new Set(), trunk=new Uint8Array(n), sums=new Map();
-  for(let p=0;p<n;p++) if(P[3*p+1]>cut.top && Math.hypot(P[3*p],P[3*p+2])<1.5*cut.radius) stem.add(find(p));
-  const key=p=>2*sideOf[p]+(X[p]<cut.wrap/2 ? 0 : 1);
-  const unrolled=p=>cut.turn(sideOf[p],P[3*p],P[3*p+2])*Math.hypot(P[3*p],P[3*p+2])/tile;
+  for(let p=0;p<n;p++) if(cut.stem(P[3*p],P[3*p+1],P[3*p+2])) stem.add(find(p));
+  const half=p=>X[p]<cut.wrap/2 ? 0 : 1;
+  const unrolled=p=>cut.spread(sideOf[p],P[3*p],P[3*p+1],P[3*p+2])/tile;
   for(let p=0;p<n;p++){
     if(!stem.has(find(p))) continue;
     trunk[p]=1;
     if(!sideOf[p] || P[3*p+1]<.8*cut.top) continue;
-    const s=sums.get(key(p))||[0,0];
+    if(!sums.has(sideOf[p])) sums.set(sideOf[p],[[0,0],[0,0]]);
+    const s=sums.get(sideOf[p])[half(p)];
     s[0]+=X[p]-unrolled(p); s[1]++;
-    sums.set(key(p),s);
   }
   const next=X.slice();
   for(let p=0;p<n;p++){
-    const s=trunk[p] && sideOf[p] && sums.get(key(p));
-    if(s) next[p]=THREE.MathUtils.lerp(unrolled(p)+s[0]/s[1],X[p],THREE.MathUtils.smoothstep(P[3*p+1],.7*cut.top,cut.top));
+    if(!trunk[p] || !sideOf[p]) continue;
+    const shift=sectorShift(sums.get(sideOf[p]),half(p),cut.wrap,X[p]-unrolled(p));
+    if(shift!==null) next[p]=THREE.MathUtils.lerp(unrolled(p)+shift,X[p],THREE.MathUtils.smoothstep(P[3*p+1],.7*cut.top,cut.top));
   }
   X.set(next);
   return trunk;
@@ -336,12 +346,12 @@ function joinRootUV(cut,pos,idx,start,uv,charts,tile){
     faces.push(ps[0]);
   }
   let stem=-1;
-  for(const [v,ps] of byVertex) if(pos[3*v+1]>cut.top && pos[3*v+1]<1.4*cut.top && Math.hypot(pos[3*v],pos[3*v+2])<1.5*cut.radius){ stem=find(ps[0]); break; }
+  for(const [v,ps] of byVertex) if(cut.stem(pos[3*v],pos[3*v+1],pos[3*v+2])){ stem=find(ps[0]); break; }
   // 裾の区画を開き直した後（unrollFoot）に、幹のUVが来る横の位置。
-  const spread=v=>cut.turn(cut.sector(pos[3*v],pos[3*v+2]),pos[3*v],pos[3*v+2])*Math.hypot(pos[3*v],pos[3*v+2])/tile;
+  const point=v=>[pos[3*v],pos[3*v+1],pos[3*v+2]], spread=v=>cut.spread(cut.sector(...point(v)),...point(v))/tile;
   const bases=new Map();
   for(const [v,ps] of byVertex) if(pos[3*v+1]>.8*cut.top && pos[3*v+1]<cut.top) for(const p of ps) if(find(p)===stem){
-    const k=cut.sector(pos[3*v],pos[3*v+2]), half=at[p][1]<cut.wrap/2 ? 0 : 1;
+    const k=cut.sector(...point(v)), half=at[p][1]<cut.wrap/2 ? 0 : 1;
     if(!bases.has(k)) bases.set(k,[[0,0],[0,0]]);
     bases.get(k)[half][0]+=at[p][1]-spread(v); bases.get(k)[half][1]++;
   }
@@ -361,8 +371,8 @@ function joinRootUV(cut,pos,idx,start,uv,charts,tile){
     if(rim.length<3 || top<.1) continue;
     // 幹の縦の切れ目が根の上に来るときは、広い側につなぐ。
     const du=median(rim.map(q=>q.du)), dw=median(rim.map(q=>q.dw)), middle=rim.find(q=>q.du===du);
-    const base=bases.get(cut.sector(pos[3*middle.v],pos[3*middle.v+2]))?.[middle.u<cut.wrap/2 ? 0 : 1];
-    const settle=base?.[1] ? base[0]/base[1]+spread(middle.v)-middle.u : 0;
+    const now=middle.u-spread(middle.v), base=sectorShift(bases.get(cut.sector(...point(middle.v))),middle.u<cut.wrap/2 ? 0 : 1,cut.wrap,now);
+    const settle=base===null ? 0 : base-now;
     moves.set(k,{du:du+settle,dw,rim:new Map(rim.filter(q=>Math.abs(q.du-du)<.45).map(q=>[q.v,q]))});
   }
   const moved=new Set(), shifted=new Set();
