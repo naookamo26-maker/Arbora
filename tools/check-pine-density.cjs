@@ -1,7 +1,8 @@
 const fs=require('fs'),THREE=require('three'),dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {P,speciesDefaults,derive,generate,treeProject,buildBranches,windRigOf}=new Function('THREE',code+'\nreturn {P,speciesDefaults,derive,generate,treeProject,buildBranches,windRigOf}')(THREE);
-Object.assign(P,speciesDefaults('マツ'),{species:'マツ',seed:7,age:60,knobby:3,veteran:true,pruneYear:40,breakage:true});
+Object.assign(P,speciesDefaults('マツ'),{species:'マツ',seed:7,age:60,knobby:3,veteran:true,pruneYear:40,breakage:true,
+  trunkForm:0});   // 調べる場所を座標で決めているので、傾きが固定だった頃の形（039-trunk-lean.js）で比べる
 const p=derive(P),t=generate(p),v=i=>new THREE.Vector3(t.px[i],t.py[i],t.pz[i]),tr=new Set(),lines=[];
 for(let j=0;j>=0;j=t.cont[j]){tr.add(j);if(j)lines.push([new THREE.Line3(v(t.par[j]),v(j)),j])}
 
@@ -72,6 +73,25 @@ const [baseFaces,baseHits]=crossings(pos,ix.subarray(start),new THREE.Box3(
 assert.ok(baseFaces>10000);
 assert.equal(baseHits,0,'マツ7の下幹・枝股で貫通');
 console.log('マツ7 地際と枝股',baseFaces,'面、貫通',baseHits);
+// 傾きをシードで決めた形でも、同じ枝の同じ範囲と地際を調べる
+{
+  P.trunkForm=1;
+  const q=derive(P),u=generate(q),area=new THREE.Box3(new THREE.Vector3(.82,4.05,-4.75),new THREE.Vector3(2,5.05,-3.65));
+  assert.equal(u.n,t.n);
+  const inside=Array.from({length:t.n},(_,i)=>i).filter(i=>area.containsPoint(v(i)));
+  assert.ok(inside.length);
+  const move=new THREE.Vector3();
+  for(const i of inside) move.add(new THREE.Vector3(u.px[i],u.py[i],u.pz[i]).sub(v(i)));
+  area.translate(move.divideScalar(inside.length));
+  u.rig=windRigOf(u);
+  const h=buildBranches(u,q),at=h.attributes.position,faces=h.index.array;
+  const [limb,limbHits]=crossings(at,faces,area);
+  const [foot,footHits]=crossings(at,faces.subarray(h.userData.junctions.start),new THREE.Box3(new THREE.Vector3(-2,0,-2),new THREE.Vector3(2,3,2)));
+  console.log('マツ7 新しい傾き',u.lean.deg.toFixed(1)+'°','主枝',limb,'面、貫通',limbHits,'地際',foot,'面、貫通',footHits);
+  assert.ok(limb>1000 && foot>10000);
+  assert.equal(limbHits,0);
+  assert.ok(footHits<=4,'地際の貫通が、傾きをシードで決めたとき（4組）より増えた');   // 残る4組は HANDOFF.md に記録
+}
 
 // 支持根の共有面は地形からの高さだけを変える。接地線、上端、重複頂点を検査。
 const lift=new Function('THREE',code+'\nreturn liftPineRoots')(THREE);

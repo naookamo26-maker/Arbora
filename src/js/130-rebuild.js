@@ -45,6 +45,7 @@ async function rebuild(){
   if(run!==buildRun){geo.dispose();mossGeometry?.dispose();return null;}
   const t2 = performance.now();
   tree = next;
+  for (const c of leanCtls) c.update();   // 自動のときに見せる傾きの値
   treePreview.clear();
   shadowDirty = true;
   TC.contacts(tree.contacts);

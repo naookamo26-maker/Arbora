@@ -137,6 +137,7 @@ const treePreview = (() => {
   function request(over){
     if (broken && Object.keys(over).some(k => HEAVY.has(k))) { $('msg').textContent = NONE; return; }
     if (!(mesh && mesh.visible)) $('msg').textContent = WAIT;
+    if (over.seed !== undefined && over.seed !== P.seed) over.trunkForm = 1;
     waiting = { p: { ...P, ...over }, over };
     if (broken) local();
     else if (!sentId) send();
