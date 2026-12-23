@@ -90,16 +90,11 @@ function twigMasses(T,seed,src){
     const c={...f,r:f.r*scale};
     if(kept.every(k=>Math.hypot(c.x-k.x,(c.y-k.y)*MASS_FLAT,c.z-k.z)>MASS_SPACE*(c.r+k.r))) kept.push(c);
   }
-  // 樹冠の空きに足した枝（046 fillCherryCrown）には、ほかの塊と離れていれば必ず塊を付ける
-  const grown=new Map();
+  // 樹冠の空きに足した枝（046 fillCherryCrown）は、裸で残らないように、塊の外にある枝先へ塊を足す
   if(T.fill) for(const i of ids) if(T.fill[i]){
-    const e=grown.get(T.fill[i])||[0,0,0,0,0]; grown.set(T.fill[i],e);
-    e[0]++; e[1]+=T.px[i]; e[2]+=T.py[i]; e[3]+=T.pz[i]; e[4]+=T.px[i]**2+T.py[i]**2+T.pz[i]**2;
-  }
-  for(const [m,x,y,z,q] of grown.values()){
-    const c={x:x/m,y:y/m,z:z/m,r:0};
-    c.r=THREE.MathUtils.clamp(1.5*Math.sqrt(Math.max(0,q/m-c.x**2-c.y**2-c.z**2)),.12*spread,MASS_SIZE*spread);
-    if(kept.every(k=>Math.hypot(c.x-k.x,(c.y-k.y)*MASS_FLAT,c.z-k.z)>.7*(c.r+k.r))) kept.push(c);
+    const x=T.px[i], y=T.py[i], z=T.pz[i];
+    if(kept.some(k=>Math.hypot(x-k.x,(y-k.y)*MASS_FLAT,z-k.z)<.9*k.r)) continue;
+    kept.push({x,y,z,r:spread*(.12+.05*chance(i,2))});
   }
   // 樹冠の輪郭に突き出た枝先には、必ず小さめの塊を付ける
   const outer=[];

@@ -392,6 +392,27 @@ function fillCherryCrown(T,p){
     add.push({at,to,root:donor.root,size:THREE.MathUtils.clamp(l/donor.span,.6,1.7)*(.45+.55*amount)*(.75+.25*empty)});
     for(let k=0;k<usual;k++) spots.push([x,y,z]);
   }
+  // 側枝を失って1本の棒のように伸びる大枝には、外側の6割に約1.2mおきで側枝を足す
+  const leaf=new Int32Array(n);
+  for(const i of ends) leaf[i]=1;
+  for(let i=n-1;i>0;i--) leaf[par[i]]+=leaf[i];
+  for(let start=1;start<n;start++){
+    if(cont[par[start]]===start || low[start] || T.rad[start]<.035 || !whole[start] || reach[start]<2.5 || leaf[start]>6*reach[start]) continue;
+    let run=0, gap=0, side=pick()<.5 ? 1 : -1;
+    for(let i=start;cont[i]>=0;i=cont[i]){
+      const q=par[i], step=Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]); run+=step; gap+=step;
+      if(kids[i].some(k=>k!==cont[i] && leaf[k]>4) || used.includes(i)) gap=0;
+      const rest=reach[i];
+      if(gap<1.2 || run<.4*(run+rest) || rest<.4) continue;
+      // 枝の向きから左右交互に開き、少し上へ向ける
+      const flat=Math.hypot(dx[i],dz[i])||1, l=THREE.MathUtils.clamp(.45*rest+.6,1,2.2)*(.85+.3*pick());
+      const v=[dx[i]*.7-side*dz[i]/flat*.7,dy[i]*.4+.35,dz[i]*.7+side*dx[i]/flat*.7], m=Math.hypot(...v), to=v.map(c=>c/m*l);
+      const fit=d=>Math.abs(Math.log(d.span/l))+.3*Math.max(0,Math.log(count[d.root]/80));
+      const like=donors.slice().sort((d,e)=>fit(d)-fit(e)).slice(0,6), donor=like[Math.floor(pick()*like.length)];
+      add.push({at:i,to,root:donor.root,size:THREE.MathUtils.clamp(l/donor.span,.5,1.4)*(.45+.55*amount)});
+      side=-side; gap=0;
+    }
+  }
   if(!add.length) return;
   const rad=Array.from(T.rad), next=Array.from(cont), fill=[];
   for(const [m,{at,to,root,size}] of add.entries()){
@@ -414,7 +435,7 @@ function fillCherryCrown(T,p){
     for(const [i,k] of map) if(i!==a && next[i]>=0) next[k]=map.get(next[i]);
   }
   T.n=px.length;
-  T.fill=Uint8Array.from({length:T.n},(_,i)=>fill[i]||0);   // 足した枝の番号。小枝の塊（049）が使う
+  T.fill=Uint16Array.from({length:T.n},(_,i)=>fill[i]||0);   // 足した枝の番号。小枝の塊（049）が使う
   T.rad=T.rad.constructor.from(rad); T.cont=cont.constructor.from(next); T.tips=new Int32Array(T.n);
   for(let i=T.n-1;i>=0;i--){ if(!kids[i].length) T.tips[i]=1; if(i) T.tips[par[i]]+=T.tips[i]; }
 }
