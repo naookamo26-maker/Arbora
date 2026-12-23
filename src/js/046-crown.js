@@ -176,7 +176,7 @@ function poiseCherry(T,p){
       const sag=weight*old*thin*smooth(edge,.45,1.15)*(.3+.3*smooth(len+rad[i]*20,0,.6))*(1+.75*habit[i]);
       e.y-=sag*smooth(e.y,-.6,.1);
       // 老木の垂れ枝は1本ずつ向きを変え、先へ向かって緩く波打たせる。同じ向きの直線が平行に並ぶのを防ぐ
-      const sway=weight*old*thin*smooth(edge,.35,.8);
+      const sway=weight*old*(1-smooth(rad[i],.02,.08))*smooth(edge,.35,.8);
       if(sway){
         const swing=sway*(.3*habit[i]+.2*Math.sin(2.1*along[i]+5*habit[i])), lift=sway*.17*Math.sin(2.7*along[i]+9*habit[i]);
         e.x-=oz*swing; e.z+=ox*swing; e.y+=lift;
@@ -267,6 +267,38 @@ function gatherCrown(T,amount,forkH,keep=0){
     const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
     if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
   }
+}
+
+// 桜の太さと枝張りを、国総研の街路樹・公園樹の回帰式（樹齢x年：胸高幹周 3.78x+16cm、枝張り .206x+3.2m）へ近づける。
+// 式は決定係数が低く、並木も含むので、開けた場所の木として少し大きめに残す。100年の値は式の範囲外なので、老木の実測例も合わせて見た。
+// 幹はそのままに、枝の横の長さだけを区間ごとに縮める。太さは幹と太い枝ほど大きく変え、小枝は変えない。
+const cherrySpread=age=>1-.17*THREE.MathUtils.smoothstep(age,8,20)*(1-.55*THREE.MathUtils.smoothstep(age,50,85));
+function fitCherry(T,p){
+  const smooth=THREE.MathUtils.smoothstep, {n,par,cont,px,py,pz,dx,dy,dz,rad}=T, age=p.age;
+  const spread=cherrySpread(age);
+  const girth=1-.2*smooth(age,12,28)*(1-smooth(age,34,78))+.13*smooth(age,70,105);
+  const trunk=new Uint8Array(n), level=p.sim.forkH*.85;
+  for(let i=0;i>=0;i=cont[i]){ trunk[i]=1; if(py[i]>=level) break; }
+  const X=px.slice(), Y=py.slice(), Z=pz.slice(), R=rad[0];
+  // 主枝どうしの高さの差を縮める。日なたの桜は主枝の先の高さが揃い、樹冠が丸くなる。1本だけ倍の高さに立つと傾いて見える
+  const cut=p.sim.forkH*1.05, limb=new Int32Array(n).fill(-1), high=new Float64Array(n), size=new Float64Array(n), tips=new Float64Array(n);
+  let base=0;
+  while(cont[base]>=0 && py[cont[base]]<level) base=cont[base];
+  for(let i=1;i<n;i++) limb[i]=limb[par[i]]>=0 ? limb[par[i]] : Y[i]>=cut ? i : -1;
+  for(let i=1;i<n;i++) if(!T.kids[i].length && limb[i]>=0){
+    size[limb[i]]+=Math.max(.3,Y[i]-Y[base]); tips[limb[i]]++;
+  }
+  let sum=0, all=0;
+  for(let i=1;i<n;i++) if(tips[i]){ high[i]=size[i]/tips[i]; const w=rad[i]**2; sum+=w*high[i]; all+=w; }
+  const even=.75*smooth(age,15,40), pace=new Float64Array(n).fill(1);
+  for(let i=1;i<n;i++) if(tips[i]) pace[i]=1+(THREE.MathUtils.clamp((sum/all/high[i])**.8,.66,1.3)-1)*even*smooth(rad[i]/R,.12,.35);
+  for(let i=1;i<n;i++) if(limb[i]>=0) pace[i]=pace[limb[i]];
+  for(let i=1;i<n;i++){
+    const q=par[i], k=limb[i]>=0 ? pace[i] : 1, f=trunk[i] ? 1 : spread, x=(X[i]-X[q])*f, y=(Y[i]-Y[q])*k, z=(Z[i]-Z[q])*f, l=Math.hypot(x,y,z);
+    px[i]=px[q]+x; py[i]=py[q]+y; pz[i]=pz[q]+z;
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+  for(let i=0;i<n;i++) rad[i]*=1+(girth-1)*smooth(rad[i]/R,.04,.4);
 }
 
 // 太い枝が途中で折れ返り、かぎ形や輪になった所を、付け根と先端を結ぶ一つの弧へ寄せる。実物の主枝はほぼまっすぐ立ち上がる。

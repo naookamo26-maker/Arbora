@@ -118,6 +118,8 @@ function leafMatrices(tree, p){
     const byLength = (thin + (blooming && tree.masses ? .8*tree.masses.lost : 0)) * SP.sprigs;
     want = Math.max(byLength, Math.sqrt(byLength * SP.sprigArea * Math.PI * w * w)) * p.leafAmount / baseShape.leafAmount;
   }
+  // 枝張りを縮めても花の量は減らさない。樹冠が狭い分だけ花を密にする
+  if(blooming && tree.masses) want/=cherrySpread(p.age);
   want = Math.min(want, T.young ? (pine ? PINE_SPRIG_MAX : SPRIG_MAX) : 58000);
   // 上限を超えるときも途中で打ち切らず、全体を同じ割合で減らす。半分は葉の付く節へ均等に配り、裸の枝を残さない
   const even = T.young ? 0.5 : 0, perNode = want / Math.max(1, nodes), perRaw = want / Math.max(1e-6, sum);

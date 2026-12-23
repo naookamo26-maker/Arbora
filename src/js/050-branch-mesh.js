@@ -187,7 +187,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       const SP = SPECIES[p.species] || {}, R0 = rs[0];
       const F = flareStrength(p);
       if (F > 0.01) {
-        const rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1);
+        const { rise } = rootLook(p, R0);
         const h = R0 * (2.2 + 2.0 * F) * (0.5 + 0.5 * rise);   // 張り出しが届く高さ（根張りが幹を上る高さで変わる）
         // 地中へ少し伸ばして地面との継ぎ目を隠す。根を表示するときは、幹は根へ枝分かれして終わる（下の FL.yF〜FL.yB で細って消える）。
         // そのための輪を下端（FL.yB）から根元まで細かく入れる
@@ -264,13 +264,19 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       if (canW) {
         const dp = d.clone().addScaledVector(ax, -ax.dot(d)), A = dp.lengthSq();
         if (A > 0.08) {
-          const Re = Rt * Math.cos(Math.PI / PF.seg) * 0.985;   // 多角形の親の内接円の少し内側
-          const t0 = Re / Math.sqrt(A), L01 = pts[0].distanceTo(pts[1]);
-          const rbase = Math.min(rb * 1.55, Re * 0.8);
+          const Ri = Rt * Math.cos(Math.PI / PF.seg) * 0.985;   // 多角形の親の内接円の少し内側
+          const rbase = Math.min(rb * 1.55, Ri * 0.8);
+          // 桜では、親が節で折れている分だけ付け根を深く沈める。前後の節の平均の軸に沿わせるので、折れが大きいと付け根の輪が親の面の外へ出て枝が浮く
+          const bent = p.species==='サクラ' && nx !== parent && pv !== parent ? V(parent).sub(V(pv)).angleTo(V(nx).sub(V(parent))) : 0;
+          const L01 = pts[0].distanceTo(pts[1]);
+          // 親の面からわずかに出るだけの折れた短枝も、親がならされて細くなると浮くので、深く沈める
+          const stub = p.species==='サクラ' && L01 < 1.5 * Rt ? .2 * Ri : 0;
+          const sink = Math.min(Ri * .45, stub + 1.4 * rbase * Math.tan(Math.min(1.2, bent) / 2)), Re = Ri - sink;
+          const t0 = Re / Math.sqrt(A);
           // 親の実際の太さは節の上下で変わる（分かれ目の上では急に細い）。付け根の輪は、その高さでの親の太さの円柱に沿わせる
           const kc = Math.cos(Math.PI / PF.seg) * 0.985, Rn = (FRM[nx] && nx !== parent ? FRM[nx].r : PF.r), Rp = (FRM[pv] && pv !== parent ? FRM[pv].r : PF.r);
           const Ln = Math.max(1e-3, V(nx).distanceTo(pts[0])), Lp = Math.max(1e-3, V(pv).distanceTo(pts[0]));
-          const ReAt = h => kc * Math.min(Math.max(PF.r, Rt), h >= 0 ? PF.r + (Rn - PF.r) * Math.min(1, h / Ln) : PF.r + (Rp - PF.r) * Math.min(1, -h / Lp));
+          const ReAt = h => -sink + kc * Math.min(Math.max(PF.r, Rt), h >= 0 ? PF.r + (Rn - PF.r) * Math.min(1, h / Ln) : PF.r + (Rp - PF.r) * Math.min(1, -h / Lp));
           W = { c: pts[0].clone(), ax, d, Re, ReAt, rbase, main: !!onTrunk[parent] };
           // 付け根の襟（ブランチカラー）：親の表面のすぐ外に、少し太い輪を2つ入れる
           const ins = [[t0 + rb * 0.45, 1.28], [t0 + rb * 1.5, 1.08]].filter(([t]) => t < L01 * 0.8);
