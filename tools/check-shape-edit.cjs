@@ -1,9 +1,9 @@
-// 造形の編集（主枝のパスと樹冠の塊）：動かした所だけが動くか、切る・消す・写すで枝が浮かないか、保存して同じ形に戻るか、
+// 造形の編集（主枝のパスと樹冠の形）：動かした所だけが動くか、枝が浮かないか、離した枝の形が分かれるか、保存して同じ形に戻るか、
 // 葉の量が効くか、枝の面を作れるか。引数に樹種を渡すと、その樹種だけ調べる
 const fs=require('node:fs'), assert=require('node:assert/strict');
 const dir=__dirname+'/../src/js/';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
-const fresh=()=>new Function('THREE',src+`\nreturn {P,LIMB_AT,treeProject,speciesDefaults,mainLimbs,clumpLayout,clumpBalls,clumpMembers,shapeMove,
+const fresh=()=>new Function('THREE',src+`\nreturn {P,LIMB_AT,treeProject,speciesDefaults,mainLimbs,crownBlank,crownNow,ringAt,shellPoint,shapeMove,
   make:()=>generate(derive(P)),leaves:t=>leafMatrices(t,derive(P)).length,wood:t=>woodMaterialGeometry(t,derive(P))}`)(require('three'));
 const KEYS=['n','px','py','pz','par','rad','cont'];
 const same=(a,b)=>{ for(const k of KEYS) assert.deepEqual(a[k],b[k],k); };
@@ -18,7 +18,7 @@ function sound(t,what){
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マツ',7,60],['スギ',7,45]]){
   if(process.argv[2] && process.argv[2]!==species) continue;
-  const a=fresh(), {P,mainLimbs,clumpLayout,clumpBalls,shapeMove,clumpMembers}=a;
+  const a=fresh(), {P,mainLimbs,crownBlank,crownNow,ringAt,shellPoint,shapeMove}=a;
   Object.assign(P,{species},a.speciesDefaults(species),{seed,age});
   const plain=a.make(), B=plain.shapeBase, limbs=mainLimbs(B), leaves=a.leaves(plain);
   assert.ok(limbs.length>=5,'選べる主枝が少ない');
@@ -46,40 +46,48 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   }
   P.limbEdits=[];
 
-  /* 塊：並びはいつも同じ。動かした塊が目標へ動き、離れた塊と根元は動かない */
-  const list=clumpLayout(B);
-  assert.deepEqual(list,clumpLayout(a.make().shapeBase));
-  const balls=clumpBalls(B,list), copyList=()=>structuredClone(list);
-  const out=balls.map((b,k)=>b && [Math.hypot(b.center[0],b.center[2]),k]).filter(Boolean).sort((x,y)=>y[0]-x[0])[0][1];
-  const put=f=>{ const c=copyList(); f(c); P.clumpEdits=[{seed,grain:1,clumps:c}]; return c; };
-  const push=balls[out].center.map((v,c)=>c===1 ? .02 : .1*v/Math.hypot(balls[out].center[0],balls[out].center[2]));
-  let c=put(c=>{ c[out].move=push; });
+  /* 樹冠の形：葉全体を包み、引いた所だけがふくらむ。根元と幹の付け根は動かない */
+  const list=crownNow(B,P).shells, s0=list[0];
+  assert.deepEqual(list.map(s=>s.key),crownNow(a.make().shapeBase,P).shells.map(s=>s.key));
+  assert.equal(s0.key,0);
+  const nodes=[...crownNow(B,P).group.keys()].filter(i=>crownNow(B,P).group[i]===0);
+  const inside=nodes.filter(i=>{ const u=ringAt((B.py[i]-s0.bottom)/s0.height), v=(Math.atan2(B.pz[i]-s0.center[1],B.px[i]-s0.center[0])/(2*Math.PI)+1)*8, q=shellPoint(s0,null,u,v);
+    return Math.hypot(B.px[i]-s0.center[0],B.pz[i]-s0.center[1])<=1.15*Math.hypot(q[0]-s0.center[0],q[2]-s0.center[1])+.3; }).length/nodes.length;
+  assert.ok(inside>.8,'形が葉を包んでいない '+inside);
+  const crown=f=>{ const e=crownBlank(seed,0); f(e); P.crownEdits=[e]; return e; };
+  const turnOf=i=>((Math.atan2(B.pz[i]-s0.center[1],B.px[i]-s0.center[0])/(2*Math.PI)*8)%8+8)%8, off=i=>Math.hypot(B.px[i]-s0.center[0],B.pz[i]-s0.center[1]);
+  const far=nodes.filter(i=>off(i)>.6*s0.radius[2][0] && ringAt((B.py[i]-s0.bottom)/s0.height)>1);
+  const gain=(M,ks)=>ks.reduce((s,i)=>s+Math.hypot(M.px[i]-s0.center[0],M.pz[i]-s0.center[1])/off(i),0)/ks.length;
+  // 縦の線：その側だけが張り出し、反対側は動かない
+  crown(e=>e.swell.forEach(r=>{ r[0]=1.5; }));
   M=shapeMove(B,P);
-  const after=clumpBalls(B,c,M), want=balls[out].center.map((v,k)=>v+push[k]*B.top), size=Math.hypot(...push)*B.top;
-  assert.ok(dist(after[out].center,want)<.12*size,'塊が目標へ動いていない');
-  const apart=balls.map((b,k)=>b && k!==out ? dist(b.center,after[k].center)/size : 0);
-  assert.ok(Math.max(...apart)<.25,'ほかの塊が一緒に動きすぎる '+Math.max(...apart));
+  const front=far.filter(i=>Math.min(turnOf(i),8-turnOf(i))<.3), back=far.filter(i=>Math.abs(turnOf(i)-4)<1.5);
+  assert.ok(gain(M,front)>1.3,'引いた側がふくらまない'); assert.ok(Math.abs(gain(M,back)-1)<.05,'反対側も動いた');
   for(let i=0;i<B.n;i++) if(B.py[i]<.6 && B.rad[i]>.5*B.rad[0]) assert.ok(dist([M.px[i],M.py[i],M.pz[i]],[B.px[i],B.py[i],B.pz[i]])<.02,'根元が動いた');
-  sound(a.make(),'塊を動かす');
-  c=put(c=>{ c[out].size=1.4; });
-  const grown=clumpBalls(B,c,shapeMove(B,P))[out];
-  assert.ok(grown.radius[0]>1.15*balls[out].radius[0],'塊が大きくなっていない');
-  /* 葉の量・消す・写して足す */
-  put(c=>c.forEach(q=>{ q.leaf=.5; }));
+  sound(a.make(),'縦の線');
+  // 上の端：樹冠が高くなる
+  crown(e=>{ e.rise[6]=.3; }); M=shapeMove(B,P);
+  assert.ok(Math.max(...nodes.map(i=>M.py[i]))>Math.max(...nodes.map(i=>B.py[i]))+.15*s0.height,'上へ伸びない');
+  // 葉の量
+  P.crownEdits=list.map(s=>({...crownBlank(seed,s.key),leaf:.5}));
   const half=a.leaves(a.make());
   assert.ok(half<.75*leaves && half>.2*leaves,'葉の量が効いていない '+half/leaves);
-  put(c=>{ c[out].off=true; });
-  let t=a.make(); sound(t,'塊を消す');
-  assert.ok(t.n<plain.n && a.leaves(t)<leaves);
-  put(c=>c.forEach(q=>{ q.off=true; }));
-  t=a.make(); sound(t,'全部の塊を消す'); a.wood(t);
-  put(c=>{ c.push({...c[out],c:balls[out].center.map((v,k)=>(k===1 ? .8 : -.6)*v/B.top),copy:out}); });
-  t=a.make(); sound(t,'塊を写す');
-  assert.ok(t.n>plain.n && a.leaves(t)>leaves,'写した塊に枝と葉がない');
+  // 大きくしても、葉の数の上限で途中から先が裸にならない
+  crown(e=>e.swell.forEach(r=>r.fill(1.8)));
+  assert.ok(a.leaves(a.make())<60000,'葉が上限で打ち切られた');
+  P.crownEdits=[];
+  /* 枝を樹冠の外へ離すと、形も分かれる。離した枝の形は、枝をさらに動かしても同じ番号のまま */
+  const away=(q,g)=>{ const e=q.nodes.at(-1), x=B.px[e]-B.px[q.start], z=B.pz[e]-B.pz[q.start], d=Math.hypot(x,z)||1; return edit(q,{bend:[.15,.4,.75,1].map(t=>[x/d*t*g,-g*t,z/d*t*g]),length:1.1}); };
+  const stray=limbs.filter(q=>q.parent===null).find(q=>{ P.limbEdits=[away(q,.6)]; return crownNow(B,P).shells.some(s=>s.key===q.id); });
+  assert.ok(stray,'離した枝の形が分かれない');
+  P.limbEdits=[away(stray,.7)]; assert.ok(crownNow(B,P).shells.some(s=>s.key===stray.id));
+  P.crownEdits=[{...crownBlank(seed,stray.id),swell:Array.from({length:5},()=>Array(8).fill(1.4))}];
+  let t=a.make(); sound(t,'離した枝の形');
+  P.limbEdits=[];
 
   /* 全部を重ねて、枝の面を作る・保存して同じ形に戻す */
   P.limbEdits=[edit(l,{bend:[[0,.02,0],[0,.05,0],[0,.1,0],[0,.15,0]],length:1.2,thick:1.3}),edit(limbs.find(x=>x!==l && !below[x.start]) || limbs[0],{cut:.5})];
-  put(c=>{ c[out].move=push; c[out].size=1.2; c[out].leaf=1.3; c[(out+1)%c.length].off=true; c.push({...c[out],c:balls[out].center.map((v,k)=>(k===1 ? .8 : -.6)*v/B.top),move:[0,0,0],copy:out}); });
+  crown(e=>{ e.swell[2].fill(1.3); e.swell[1][3]=.7; e.rise[6]=.1; e.leaf=1.2; });
   t=a.make(); sound(t,'全部');
   const g=a.wood(t);
   assert.ok(g.index.count>0 && g.attributes.position.array.every(Number.isFinite),'枝の面が作れない');
@@ -92,13 +100,13 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   P.seed=seed+1; const next=a.make(); assert.equal(shapeMove(next.shapeBase,P),null);
   P.seed=seed; same(t,a.make());
   // 若い木・老いた木にしても壊れない
-  for(const y of [3,8,age+30]){ P.age=y; const u=a.make(); sound(u,y+'年'); clumpBalls(u.shapeBase,clumpLayout(u.shapeBase)); mainLimbs(u.shapeBase); }
+  for(const y of [3,8,age+30]){ P.age=y; const u=a.make(); sound(u,y+'年'); crownNow(u.shapeBase,P); mainLimbs(u.shapeBase); }
   P.age=age;
   for(const spoil of [d=>d.edits.limbs[0].bend.pop(),d=>{d.edits.limbs[0].length=9;},d=>{d.edits.limbs[0].cut=2;},d=>{d.edits.limbs.push(d.edits.limbs[0]);},d=>{delete d.edits.limbs;},
-    d=>{d.edits.crown[0].clumps[0].size=0;},d=>{d.edits.crown[0].clumps[0].c=[0,'1',0];},d=>{d.edits.crown[0].clumps.at(-1).copy=99;},d=>{d.edits.crown[0].grain=7;},d=>{d.edits.crown={};}]){
+    d=>{d.edits.crown[0].swell[0][0]=9;},d=>{d.edits.crown[0].swell.pop();},d=>{d.edits.crown[0].rise[0]='1';},d=>{d.edits.crown[0].key=-1;},d=>{d.edits.crown.push(d.edits.crown[0]);},d=>{d.edits.crown={};}]){
     const d=JSON.parse(file); spoil(d);
     assert.throws(()=>a.treeProject.restore(JSON.stringify(d)));
     assert.equal(a.treeProject.save(),file);
   }
-  console.log(species,'主枝',limbs.length,'塊',list.length,'写しと切りを含めた保存・復元 OK');
+  console.log(species,'主枝',limbs.length,'樹冠の形',list.length,'離した枝',stray.id,'保存・復元 OK');
 }

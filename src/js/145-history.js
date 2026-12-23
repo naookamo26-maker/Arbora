@@ -11,7 +11,7 @@ const editHistory = (() => {
   const seeds = {};   // 樹種ごとに最近使ったシード（新しい順）
 
   /* ---------- 保存先 ---------- */
-  const KEY = 'arbora.autosave.v1', VERSION = 3;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
+  const KEY = 'arbora.autosave.v1', VERSION = 4;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
   // スマホ（狭い画面）では自動保存しない。大まかな確認用なので、開くたびに最初から
   const store = (() => {
     let ls = null;
@@ -128,7 +128,7 @@ const editHistory = (() => {
     const here = e => e.seed === from, what = [];
     if (P.rootEdits.some(here)) what.push('主根');
     if (P.limbEdits.some(here)) what.push('主枝');
-    if (P.clumpEdits.some(e => here(e) && e.clumps.some(clumpTouched))) what.push('樹冠の塊');
+    if (P.crownEdits.some(here)) what.push('樹冠の形');
     if (!what.length) return Promise.resolve(true);
     return UIKit.ask('シード ' + from + ' の木では' + what.join('・') + 'を編集しています。別のシードではこの編集は使われません（シード ' + from + ' に戻せば元どおり使えます）。シードを変えますか？', { ok: '変える' });
   }

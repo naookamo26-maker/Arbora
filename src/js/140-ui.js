@@ -102,7 +102,7 @@ slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
 slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
 resetButton(sizeUI,['heightScale','widthScale','density']);
 const dataUI=K.section(generateUI,'編集データ',{open:false});
-dataUI.append(K.el('p',{className:'hint',textContent:'幹のパスは樹種ごと、主枝・樹冠の塊・主根の編集はシードごとに残ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
+dataUI.append(K.el('p',{className:'hint',textContent:'幹のパスは樹種ごと、主枝・樹冠の形・主根の編集はシードごとに残ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
 const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',async()=>{
   if(!await K.ask(P.species+'の幹・主枝・樹冠・根の編集を、全シード分消しますか？',{ok:'消す',danger:true})) return;
   treeProject.clear();
@@ -181,7 +181,7 @@ K.slider(windUI,P,'windDir',{min:0,max:360,step:1,label:'風向き（°）',onCh
 
 function tcShow(){
   rootBtn.show(P.roots);
-  clearDrawing.show(!!(P.trunkCurve || P.limbEdits.length || P.clumpEdits.length || P.rootEdits.length || P.woodSculpt));
+  clearDrawing.show(!!(P.trunkCurve || P.limbEdits.length || P.crownEdits.length || P.rootEdits.length || P.woodSculpt));
   const active=!!P.trunkCurve && P.useTrunkCurve;
   tcCtl.show(!!P.trunkCurve);
   tcModeCtl.show(active);

@@ -96,6 +96,7 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 .tools button{flex:1;border-color:transparent;padding:0 6px}
 .tools button[aria-pressed=true]{background:var(--accent);color:light-dark(#fff,#0f1714);font-weight:700}
 .target{margin:0 0 4px;font-size:13px;font-weight:700}
+.tools.small button{font-size:13px;min-height:32px}
 .tool[hidden]{display:none}
 .bendrow{align-items:center;font-size:13px}
 .bendrow span{width:5.2em}

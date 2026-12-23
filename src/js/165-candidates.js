@@ -157,8 +157,8 @@ const candidates = (() => {
   }
   // シード以外の設定（樹種・樹齢・形の値・編集）。変わったら候補を描き直す
   // 主枝と塊の編集はそのシードだけのものなので、編集のたびに全部を描き直さない
-  const keyOf = () => JSON.stringify({ ...P, seed: 0, limbEdits: 0, clumpEdits: 0 });
-  const editsOf = seed => JSON.stringify([P.limbEdits.filter(e => e.seed === seed), P.clumpEdits.filter(e => e.seed === seed)]);
+  const keyOf = () => JSON.stringify({ ...P, seed: 0, limbEdits: 0, crownEdits: 0 });
+  const editsOf = seed => JSON.stringify([P.limbEdits.filter(e => e.seed === seed), P.crownEdits.filter(e => e.seed === seed)]);
   // いまのシードの絵に枠を付ける
   function mark(){ for (const t of tiles) t.el.classList.toggle('now', t.seed === P.seed); }
   // 作りかけの依頼を捨てる。骨格を待っている本体には、自分で作ってもらう

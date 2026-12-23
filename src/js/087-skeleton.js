@@ -12,13 +12,11 @@ function segmentMatrix(m, k, ax0, ay0, az0, dx, dy, dz, r){
   const wx = uy * az - uz * ay, wy = uz * ax - ux * az, wz = ux * ay - uy * ax;
   m.set([ux * r, uy * r, uz * r, 0, ax * L, ay * L, az * L, 0, wx * r, wy * r, wz * r, 0, ax0 - ax * e, ay0 - ay * e, az0 - az * e, 1], k * 16);
 }
-// Q を渡すと、根（Q.roots が true のとき）も同じ円柱で足す（previewRoots）
+// Q を渡すと、根（Q.roots が true のとき）も足す（previewRoots）。幹の近くは1枚の面（088 の rootRelief）、先は円柱
 function skeletonMatrices(t, Q = null){
   const { n, px, py, pz, par, rad } = t;
   const { roots, scale: rs0 = 1 } = Q && Q.roots ? previewRoots(t, Q) : {};
-  let rootSegs = 0;
-  if (roots) for (const rt of roots) rootSegs += rt.pts.length - 1;
-  const m = new Float32Array((n + rootSegs) * 16);
+  const far = roots ? rootSegments(roots, rad[0], rs0) : null, m = new Float32Array(n * 16 + (far ? far.matrices.length : 0));
   let k = 0, top = 0, radius2 = 0;
   for (let i = 1; i < n; i++) {
     top = Math.max(top, py[i]);
@@ -28,18 +26,8 @@ function skeletonMatrices(t, Q = null){
     segmentMatrix(m, k++, px[q], py[q], pz[q], dx, dy, dz, Math.max(rad[i], 0.003));
   }
   const wood = k;   // ここから後ろは根
-  if (roots) for (const rt of roots) {
-    const { pts, rs } = rt;
-    for (let i = 1; i < pts.length; i++) {
-      // 高さはそのまま（地表に沿ったまま）、幹からの距離と太さだけ伸び縮みさせる
-      const a = pts[i - 1], b = pts[i], ax = a.x * rs0, az = a.z * rs0, bx = b.x * rs0, bz = b.z * rs0;
-      const dx = bx - ax, dy = b.y - a.y, dz = bz - az;
-      radius2 = Math.max(radius2, bx * bx + bz * bz);
-      if (dx * dx + dy * dy + dz * dz < 1e-10) continue;
-      segmentMatrix(m, k++, ax, a.y, az, dx, dy, dz, Math.max(rs[i] * rs0, 0.003));
-    }
-  }
-  return { matrices: m, count: k, wood, top, radius: Math.sqrt(radius2) };
+  if (far) { m.set(far.matrices, k * 16); k += far.matrices.length / 16; radius2 = Math.max(radius2, far.radius2); }
+  return { matrices: m, count: k, wood, top, radius: Math.sqrt(radius2), base: roots ? rootRelief(t, roots, Q, rs0) : null };
 }
 /* ---------- 簡易表示の根 ----------
    本番（050 の buildBranches → 055 の growRoots）と同じ手がかり（rootBasis・flareStrength）で根を育てる。

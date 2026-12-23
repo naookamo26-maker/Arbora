@@ -128,12 +128,12 @@ function leafMatrices(tree, p, density=false){
   const even = T.young ? 0.5 : 0;
   let perNode = want / Math.max(1, nodes), perRaw = want / Math.max(1e-6, sum);
   if (density) return [perNode, perRaw];
-  // 造形で枝や塊を消した・足したときは、残りの葉の密さを編集前と同じにする。描ける数には上限を置く
+  // 造形で枝を消した・樹冠の形を変えたときは、残りの葉の密さを編集前と同じにする。描ける数には上限を置く
   if (tree.leafEven) { perNode *= tree.leafEven[0]; perRaw *= tree.leafEven[1]; }
   const gainOf = i => T.leafGain?.[i] ?? 1;
   if (T.leafGain) {
     let all = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) all += ((1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i)) * gainOf(i);
-    const fit = Math.min(1, 1.4 * most / Math.max(1, all)); perNode *= fit; perRaw *= fit;
+    const fit = Math.min(1, Math.min(1.4 * most, 58000) / Math.max(1, all)); perNode *= fit; perRaw *= fit;
   }
   let k = 0;
   for (let i = 1; i < T.n; i++) {

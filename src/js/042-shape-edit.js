@@ -1,4 +1,4 @@
-/* ---------- 手で直した形：主枝のパスと、樹冠の塊 ----------
+/* ---------- 手で直した形：主枝のパスと、樹冠の形 ----------
    生成の仕上げ（040 の generate）の最後に、骨格へ掛ける。成長の計算はやり直さないので、直した所以外は動かない。
    画面（157-modeler.js）のドラッグ中も、本番の生成も、API も、同じ shapeMove を使う。
 
@@ -6,15 +6,12 @@
      id     枝の番号。広葉樹とマツは成長計算の節の番号（src）、スギは枝の出た年と順番（030 の limb）
      bend   付け根から先まで4つの点（LIMB_AT）のずれ [x,y,z]。枝の長さに対する比なので、樹齢を変えても合う
      length 長さの倍率、thick 太さの倍率、cut 残す長さの割合（null は切らない、0 は付け根から落とす）
-   P.clumpEdits：シードごとの塊の並び。{ seed, grain, clumps:[{ c, move, size, leaf, off, copy }] }
-     c は元の中心、move は動かした量。どちらも編集前の樹高に対する比。leaf は葉・花の量の倍率、off は消した塊。
-     copy は写し元の塊の番号で、これがある塊は写して足した塊（c は足した場所） */
-const LIMB_AT=[.25,.5,.75,1], LIMB_MAX=24;
-// 塊の数の目安と平たさ（幅÷高さ）。ケヤキは大きな房、サクラは横に広い雲、マツは平たい枝棚、スギは幹を囲む小さめの房
-const CLUMP_GRAIN={ 'ケヤキ':{n:11,flat:1.15}, 'サクラ':{n:13,flat:1.5}, 'マツ':{n:15,flat:2}, 'スギ':{n:16,flat:1} };
-const CLUMP_STEPS=[.55,1,1.8];   // 塊の細かさ（大きく・標準・細かく）
+   P.crownEdits：樹冠の形の編集。{ seed, key, rise, swell, leaf }
+     key は葉のまとまりの番号（crownShells）、rise は下端・5本の輪・上端の高さのずれ（形の高さに対する比）、
+     swell は輪と縦の線の交点ごとの半径の倍率、leaf は葉・花の量の倍率 */
+const LIMB_AT=[.25,.5,.75,1], LIMB_MAX=[12,5,30];   // 選べる枝の数：幹から出る主枝、1本の枝から出る枝、全部で
 
-// 編集を掛ける前の骨格の控え。rest は、幹のカーブや樹高・幅の倍率を掛ける前の位置（塊の分け方に使う）
+// 編集を掛ける前の骨格の控え。rest は、幹のカーブや樹高・幅の倍率を掛ける前の位置（葉の束の分け方に使う）
 function shapeBase(T,rest,p){
   const n=T.n, F=a=>Float32Array.from(a), key=new Int32Array(n).fill(-1);
   for(let i=1;i<n;i++) key[i]=(T.src ? T.src[i] : T.limb?.get(i)) ?? -1;
@@ -35,7 +32,7 @@ function limbPath(B,start,P=B){
   }
   return { id:B.key[start], start, nodes, at:at.map(s=>s/(length||1)), length };
 }
-// 画面で選べる主枝。幹から出る太く長い枝と、幹の分かれ目から先で幹の続きになっている枝
+// 画面で選べる枝。幹から出る太く長い主枝（parent は null。幹の分かれ目から先で幹の続きになっている枝も含む）と、その先の枝
 function mainLimbs(B){
   if(B.limbs) return B.limbs;
   const {n,par,cont,px,py,pz,rad,key}=B, reach=new Float32Array(n), found=[];
@@ -52,8 +49,19 @@ function mainLimbs(B){
     found.push({i,score:rad[i]*Math.sqrt(length)});
   }
   found.sort((a,b)=>b.score-a.score || a.i-b.i);
-  const least=.12*(found[0]?.score||0);
-  return B.limbs=found.filter(f=>f.score>=least).slice(0,LIMB_MAX).map(f=>limbPath(B,f.i)).sort((a,b)=>py[a.nodes[0]]-py[b.nodes[0]]);
+  const least=.1*(found[0]?.score||0), owner=new Map(), taken=new Map(), limbs=[];
+  for(const f of found){
+    if(f.score<least || limbs.length>=LIMB_MAX[2]) break;
+    let q=par[f.i];
+    while(q>=0 && !owner.has(q)) q=par[q];
+    const parent=q<0 ? null : owner.get(q), count=taken.get(parent)||0;
+    if(count>=LIMB_MAX[parent===null ? 0 : 1]) continue;
+    taken.set(parent,count+1);
+    const limb={...limbPath(B,f.i),parent};
+    for(const i of limb.nodes.slice(1)) if(!owner.has(i)) owner.set(i,limb.id);
+    limbs.push(limb);
+  }
+  return B.limbs=limbs.sort((a,b)=>py[a.nodes[0]]-py[b.nodes[0]]);
 }
 // 4つの点のずれを、割合 t の位置でなめらかにつなぐ（付け根は動かない）
 function limbOffset(bend,t){
@@ -69,8 +77,17 @@ function limbOffset(bend,t){
   return out;
 }
 
-/* ---------- 塊の分け方 ----------
-   枝先のまとまり（小枝の束）を単位にし、近い束どうしを樹種ごとの細かさでまとめる。束は途中で分けない */
+/* ---------- 樹冠の形 ----------
+   密に茂った葉のまとまりを1つの形として、縦軸のまわりの楕円体のような格子（横の輪 RINGS 本・縦の線 SIDES 本）で包む。
+   丸い木は球に、スギは円錐に近い形に、輪ごとの半径が決まる。編集は、輪と線の交点の半径の倍率と、輪の高さのずれで持つ。
+   主枝を曲げて離れた所へ出た葉は、別の形に分ける。番号 key は、その葉を支える枝の番号（いちばん大きいまとまりは 0） */
+const RINGS=5, SIDES=8, SHELL_MAX=5;
+const RING_T=Array.from({length:RINGS+2},(_,j)=>(1-Math.cos(Math.PI*j/(RINGS+1)))/2);   // 下端・輪・上端の高さの割合
+const SWELL=[.3,2.6], RISE=[-.8,1];
+const crownBlank=(seed,key)=>({seed,key,rise:Array(RINGS+2).fill(0),swell:Array.from({length:RINGS},()=>Array(SIDES).fill(1)),leaf:1});
+const crownPlain=e=>e.leaf===1 && e.rise.every(v=>!v) && e.swell.every(r=>r.every(v=>v===1));
+
+// 枝先のまとまり（小枝の束）
 function crownSprays(B){
   if(B.sprays) return B.sprays;
   const {n,par,rest:{px,py,pz}}=B, reach=new Float32Array(n), size=Math.max(.35,.075*B.top);
@@ -78,87 +95,143 @@ function crownSprays(B){
   const of=new Int32Array(n).fill(-1), list=[];
   for(let i=1;i<n;i++){
     if(of[par[i]]>=0) of[i]=of[par[i]];
-    else if(reach[i]<=size){ of[i]=list.length; list.push({root:i,n:0,x:0,y:0,z:0}); }
-    if(of[i]<0) continue;
-    const s=list[of[i]];
-    s.n++; s.x+=px[i]; s.y+=py[i]; s.z+=pz[i];
+    else if(reach[i]<=size){ of[i]=list.length; list.push({root:i,n:0}); }
+    if(of[i]>=0) list[of[i]].n++;
   }
-  for(const s of list){ s.x/=s.n; s.y/=s.n; s.z/=s.n; }
   return B.sprays={of,list};
 }
-// 初めの塊の並び。同じ木なら必ず同じ結果になる
-function clumpLayout(B,grain=1){
-  const {n:count,flat}=CLUMP_GRAIN[B.species], {list}=crownSprays(B), top=B.top;
-  if(!list.length) return [];
-  const want=Math.min(list.length,Math.max(3,Math.round(count*CLUMP_STEPS[grain]*THREE.MathUtils.clamp(list.length/60,.3,1))));
-  const gap=(s,c)=>(s.x-c.x)**2+((s.y-c.y)*flat)**2+(s.z-c.z)**2;
-  let first=list[0];
-  for(const s of list) if(s.y>first.y) first=s;
-  let mids=[first];
-  const near=list.map(s=>gap(s,first));
-  while(mids.length<want){
-    let best=0, score=-1;
-    // 遠さに束の大きさを掛け、1本だけ離れた小枝が塊を取らないようにする
-    list.forEach((s,k)=>{ const v=near[k]*Math.sqrt(s.n); if(v>score){ score=v; best=k; } });
-    const c=list[best]; mids.push(c);
-    list.forEach((s,k)=>{ near[k]=Math.min(near[k],gap(s,c)); });
-  }
-  for(let pass=0;pass<16;pass++){
-    const sum=mids.map(()=>[0,0,0,0]);
-    for(const s of list){
-      let k=0, d=Infinity;
-      mids.forEach((c,j)=>{ const g=gap(s,c); if(g<d){ d=g; k=j; } });
-      sum[k][0]+=s.x*s.n; sum[k][1]+=s.y*s.n; sum[k][2]+=s.z*s.n; sum[k][3]+=s.n;
+// 主枝の編集で、ほかの葉から明らかに離れた束。枝の番号（1〜）を返し、離れていない束は 0
+function strayed(B,M,at,gap){
+  const {of,list}=crownSprays(B), free=new Uint8Array(list.length);
+  (M.bent||[]).forEach((start,l)=>{
+    const under=new Uint8Array(B.n), mine=[], rest=[];
+    under[start]=1; for(let i=start+1;i<B.n;i++) if(under[B.par[i]]) under[i]=1;
+    list.forEach((s,k)=>{ if(at[k][3] && !free[k]) (under[s.root] ? mine : rest).push(k); });
+    const away=mine.filter(k=>rest.every(j=>(at[j][0]-at[k][0])**2+(at[j][1]-at[k][1])**2+(at[j][2]-at[k][2])**2>(.45*gap)**2));
+    if(away.length<=.4*mine.length) return;
+    // 広がりに比べて中心が離れていなければ、形が重なって編集しにくいので分けない
+    const spread=ks=>{
+      const c=[0,1,2].map(a=>ks.reduce((s,k)=>s+at[k][a],0)/ks.length);
+      return { c, r:Math.sqrt(ks.reduce((s,k)=>s+(at[k][0]-c[0])**2+(at[k][1]-c[1])**2+(at[k][2]-c[2])**2,0)/ks.length) };
+    };
+    const a=spread(away), b=spread(rest);
+    if(rest.length && Math.hypot(...a.c.map((v,i)=>v-b.c[i]))>.75*(a.r+b.r)) for(const k of away) free[k]=l+1;
+  });
+  return free;
+}
+// 葉のまとまりを、すき間で分ける。編集で離した枝は、枝ごとに1つのまとまりにする。戻り値の own は束ごとのまとまりの番号（大きい順。落とした枝の束は -1）
+function sprayGroups(B,M){
+  const {of,list}=crownSprays(B), m=list.length;
+  const middle=(S,gone)=>{
+    const at=list.map(()=>[0,0,0,0]);
+    for(let i=1;i<B.n;i++) if(of[i]>=0 && !gone?.[i]){ const a=at[of[i]]; a[0]+=S.px[i]; a[1]+=S.py[i]; a[2]+=S.pz[i]; a[3]++; }
+    for(const a of at) for(let c=0;c<3;c++) a[c]/=a[3]||1;
+    return at;
+  };
+  // つながりは編集前の位置で調べる。1本の枝を離しても、残りの樹冠は分かれない
+  const at=middle(M,M.gone), home=M===B ? at : middle(B);
+  const gap=Math.max(1.1,.13*B.top), up=Int32Array.from({length:m},(_,k)=>k), cells=new Map(), free=strayed(B,M,at,gap);
+  const find=k=>{ while(up[k]!==k) k=up[k]=up[up[k]]; return k; };
+  const lead=[];
+  home.forEach((a,k)=>{
+    if(free[k]){ up[k]=lead[free[k]]??=k; return; }
+    const c=a.slice(0,3).map(v=>Math.floor(v/gap));
+    for(let x=-1;x<=1;x++) for(let y=-1;y<=1;y++) for(let z=-1;z<=1;z++) for(const j of cells.get(`${c[0]+x},${c[1]+y},${c[2]+z}`)||[]){
+      if(find(j)!==find(k) && (home[j][0]-a[0])**2+(home[j][1]-a[1])**2+(home[j][2]-a[2])**2<gap*gap) up[find(j)]=find(k);
     }
-    mids=mids.map((c,j)=>sum[j][3] ? {x:sum[j][0]/sum[j][3],y:sum[j][1]/sum[j][3],z:sum[j][2]/sum[j][3]} : c);
+    const id=c.join();
+    if(cells.has(id)) cells.get(id).push(k); else cells.set(id,[k]);
+  });
+  const size=new Map();
+  at.forEach((a,k)=>{ if(a[3]) size.set(find(k),(size.get(find(k))||0)+a[3]); });
+  const all=[...size.values()].reduce((s,v)=>s+v,0), order=[...size].sort((a,b)=>b[1]-a[1] || a[0]-b[0]);
+  const keep=order.filter(([r,v],k)=>!k || (k<SHELL_MAX && v>=20 && (free[r] || v>.05*all))).map(v=>v[0]);
+  // 小さすぎるまとまりは、いちばん近いまとまりに入れる
+  const near=new Map();
+  for(const [r] of order) if(!keep.includes(r)){
+    let best=0, d=Infinity;
+    for(let k=0;k<m;k++) if(at[k][3] && find(k)===r) for(let j=0;j<m;j++){
+      const g=at[j][3] ? keep.indexOf(find(j)) : -1; if(g<0) continue;
+      const e=(at[j][0]-at[k][0])**2+(at[j][1]-at[k][1])**2+(at[j][2]-at[k][2])**2;
+      if(e<d){ d=e; best=g; }
+    }
+    near.set(r,best);
   }
-  return mids.sort((a,b)=>a.y-b.y).map(c=>({c:[c.x,c.y,c.z].map(v=>+(v/top).toFixed(4)),move:[0,0,0],size:1,leaf:1}));
+  // 離した枝のまとまりは、その枝の番号で覚える。枝をさらに動かしても、掛けた形の編集が残る
+  return { own:at.map((a,k)=>!a[3] ? -1 : near.get(find(k)) ?? keep.indexOf(find(k))), keys:keep.map(r=>free[r] ? B.key[M.bent[free[r]-1]] : -1) };
 }
-// 節ごとの塊の番号（どの束にも入らない太い枝は -1）。blend は束ごとの [塊, 割合] で、塊の境目の束は隣の塊にも少し従う。
-// 境目で動き方を急に変えると、隣り合う小枝だけが長く引き伸ばされるため
-function clumpMembers(B,clumps){
-  const {flat}=CLUMP_GRAIN[B.species], {of,list}=crownSprays(B), id=new Int16Array(B.n).fill(-1);
-  id.blend=list.map(s=>{
-    const near=[];
-    clumps.forEach((q,j)=>{ if(q.copy==null) near.push([j,Math.hypot(s.x/B.top-q.c[0],(s.y/B.top-q.c[1])*flat,s.z/B.top-q.c[2])]); });
-    near.sort((a,b)=>a[1]-b[1] || a[0]-b[0]);
-    const own=near[0][1]+.01, part=near.map(([j,d])=>[j,Math.exp(-7*((d+.01)/own-1))]).filter(v=>v[1]>.02);
-    const all=part.reduce((t,v)=>t+v[1],0);
-    return part.map(([j,w])=>[j,w/all]);
-  });
-  for(let i=1;i<B.n;i++) if(of[i]>=0) id[i]=id.blend[of[i]][0][0];
-  return id;
+// 高さの割合 t の、輪の並びの上での位置（0：下端、RINGS+1：上端）
+const ringAt=t=>Math.acos(1-2*Math.min(1,Math.max(0,t)))/Math.PI*(RINGS+1);
+// 格子の値を、輪の位置 u と線の位置 v（どちらも番号。小数でよい）でなめらかにつなぐ
+function onGrid(grid,u,v){
+  const mix=(a,b,c,d,t)=>b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
+  const row=j=>{ const r=grid[Math.min(RINGS-1,Math.max(0,j))], k=Math.floor(v), at=i=>r[((k+i)%SIDES+SIDES)%SIDES]; return mix(at(-1),at(0),at(1),at(2),v-k); };
+  const x=Math.min(RINGS-1,Math.max(0,u-1)), j=Math.floor(x);
+  return mix(row(j-1),row(j),row(j+1),row(j+2),x-j);
 }
-// 塊ごとの中心と広がり（表示と選択に使う）。M は動かした後の骨格（shapeMove の結果か、同じ形の物）
-function clumpBalls(B,clumps,M=B,id=clumpMembers(B,clumps)){
-  const acc=clumps.map(()=>new Float64Array(7));
-  const put=(a,x,y,z)=>{ a[0]++; a[1]+=x; a[2]+=y; a[3]+=z; a[4]+=x*x; a[5]+=y*y; a[6]+=z*z; };
-  for(let i=1;i<B.n;i++) if(id[i]>=0 && !M.lost?.[i]) put(acc[id[i]],M.px[i],M.py[i],M.pz[i]);
-  for(const c of M.copies||[]) for(const v of c.nodes) if(v.leafy) put(acc[c.clump],v.x,v.y,v.z);
-  return acc.map(a=>{
-    if(a[0]<2) return null;
-    const center=[a[1]/a[0],a[2]/a[0],a[3]/a[0]];
-    return { center, radius:center.map((m,k)=>1.75*Math.sqrt(Math.max(0,a[4+k]/a[0]-m*m))+.02*B.top), count:a[0] };
+// 輪の高さのずれ。輪の順番が入れ替わらないように、単調な曲線でつなぐ
+function riseAt(rise,t){
+  let k=0; while(k<RINGS && t>RING_T[k+1]) k++;
+  const y=j=>RING_T[j]+rise[j], h=j=>RING_T[j+1]-RING_T[j], s=j=>(y(j+1)-y(j))/h(j);
+  const slope=j=>j<=0 ? s(0) : j>RINGS ? s(RINGS) : s(j-1)*s(j)<=0 ? 0 : 2/(1/s(j-1)+1/s(j));
+  const u=Math.min(1,Math.max(0,(t-RING_T[k])/h(k))), w=u*u, q=w*u;
+  return (2*q-3*w+1)*y(k)+(q-2*w+u)*h(k)*slope(k)+(3*w-2*q)*y(k+1)+(q-w)*h(k)*slope(k+1)-RING_T[k]-u*h(k);
+}
+// 樹冠の形の並び。M は主枝の編集まで済んだ骨格。戻り値の group は節ごとの番号（枝先の束の外は -1）
+function crownShells(B,M=B){
+  const {of}=crownSprays(B), {own,keys}=sprayGroups(B,M), group=new Int16Array(B.n).fill(-1), sets=[];
+  for(let i=1;i<B.n;i++) if(of[i]>=0 && !M.gone?.[i] && own[of[i]]>=0){ group[i]=own[of[i]]; (sets[group[i]]??=[]).push(i); }
+  const pick=(a,q)=>a[Math.min(a.length-1,Math.floor(q*a.length))], used=new Set([0,...keys.filter(k=>k>=0)]);
+  const shells=sets.map((nodes,k)=>{
+    const ys=Float32Array.from(nodes,i=>M.py[i]).sort(), pad=.03*(pick(ys,.99)-pick(ys,.01))+.05;
+    const bottom=pick(ys,.01)-pad, height=pick(ys,k ? .985 : .9995)+pad-bottom, c=[0,0];
+    for(const i of nodes){ c[0]+=M.px[i]/nodes.length; c[1]+=M.pz[i]/nodes.length; }
+    const bins=Array.from({length:RINGS},()=>Array.from({length:SIDES},()=>[])), step=Math.ceil(nodes.length/6000);
+    for(let q=0;q<nodes.length;q+=step){
+      const i=nodes[q], x=M.px[i]-c[0], z=M.pz[i]-c[1], u=ringAt((M.py[i]-bottom)/height), v=(Math.atan2(z,x)/(2*Math.PI)+1)*SIDES;
+      const r=Math.hypot(x,z)/Math.max(.4,Math.sin(Math.PI*u/(RINGS+1)));
+      const j=Math.min(RINGS,Math.max(1,Math.round(u)));
+      for(const m of new Set([Math.floor(v),Math.ceil(v)])) bins[j-1][m%SIDES].push(r);
+    }
+    const raw=bins.map(r=>r.map(b=>b.length>4 ? pick(b.sort((x,y)=>x-y),.95) : 0)), known=raw.flat().filter(Boolean);
+    const mean=known.reduce((s,v)=>s+v,0)/(known.length||1) || .3;
+    const at=(j,m)=>raw[Math.min(RINGS-1,Math.max(0,j))][(m+SIDES)%SIDES] || .5*mean;
+    const radius=raw.map((r,j)=>r.map((_,m)=>Math.max(.3*mean,.5*at(j,m)+.15*(at(j-1,m)+at(j+1,m))+.1*(at(j,m-1)+at(j,m+1)))));
+    return { key:!k ? 0 : keys[k]>=0 ? keys[k] : stemOf(B,nodes,used), center:c, bottom, height, radius, count:nodes.length };
   });
+  return { shells, group };
+}
+// まとまりの葉をほとんど支えている、いちばん先の枝の番号
+function stemOf(B,nodes,used){
+  const held=new Int32Array(B.n);
+  for(const i of nodes) held[i]=1;
+  for(let i=B.n-1;i>0;i--) held[B.par[i]]+=held[i];
+  let key=-1;
+  for(let i=1;i<B.n;i++) if(held[i]>=.8*nodes.length && B.key[i]>=0 && !used.has(B.key[i])) key=B.key[i];
+  if(key<0) for(key=1;used.has(key);) key++;
+  used.add(key);
+  return key;
+}
+// 格子の上の点（輪の位置 u、線の位置 v）。e は編集（なければ元の形）
+function shellPoint(s,e,u,v){
+  const t=(1-Math.cos(Math.PI*u/(RINGS+1)))/2, a=2*Math.PI*v/SIDES;
+  const r=onGrid(s.radius,u,v)*Math.sin(Math.PI*u/(RINGS+1))*(e ? Math.max(.1,onGrid(e.swell,u,v)) : 1);
+  return [s.center[0]+r*Math.cos(a),s.bottom+s.height*(t+(e ? riseAt(e.rise,t) : 0)),s.center[1]+r*Math.sin(a)];
 }
 
 const limbEditsOf=p=>(p.limbEdits||[]).filter(e=>e.seed===p.seed);
-const clumpEditOf=p=>(p.clumpEdits||[]).find(e=>e.seed===p.seed);
-const clumpTouched=q=>q.off || q.copy!=null || q.size!==1 || q.leaf!==1 || q.move.some(v=>v);
+const crownEditsOf=p=>(p.crownEdits||[]).filter(e=>e.seed===p.seed && !crownPlain(e));
 
 /* ---------- 形を動かす ----------
-   B は shapeBase の控え。元の配列は変えず、動かした後の位置・太さと、なくなる節（gone）、葉の量（gain）、写して足す枝（copies）を返す。
-   lost は、消した塊も球として見せるために、枝の切り落としでなくなった節だけを持つ */
+   B は shapeBase の控え。元の配列は変えず、動かした後の位置・太さと、なくなる節（gone）、葉の量（gain）を返す */
 function shapeMove(B,p){
-  const limbs=limbEditsOf(p), clumps=clumpEditOf(p)?.clumps;
-  const active=!!clumps && clumps.some(clumpTouched);
-  if(!limbs.length && !active) return null;
+  const limbs=limbEditsOf(p), crowns=crownEditsOf(p);
+  if(!limbs.length && !crowns.length) return null;
   const {n,par,rad:r0}=B, smooth=THREE.MathUtils.smoothstep;
-  const M={ px:B.px.slice(), py:B.py.slice(), pz:B.pz.slice(), rad:r0.slice(), gone:new Uint8Array(n), lost:null, gain:new Float32Array(n).fill(1), turn:new Map(), cuts:[], copies:[] };
-  const {px,py,pz,rad,gone,gain}=M;
+  const M={ px:B.px.slice(), py:B.py.slice(), pz:B.pz.slice(), rad:r0.slice(), gone:new Uint8Array(n), gain:new Float32Array(n).fill(1), turn:new Map(), cuts:[] };
+  const {px,py,pz,rad,gone}=M;
   if(limbs.length) bendLimbs(B,M,limbs);
-  M.lost=gone.slice();
-  if(active) moveClumps(B,M,clumps);
+  if(crowns.length) warpCrown(B,M,crowns,shellsFor(B,limbs,M));
   // 伸びた枝は支えられるように太くし、親が子より細くならないように根元へ伝える
   const before=new Float32Array(n), after=new Float32Array(n);
   for(let i=n-1;i>0;i--){
@@ -171,14 +244,26 @@ function shapeMove(B,p){
   for(let i=n-1;i>0;i--) if(!gone[i] && rad[i]>r0[i] && rad[par[i]]<rad[i]) rad[par[i]]=rad[i];
   // 枝を地面の下へ入れない
   for(let i=1;i<n;i++) if(py[i]<.25) py[i]=Math.max(py[i],Math.min(B.py[i],.25));
-  if(active) clumps.forEach((q,k)=>{ if(q.copy!=null && !q.off) copyClump(B,M,clumps,k); });
   return M;
+}
+// 樹冠の形は主枝の編集だけで決まる。樹冠をドラッグしている間は、同じ結果を使い回す
+function shellsFor(B,limbs,M){
+  const id=JSON.stringify(limbs);
+  if(B.shellCache?.id!==id) B.shellCache={id,...crownShells(B,M)};
+  return B.shellCache;
+}
+// 今の編集での樹冠の形（表示と選択に使う）
+function crownNow(B,p){
+  const limbs=limbEditsOf(p), id=JSON.stringify(limbs);
+  if(B.shellCache?.id===id) return B.shellCache;
+  return shellsFor(B,limbs,limbs.length ? shapeMove(B,{...p,crownEdits:[]}) : B);
 }
 
 function bendLimbs(B,M,edits){
   const {n,par}=B, {px,py,pz,rad,gone,turn}=M, V=THREE.Vector3, find=new Map();
   for(let i=1;i<n;i++) if(B.key[i]>=0) find.set(B.key[i],i);
   const jobs=edits.map(e=>({e,start:find.get(e.id)})).filter(j=>j.start!==undefined).sort((a,b)=>a.start-b.start);
+  M.bent=jobs.filter(j=>j.e.bend.some(b=>b.some(Boolean))).map(j=>j.start);
   for(const {e,start} of jobs){
     const {nodes,at,length}=limbPath(B,start,M), m=nodes.length;
     const old=nodes.map(i=>new V(px[i],py[i],pz[i])), base=old[0];
@@ -206,121 +291,68 @@ function bendLimbs(B,M,edits){
   }
 }
 
-/* 塊を動かしたときの枝の付いて行き方。塊の中の小枝は目標の位置へ、根元は元の位置へ引かれるとし、
-   間の枝は太く短いほど硬いばねでつながっているとみなして釣り合いを解く（木の形なので、先からと根元からの2回の計算で厳密に解ける）。
-   幹はほとんど動かず、塊を支える枝が付け根から先へなだらかに動く */
-function moveClumps(B,M,clumps){
-  const {n,par}=B, {px,py,pz,gone,gain}=M, id=clumpMembers(B,clumps), top=B.top;
-  const balls=clumpBalls(B,clumps,M,id);
-  const still=clumps.every(q=>q.copy!=null || (q.size===1 && !q.move.some(v=>v)));
-  if(!still){
-    const A=new Float64Array(n), X=[0,1,2].map(()=>new Float64Array(n)), g=new Float64Array(n), at=[px,py,pz];
-    // 境目の束が付いてこない分だけ大きめに引き、塊の中心がちょうど動かした量だけ動くようにする
-    const {of}=crownSprays(B), sum=clumps.map(()=>[0,0]);
-    for(let i=1;i<n;i++) if(id[i]>=0 && !gone[i]){ const s=sum[id[i]]; s[0]++; s[1]+=id.blend[of[i]][0][1]; }
-    const reach=sum.map(([c,w])=>c ? Math.min(1.4,1.02*c/w) : 1);
-    const collar=Math.max(.32,B.rad[0]*1.65)*2.4;
-    for(let i=1;i<n;i++){
-      const q=par[i], l=Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]);
-      g[i]=3*(B.rad[i]/.01)/Math.max(.02,l);
-      if(gone[i]) continue;
-      if(id[i]>=0 && balls[id[i]]){
-        A[i]=1;
-        for(const [j,w] of id.blend[of[i]]) if(balls[j]) for(let k=0;k<3;k++)
-          X[k][i]+=w*(clumps[j].move[k]*top*reach[j]+(clumps[j].size-1)*(at[k][i]-balls[j].center[k]));
-      }
-      if(py[i]<collar && B.rad[i]>.5*B.rad[0]){ A[i]=1e9; for(const x of X) x[i]=0; }
+/* 樹冠の形の編集を、枝へ掛ける。空間のゆがみとして全部の枝に効かせるので、小枝だけが引き伸ばされることはない。
+   幹は横へ動かさず、樹冠の下では地面へ向かって効きを消す。離れたまとまりがあるときは、それぞれの葉を自分の形に合わせ、
+   間をつなぐ枝は、太く短いほど硬いばねとみなして釣り合いを解く（木の形なので、先からと根元からの2回の計算で厳密に解ける） */
+function warpCrown(B,M,edits,{shells,group}){
+  const {n,par}=B, {px,py,pz,gone,gain}=M, smooth=THREE.MathUtils.smoothstep, at=[px,py,pz];
+  const edit=shells.map(s=>edits.find(e=>e.key===s.key));
+  if(!edit.some(Boolean)) return;
+  const trunk=[0];
+  for(let i=B.cont[0],s=0;i>=0;i=B.cont[i]){ const q=par[i]; s+=Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]); if(s>B.axisLength+.01) break; if(py[i]>py[trunk.at(-1)]) trunk.push(i); }
+  const axis=y=>{
+    let k=1; while(k<trunk.length-1 && py[trunk[k]]<y) k++;
+    if(trunk.length<2) return [px[0],pz[0]];
+    const a=trunk[k-1], b=trunk[k], u=Math.min(1,Math.max(0,(y-py[a])/((py[b]-py[a])||1)));
+    return [px[a]+(px[b]-px[a])*u,pz[a]+(pz[b]-pz[a])*u];
+  };
+  const end=py[trunk.at(-1)];
+  // 節 i の、まとまり k の形によるずれ
+  const pull=(i,k)=>{
+    const e=edit[k]; if(!e) return [0,0,0,1];
+    const s=shells[k], x=px[i]-s.center[0], z=pz[i]-s.center[1], t=(py[i]-s.bottom)/s.height, u=ringAt(t);
+    let wide=Math.max(.1,onGrid(e.swell,u,(Math.atan2(z,x)/(2*Math.PI)+1)*SIDES))-1, up=riseAt(e.rise,Math.min(1,Math.max(0,t)))*s.height;
+    const gain=(1+wide)**1.5*Math.max(.5,1+(e.rise[RINGS+1]-e.rise[0]));
+    if(!k){
+      const low=smooth(py[i],.3*s.bottom,Math.max(.3*s.bottom+.01,s.bottom)), [ax,az]=axis(py[i]);
+      up*=low; wide*=low*smooth(Math.hypot(px[i]-ax,pz[i]-az)+Math.max(0,py[i]-end),0,.3*s.radius[RINGS>>1][0]);
     }
-    for(let i=n-1;i>0;i--){
-      const q=par[i], w=g[i]/(A[i]+g[i]);
-      A[q]+=A[i]*w;
-      for(const x of X) x[q]+=x[i]*w;
-    }
-    for(const x of X){
-      x[0]=0;
-      for(let i=1;i<n;i++) x[i]=(x[i]+g[i]*x[par[i]])/(A[i]+g[i]);
-    }
-    for(let i=1;i<n;i++) for(let k=0;k<3;k++) at[k][i]+=X[k][i];
-  }
-  // 葉の量。塊を広げた分は葉も増やし、すけて見えないようにする
-  for(let i=1;i<n;i++) if(id[i]>=0) gain[i]=clumps[id[i]].leaf*Math.min(3,clumps[id[i]].size**1.5);
-  // 消した塊だけを支える枝は、付け根からなくす
-  if(clumps.some(q=>q.off)){
-    const alive=new Uint8Array(n);
-    for(let i=n-1;i>0;i--){
-      if(gone[i]) continue;
-      if(id[i]>=0 && !clumps[id[i]].off) alive[i]=1;
-      if(alive[i]) alive[par[i]]=1;
-    }
-    for(let i=1;i<n;i++) if(!gone[i] && (gone[par[i]] || !alive[i])){
-      if(!gone[par[i]]) M.cuts.push({node:par[i],stub:false,from:i});
-      gone[i]=1;
-    }
-  }
-}
-
-// 塊を写して足す。写し元の塊を支える枝を、足す場所に近い枝から生やす。左右を裏返し、同じ形が並んで見えないようにする
-function copyClump(B,M,clumps,k){
-  const {n,par,cont}=B, q=clumps[k], id=clumpMembers(B,clumps), top=B.top, inside=new Int32Array(n);
-  for(let i=n-1;i>0;i--){ if(id[i]===q.copy) inside[i]++; inside[par[i]]+=inside[i]; }
-  if(!inside[0]) return;
-  const heavy=Math.max(.02,.3*B.rad[0]), all=inside[0];
-  let a=0;
-  for(;;){
-    let best=-1;
-    for(let i=a+1;i<n;i++) if(par[i]===a && inside[i] && (best<0 || inside[i]>inside[best])) best=i;
-    if(best<0 || (a && B.rad[a]<=heavy && inside[best]<.6*all)) break;
-    a=best;
-    if(B.rad[a]<=heavy && inside[a]<.6*all) break;
-  }
-  if(!a) return;
-  const base=par[a], pick=[], mid=[0,0,0], within=new Uint8Array(n);
-  let count=0;
-  for(let i=a;i<n;i++) if(inside[i] && (i===a || within[par[i]])){
-    within[i]=1; pick.push(i);
-    if(id[i]===q.copy){ count++; mid[0]+=B.px[i]; mid[1]+=B.py[i]; mid[2]+=B.pz[i]; }
-  }
-  if(!count) return;
-  const v=[mid[0]/count-B.px[base],mid[1]/count-B.py[base],mid[2]/count-B.pz[base]], span=Math.hypot(...v)||.1;
-  const goal=q.c.map((c,j)=>(c+q.move[j])*top);
-  goal[1]=Math.max(goal[1],.6);
-  // 生やす枝：足す塊を支えられる太さで、無理のない向きと長さになる所
-  let at=-1, score=Infinity;
+    return [x*wide,up,z*wide,gain];
+  };
+  const move=[0,1,2].map(()=>new Float64Array(n)), fixed=new Float64Array(n);
+  const held=new Float32Array(n), main=new Float32Array(n);
+  for(let i=n-1;i>0;i--){ if(group[i]>=0){ held[i]++; if(!group[i]) main[i]++; } held[par[i]]+=held[i]; main[par[i]]+=main[i]; }
   for(let i=1;i<n;i++){
-    if(M.gone[i] || M.rad[i]<Math.max(.012,.55*B.rad[a]) || cont[i]<0) continue;
-    const ex=goal[0]-M.px[i], ey=goal[1]-M.py[i], ez=goal[2]-M.pz[i], l=Math.hypot(ex,ey,ez), o=par[i];
-    if(l<.3*span) continue;
-    const dx=M.px[i]-M.px[o], dy=M.py[i]-M.py[o], dz=M.pz[i]-M.pz[o], c=(ex*dx+ey*dy+ez*dz)/(l*(Math.hypot(dx,dy,dz)||1));
-    const s=Math.abs(Math.log(l/span))+2*l/top+1.4*Math.max(0,.15-c)+Math.max(0,c-.94)+1.2*Math.max(0,-ey/l-.1);
-    if(s<score){ score=s; at=i; }
+    if(gone[i]) continue;
+    const k=group[i]>=0 ? group[i] : !held[i] || main[i]>=.5*held[i] ? 0 : -1;
+    if(k<0) continue;
+    const d=pull(i,k); fixed[i]=1;
+    for(let c=0;c<3;c++) move[c][i]=d[c];
+    if(group[i]>=0) gain[i]=(edit[k]?.leaf ?? 1)*Math.min(3,Math.max(.4,d[3]));
   }
-  if(at<0) return;
-  const to=[goal[0]-M.px[at],goal[1]-M.py[at],goal[2]-M.pz[at]], size=THREE.MathUtils.clamp(Math.hypot(...to)/span,.6,1.5);
-  const yaw=Math.atan2(to[2],to[0]), own=Math.atan2(v[2],v[0]), flat=u=>Math.hypot(u[0],u[2]);
-  const lift=THREE.MathUtils.clamp(Math.atan2(to[1],flat(to))-Math.atan2(v[1],flat(v)),-.7,.7);
-  const c0=Math.cos(own), s0=Math.sin(own), c1=Math.cos(lift), s1=Math.sin(lift), c2=Math.cos(yaw), s2=Math.sin(yaw);
-  const spin=(x,y,z)=>{ const f=x*c0+z*s0, g=x*s0-z*c0, h=f*c1-y*s1; return [h*c2-g*s2,f*s1+y*c1,h*s2+g*c2]; };
-  const got=spin(...v).map(x=>x*size), rest=to.map((x,j)=>x-got[j]);
-  const thin=Math.min(1,.8*M.rad[at]/B.rad[a]), local=new Map([[base,-1]]), way=new Map([[base,0]]), nodes=[];
-  for(const i of pick){
-    const o=par[i], arc=way.get(o)+Math.hypot(B.px[i]-B.px[o],B.py[i]-B.py[o],B.pz[i]-B.pz[o]);
-    way.set(i,arc); local.set(i,nodes.length);
-    const u=THREE.MathUtils.smoothstep(arc/span,0,1);
-    const s=spin(B.px[i]-B.px[base],B.py[i]-B.py[base],B.pz[i]-B.pz[base]).map((x,j)=>{
-      const w=[M.px,M.py,M.pz][j][at]+x*size+rest[j]*u;
-      return w+(q.size-1)*(w-goal[j])*u;
-    });
-    nodes.push({from:i,up:local.get(o),x:s[0],y:Math.max(.25,s[1]),z:s[2],r:B.rad[i]*(1+(thin-1)*THREE.MathUtils.smoothstep(B.rad[i],.004,.015)),
-      next:i!==a && cont[o]===i,leafy:id[i]===q.copy});
+  if(shells.length>1){
+    const g=new Float64Array(n);
+    for(let i=1;i<n;i++){
+      const q=par[i]; g[i]=3*(B.rad[i]/.01)/Math.max(.02,Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]));
+      // 太い枝も自分の形に合うように、硬さに応じて強く引く
+      if(fixed[i]){ fixed[i]+=.15*g[i]; for(const x of move) x[i]*=fixed[i]; }
+    }
+    fixed[0]=1e9;
+    for(let i=n-1;i>0;i--){
+      const q=par[i], w=g[i]/(fixed[i]+g[i]);
+      for(const x of move) x[q]+=x[i]*w;
+      fixed[q]+=fixed[i]*w;
+    }
+    for(const x of move){ x[0]=0; for(let i=1;i<n;i++) x[i]=(x[i]+g[i]*x[par[i]])/(fixed[i]+g[i]); }
   }
-  M.copies.push({clump:k,at,nodes,gain:q.leaf*Math.min(3,q.size**1.5)});
+  for(let i=1;i<n;i++) for(let c=0;c<3;c++) at[c][i]+=move[c][i];
 }
 
 // 生成の最後に、編集を骨格へ書き込む。控え（shapeBase）は画面での編集に使うので、編集がなくても持たせる
 function shapeTree(T,p,rest){
   const B=T.shapeBase=shapeBase(T,rest,p), M=shapeMove(B,p);
   if(!M) return;
-  const n=T.n, resized=M.copies.length || M.gone.some(x=>x), was=resized && leafMatrices(T,p,true);
+  const n=T.n, resized=M.gone.some(x=>x), was=resized && leafMatrices(T,p,true);
   if(!T.leafRest) saveLeafRest(T);
   const v=new THREE.Vector3(), u=new THREE.Vector3(), q=new THREE.Quaternion();
   for(let i=1;i<n;i++){
@@ -336,26 +368,7 @@ function shapeTree(T,p,rest){
     T.dx[i]=v.x; T.dy[i]=v.y; T.dz[i]=v.z;
   }
   for(let i=0;i<n;i++){ T.px[i]=M.px[i]; T.py[i]=M.py[i]; T.pz[i]=M.pz[i]; T.rad[i]=M.rad[i]; }
-  const gain=Array.from(M.gain), home=Array.from({length:n},(_,i)=>i);
-  if(M.copies.length){
-    const {add,finish}=extendWood(T), made=[];
-    for(const c of M.copies){
-      const local=[];
-      for(const s of c.nodes){
-        const j=add(s.up<0 ? c.at : local[s.up],new THREE.Vector3(s.x,s.y,s.z),s.r,false,s.next);
-        local.push(j); made.push([j,s.from]);
-        gain[j]=c.gain; home[j]=-2-c.clump;   // 画面のドラッグ中に、葉がどの塊に付いて動くかを知るため
-      }
-    }
-    finish();
-    // 年数・日当たりなど、葉の付き方を決める値は写し元に合わせる
-    for(const k of ['order','young','light']) if(T[k]) for(const [j,i] of made) T[k][j]=T[k][i];
-    for(const k of ['leafy','leafYaw']) if(T[k]){ const a=new T[k].constructor(T.n); a.set(T[k]); for(const [j,i] of made) a[j]=T[k][i]; T[k]=a; }
-    if(T.masses) for(const k of ['weight','id']) for(const [j,i] of made) T.masses[k][j]=T.masses[k][i];
-    for(let i=T.n-1;i>=0;i--){ if(i>=n) T.tips[i]=T.kids[i].length ? 0 : 1; }
-    for(let i=T.n-1;i>=n;i--) T.tips[T.par[i]]+=T.tips[i];
-  }
-  T.leafGain=Float32Array.from(gain); T.home=Int32Array.from(home);
+  T.leafGain=M.gain; T.home=Int32Array.from({length:n},(_,i)=>i);
   for(const c of M.cuts){
     if(c.stub){ if(!T.broken) T.broken=new Map(); T.broken.set(c.node,{year:p.age-1,load:4,cut:true}); }
   }
