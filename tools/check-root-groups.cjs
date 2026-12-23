@@ -90,9 +90,10 @@ console.log('マツの外根の再入・肩と分岐位置の維持 OK');
 // ケヤキの根の先は、平面経路と分岐を保ったまま細くなり、太いまま土へ潜らない。
 // 平面経路を均す処理（easeRootPaths）は止めて、先細りだけを比べる。均す処理は次の検査で見る。
 const tuckOnly=new Function('THREE',code+'\neaseRootPaths=()=>{}; return growRoots;')(THREE);
-for(const seed of [7,12,17,42]){
+// creep：ケヤキ（地表を長く這う）。false はスギも使う、先を沈める形
+for(const rootCreep of [false,true]) for(const seed of [7,12,17,42]){
   const R=.38,p=derive({...P,...speciesDefaults('ケヤキ'),species:'ケヤキ',seed,age:50,groundRelief:0});
-  const grow=rootTuck=>tuckOnly({rad:[R]},p,{pineAge:0,supports:[],rootTuck});
+  const grow=rootTuck=>tuckOnly({rad:[R]},p,{pineAge:0,supports:[],rootTuck,rootCreep});
   const before=grow(0), after=grow(1), byId=new Map(after.map(r=>[r.id,r]));
   assert.equal(after.length,before.length);
   let thinner=0,mains=0;
@@ -116,11 +117,11 @@ console.log('ケヤキの根の先細り・平面経路と分岐位置の維持 
 // ケヤキの根の平面経路を均しても、高さ・太さ・各歩の長さ・分岐の接続は変わらず、かぎ形の折れ曲がりが残らない。
 const ease=new Function('THREE',code+'\nreturn easeRootPaths;')(THREE);
 let hooked=0;
-for(const seed of [1,5,7,12,17,42]) for(const R of [.2,.38,.52]){
+for(const creep of [false,true]) for(const seed of [1,5,7,12,17,42]) for(const R of [.2,.38,.52]){
   const p=derive({...P,...speciesDefaults('ケヤキ'),species:'ケヤキ',seed,age:50,groundRelief:0});
   const before=growRoots({rad:[R]},p,{pineAge:0,supports:[]});
   const after=before.map(r=>({...r,pts:r.pts.map(v=>v.clone()),rs:r.rs.slice()}));
-  ease(after,R,1);
+  ease(after,R,1,creep);
   const byId=new Map(after.map(r=>[r.id,r]));
   const step=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
   // 付け根の向きからの、進む向きの最大のずれ

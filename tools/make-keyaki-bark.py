@@ -5,9 +5,8 @@
   python3 tools/make-keyaki-bark.py [出力先]
 
 1枚は実寸 0.8m 四方で、上下左右がつながる。横が幹の周方向、縦が成長方向（画像の上が枝先側）。
-なめらかな灰色の地に、横に長い小さな皮目が並ぶ。外側の薄い片が不規則にはがれ、下の層が見える。
-はがれる所は何か所かに寄り、間には広いなめらかな面が残る。はがれたばかりの所は橙褐色で、時間がたつほど灰色へ戻り、
-縁の段も目立たなくなる。灰白色の地衣類が薄く付く。色・法線・遮蔽・粗さを同じ高さから作る。
+灰褐色の薄い鱗片（2〜5cm）が全面に重なり、縁がわずかに浮く。所々で片がはがれ、下の層が見える。
+はがれたばかりの所は明るい橙褐色で小さく散らばり、時間がたつほど灰色へ戻る。灰白色の地衣類が薄く付く。色・法線・遮蔽・粗さを同じ高さから作る。
 若い樹皮は、この画像をもとに 099-young-bark.js がアプリの中で作る。
 """
 import pathlib, sys
@@ -103,47 +102,50 @@ def main():
     n = lambda fu, fv, seed: noise(u, v, fu, fv, seed)
     wu = u + .021 * n(9, 7, 1) + .0080 * n(30, 24, 2) + .0030 * n(84, 70, 3) + .0010 * n(220, 200, 4)
     wv = v + .024 * n(8, 7, 5) + .0090 * n(30, 24, 6) + .0032 * n(90, 74, 7) + .0010 * n(220, 200, 8)
-    edge, mine, other, dice = flakes(wu, wv, .040, 1.7, (3, 2), 11, .16)       # 外側の片
-    seam, below, beside, bits = flakes(wu + .3, wv + .4, .030, 1.3, (8, 6), 31)   # 下の層の小さな片
+    # 成木の樹皮は、2〜5cmの薄い鱗片が全面に重なる。はがれたばかりの所は小さく散らばる
+    wu, wv = wu + .0022 * n(46, 40, 61) + .0009 * n(130, 120, 62), wv + .0026 * n(44, 40, 63) + .0010 * n(130, 120, 64)
+    edge, mine, other, dice = flakes(wu, wv, .030, 1.25, (6, 5), 11, .55)      # 外側の片
+    seam, below, beside, bits = flakes(wu + .3, wv + .4, .015, 1.15, (8, 6), 31)   # 片の中の細かな割れ
     big, mid = n(3, 2, 21), n(13, 10, 22)
-    wrinkle = (n(16, 170, 23) + .6 * n(40, 300, 24)) * (.35 + .9 * step(-.4, .5, n(9, 7, 30))) + .5 * n(60, 110, 32)
+    wrinkle = (n(16, 120, 23) + .6 * n(40, 220, 24)) * .55 + .7 * n(60, 90, 32)
     grit = n(118, 118, 25) + .7 * n(256, 256, 26)
 
-    peeled, peer = mine > .765, other > .765                               # 外側の片がはがれた所
-    deep, deeper = peeled & (below > .62), beside > .62                    # 下の層もはがれた所
-    heal = np.where(peeled, .35 + .65 * dice[..., 0], 1)                   # 古いはがれ跡ほど、縁の段が低い
-    curl = np.where(~peeled & peer, np.exp(-edge / .010), 0)               # 残った片の縁は浮いて反り、厚みが見える
-    rim = np.where(~peeled & peer, np.exp(-edge / .0018), 0) + np.where(peeled & ~deep & deeper, .5 * np.exp(-seam / .0016), 0)
-    crack = np.where(~peeled & ~peer, (1 - step(.0002, .0016, edge)) * step(.0, .5, n(7, 6, 27)), 0)
-    shade = np.where(peeled & ~peer, heal * np.exp(-edge / .0026), 0)      # 浮いた片の下の影。縁から奥へ薄れる
-    shade = np.maximum(shade, np.where(deep & ~deeper, .6 * (1 - step(0, .0024, seam)), 0))
-    groove = np.maximum(shade, .6 * crack)
-    crust = lichen(u, v, 150, 51) * (1 - groove) * np.where(peeled, .15, 1)
-    dots = lenticels(4600, 41) * (1 - groove) * np.where(deep, .15, np.where(peeled, .6, 1))
+    peeled, peer = mine > .962, other > .962                              # 外側の片がはがれた所
+    worn = (mine > .72) & ~peeled                                          # はがれて時間がたち、灰色へ戻った所
+    deep = peeled & (dice[..., 0] > .35)
+    level = mine * .0012 + dice[..., 2] * .0026                            # 片ごとの高さの違い
+    lip = np.exp(-edge / .0032) * (.35 + .9 * dice[..., 1])                 # 縁は浮いて反る
+    gap = np.exp(-(edge / .0011) ** 2) * (.12 + .88 * step(-.3, .4, n(18, 15, 27)))
+    fine = np.exp(-(seam / .0008) ** 2) * step(.05, .55, n(11, 9, 28)) * (1 - gap)
+    rim = np.where(~peeled, np.exp(-((edge - .0022) / .0013) ** 2), 0) * (.3 + .7 * dice[..., 1])
+    shade = np.where(peeled & ~peer, np.exp(-edge / .0022), 0)             # 残った片の下の影
+    groove = np.maximum(shade, .85 * gap + .4 * fine)
+    crust = lichen(u, v, 110, 51) * (1 - groove) * np.where(peeled, .1, .8)
+    dots = lenticels(1500, 41) * (1 - groove) * np.where(peeled, 0, .7)
 
     # 高さ（m）
-    height = np.where(peeled, heal * (-.0050 - .0030 * dice[..., 2]), 0) - .0030 * deep - .0026 * crack
-    height = height + curl * .0052 * (.3 + 1.1 * dice[..., 2]) + .0015 * dots
-    height += np.where(deep, .5, 1) * (.00040 * wrinkle + .00022 * grit) + .0016 * n(24, 20, 28) + .0050 * n(9, 6, 33) + .0006 * crust * (1 + .8 * grit)
+    height = np.where(peeled, -.0030 - .0008 * dice[..., 2], level - .0009 * worn)
+    height = height + np.where(peeled, 0, lip * .0021) - .0019 * gap - .0006 * fine + .0008 * dots
+    height += np.where(peeled, .5, 1) * (.00042 * wrinkle + .00026 * grit) + .0014 * n(24, 20, 28) + .0050 * n(9, 6, 33) + .0005 * crust * (1 + .8 * grit)
 
     blur = lambda a, metres: gaussian_filter(a, metres / METRES * R, mode='wrap')
 
     # 色（sRGB 0〜1）
-    t = np.clip(.50 + .16 * (dice[..., 2] - .5) + .20 * big + .20 * mid + .14 * wrinkle + .12 * grit, 0, 1)[..., None]
-    color = np.array([.392, .374, .345], np.float32) + np.array([.225, .214, .200], np.float32) * t
-    age = step(.35, 1, bits[..., 2])                                       # はがれてからの時間
-    fresh = np.where(deep, .84 - .52 * age, np.where(peeled, .40 - .30 * age, 0)) * np.clip(.88 + .3 * mid + .1 * grit, 0, 1.15)
-    warm = .5 + .5 * mid + .2 * grit
-    layers = [(fresh, np.stack([.505 + .07 * warm, .360 + .06 * warm, .248 + .05 * warm], -1)),
-              (.85 * dots, (.590, .455, .330)), (.62 * crust, (.640, .655, .590)),
-              (.40 * rim * (1 - groove), (.60, .56, .50)), (.46 * groove + .30 * np.clip((blur(height, .012) - height) / .008, 0, 1), (.205, .170, .140)),
+    t = np.clip(.52 + .27 * (dice[..., 2] - .5) + .20 * big + .22 * mid + .18 * wrinkle + .16 * grit, 0, 1)[..., None]
+    color = np.array([.372, .350, .322], np.float32) + np.array([.245, .232, .214], np.float32) * t
+    age = step(.2, 1, dice[..., 1])                                        # はがれてからの時間
+    fresh = np.where(deep, .95 - .5 * age, np.where(peeled, .5, np.where(worn, .16, 0))) * np.clip(.9 + .25 * mid + .12 * grit, 0, 1.1)
+    warm = .5 + .5 * mid + .3 * grit
+    layers = [(fresh, np.stack([.600 + .07 * warm, .425 + .07 * warm, .290 + .05 * warm], -1)),
+              (.6 * dots, (.560, .450, .345)), (.5 * crust, (.620, .630, .575)),
+              (.34 * rim * (1 - groove), (.66, .63, .58)), (.27 * groove + .42 * np.clip((blur(height, .008) - height) / .005, 0, 1), (.205, .175, .148)),
               (.10 * step(0, .8, -big - .5 * n(6, 3, 29)), (.17, .17, .15))]
     for amount, tone in layers:
         color = color + (np.asarray(tone, np.float32) - color) * amount[..., None]
 
     sunk = np.clip((blur(height, .006) - height) / .006, 0, 1) * .6 + np.clip((blur(height, .020) - height) / .012, 0, 1) * .4
     ao = np.clip(1 - .85 * sunk - .30 * groove, .18, 1)
-    rough = np.clip(.80 + .05 * grit + .10 * groove - .07 * deep + .05 * dots, 0, 1)
+    rough = np.clip(.80 + .05 * grit + .10 * groove - .06 * peeled + .05 * dots, 0, 1)
 
     # 法線（OpenGL 形式）。画像の上が +V
     pitch = 2 * METRES / R
