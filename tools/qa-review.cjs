@@ -1,7 +1,7 @@
 // Run the actual offline QA page in an isolated browser; return compact JSON + PNG files.
 const fs = require('node:fs'), path = require('node:path'), {pathToFileURL}=require('node:url');
 const {createHash}=require('node:crypto');
-let chromium; try{({chromium}=require('playwright-core'));}catch(e){throw Error('Install QA dependency: npm install --no-save --package-lock=false playwright-core@1.56.1');}
+const {launch}=require('./qa-browser.cjs');
 const die=m=>{throw Error(m);};
 const stable=o=>JSON.stringify(o,Object.keys(o??{}).sort());
 function deadline(p,ms=240000){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('QA operation timed out')),ms);})]).finally(()=>clearTimeout(timer));}
@@ -20,8 +20,7 @@ function deadline(p,ms=240000){let timer;return Promise.race([p,new Promise((_,r
   const html=path.resolve(__dirname,'../dist/arbora-qa.html'),url=pathToFileURL(html).href;
   const build=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../dist/arbora-qa-build.json'),'utf8'));
   if(createHash('sha256').update(fs.readFileSync(html)).digest('hex')!==build.sha256)die('QA HTML does not match build metadata; rebuild');
-  const channel=process.env.ARBORA_QA_BROWSER||'msedge';
-  const browser=await chromium.launch({channel,headless:true,args:['--enable-unsafe-swiftshader']});
+  const {browser,channel}=await launch();
   const result={schema:1,build,channel,cases:[]};
   try{
     for(const c of config.cases){

@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
-"""Build the opt-in local QA page. Never include the QA API in release builds."""
-import hashlib, json, subprocess
+"""Build the opt-in local QA page. Never include the QA API in release builds.
+
+--root DIR --revision SHA builds another version's sources with this version's QA API (tools/tree.cjs diff).
+"""
+import argparse, hashlib, json, pathlib, subprocess, sys
+
+TOOLS = pathlib.Path(__file__).resolve().parent
+args = argparse.ArgumentParser()
+args.add_argument("--root", type=pathlib.Path, default=TOOLS.parent)
+args.add_argument("--revision")
+args = args.parse_args()
+sys.path.insert(0, str(args.root.resolve() / "tools"))
 from build import REPO, DIST, build_main, build_offline
 
 def instrument(page):
@@ -10,6 +20,9 @@ def instrument(page):
         if page.count(anchor) != count:
             raise RuntimeError(f"QA provenance anchor drift: {anchor}")
         page = page.replace(anchor, replacement)
+
+    # The save format defines which values and edits exist. Expose its tables to the QA API.
+    inject("return {save,restore,snapshot,load,", "return {limits,flags,autoKeys,save,restore,snapshot,load,")
 
     # Carry integer ownership through compaction, never average IDs at junctions.
     inject("let trunkGrid;", "let trunkGrid; const qaTags=[], qaRoots=[];")
@@ -42,16 +55,18 @@ def main():
     old = "editHistory.start();   // 前回の作業があれば読み込む\nschedule(true);"
     if page.count(old) != 1:
         raise RuntimeError("QA startup anchor changed; update tools/build-qa.py")
-    code = (REPO / "tools" / "qa-review-browser.js").read_text(encoding="utf-8")
-    inspect = (REPO / "tools" / "qa-inspect.js").read_text(encoding="utf-8")
+    code = (TOOLS / "qa-review-browser.js").read_text(encoding="utf-8")
+    inspect = (TOOLS / "qa-inspect.js").read_text(encoding="utf-8")
     code = code.replace("/* QA_METERS */", inspect)
+    code = code.replace("/* QA_MEASURES */", (TOOLS / "qa-measure.js").read_text(encoding="utf-8"))
     # UI is initialized, but not history/autosave or the automatic initial build.
     page = page.replace(old, code)
     DIST.mkdir(exist_ok=True)
     path = DIST / "arbora-qa.html"
     path.write_text(instrument(build_offline(page)), encoding="utf-8")
-    meta = {"revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip(),
-            "workingTreeDirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=REPO, text=True).strip()),
+    git = lambda *a: subprocess.check_output(["git", *a], cwd=REPO, text=True).strip()
+    meta = {"revision": args.revision or git("rev-parse", "HEAD"),
+            "workingTreeDirty": not args.revision and bool(git("status", "--porcelain")),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
     (DIST / "arbora-qa-build.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(path)
