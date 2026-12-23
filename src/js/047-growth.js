@@ -182,9 +182,11 @@ function formRootCollar(grid,roots,pos,R,strength,load){
           rising=Math.max(rising,weight*tail*Math.exp(-.5*(arc/(.82*breadth))**2));
         }
       }
+      // スギの裾は根ごとの稜が低く、全周がなだらかに広がって土に入る（写真）。
+      ridge*=1-.45*cedar; rib*=1-.45*cedar;
       const fade=1-smooth(d,1.45,5.8);
       const scale=smooth(i,0,bottom+1);
-      const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5))+cedar*.42*Math.exp(-d/1.3);
+      const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5))+cedar*.78*Math.exp(-d/.75);
       const radius=scale*(1+extra+.16*(load?.support(x,z)??0)+strength*(.28/(1+.85*d)));
       const lift=smooth(i,bottom,top)*strength*(.09+.64*ridge)/(1+.23*d);
       // 傾斜の内側を支え、地面へ近づくほど速く裾を広げる。
@@ -272,7 +274,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
     // スギは裾の広がりが消える前に谷も浅くし、裾のすぐ上が幹より細くくびれるのを防ぐ。
     const reach=smooth(h,.02,.38)*(trunk.cedarFoot ? (1-.82*smooth(h,1.5,3.3))*(1-smooth(h,3,5.4)) :
       (1-.55*smooth(h,1.7,3.4))*(1-smooth(h,3.6,7.6)));
-    const depth=.54*reach*(1-crest)**1.35-.13*reach*crest;
+    const depth=(trunk.cedarFoot ? .3 : .54)*reach*(1-crest)**1.35-.13*reach*crest;
     const shift=-strength*near*depth*Math.min(d,1.6*R);
     if(Math.abs(shift)<1e-5) continue;
     pos[3*v]+=x/d*shift; pos[3*v+2]+=z/d*shift;

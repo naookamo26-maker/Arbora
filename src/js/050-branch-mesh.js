@@ -35,8 +35,8 @@ function rootBasis(T, p){
   const cedar=p.species==='スギ', rootTuck=cedar || p.species==='ケヤキ' ? THREE.MathUtils.smoothstep(maxR,.06,.2) : 0;
   // 根の背が土に隠れるまでの距離（幹の半径の何倍か。最小と、根ごとに足す幅）。
   // スギの露出した根の端までの差し渡しは胸高直径の1.8〜2.7倍（秋田県の21林分）で、ケヤキよりずっと短い。
-  const rootReach=cedar ? [2,2.4] : [5.2,2.8], rootTip=cedar ? .42 : .1;
-  return { pineAge, pineRoom, load, supports, rootTuck, rootReach, rootTip };
+  const rootReach=cedar ? [1.4,3.4] : [5.2,2.8], rootTip=cedar ? .42 : .1;
+  return { pineAge, pineRoom, load, supports, rootTuck, rootReach, rootTip, rootBuried:cedar };
 }
 // 根元の張り出しの強さ（樹種 × スライダー × 樹齢）。0.01 以下なら張り出しなし（growRoots に FL を渡さない）
 function flareStrength(p){
@@ -135,7 +135,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const mainBranch=(q,c)=>slim ? T.rad[c]>=Math.max(.025,stout*.95) :
     RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) || (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
   const secondaryMin=Math.max(.025,maxR*.11);
-  const {pineAge,pineRoom,load,supports,rootTuck,rootReach,rootTip}=rootBasis(T,p);
+  const {pineAge,pineRoom,load,supports,rootTuck,rootReach,rootTip,rootBuried}=rootBasis(T,p);
   const pineSupport=pineAge*pineRoom*Math.min(1,p.growthRelief??1);
   // 3より上は緩やかに増やし、極端な断面の反転を避ける。
   const knob=p.knobby??1;
@@ -200,7 +200,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         pts.length = 0; pts.push(...out); rs.length = 0; rs.push(...ro);
         const FR = rng(p.seed * 31 + 5), nL = SP.lobes || 5, lob = [];
         for (let k = 0; k < nL; k++) lob.push({ a: (k + (FR() - 0.5) * 0.6) / nL * Math.PI * 2, m: 0.55 + FR() * 0.7, w: 3 + FR() * 5 });
-        FL = { F, h, R0, lob, yB, yF, pineAge, pineRoom, supports, load, rootTuck, rootReach, rootTip }; FL0 = FL;
+        FL = { F, h, R0, lob, yB, yF, pineAge, pineRoom, supports, load, rootTuck, rootReach, rootTip, rootBuried }; FL0 = FL;
         // 根（055-roots.js）は幹のメッシュより先に育て、幹の根元が根の付け根を包み込むのに使う
         if (p.roots) { FL.roots = growRoots(T, p, FL); FL.ribs = FL.roots.filter(rt => rt.y0).map(rt => {
           const v = rt.pts[rt.flare && rt.handle ? rt.handle : Math.min(3,rt.pts.length-1)];
