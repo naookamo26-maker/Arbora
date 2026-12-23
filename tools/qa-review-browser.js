@@ -7,6 +7,7 @@
   const tri = g => g ? (g.index?.count ?? g.attributes.position.count) / 3 : 0;
   const round = n => Number.isFinite(n) ? Math.round(n * 1e6) / 1e6 : null;
   let current = null, lastReport = null, running = false;
+  /* QA_METERS */
   const flags = ['breakage','veteran','blossom','roots','leaves','mossEnabled','hdriBg','shadows'];
   const ranges = {groundRelief:[0,1],rootExpose:[0,3],rootThick:[.2,3],
     mossHeight:[.2,4],mossDensity:[0,150],trunkForm:[0,1],pruneYear:[0,150],envLight:[0,2]};
@@ -103,7 +104,7 @@
   }
   async function generateCase(spec){
     if(running)throw Error('QA operation already running');
-    const c=normalize(spec); running=true; current=null;lastReport=null;
+    const c=normalize(spec); running=true; current=null;lastReport=null;frame=null;contacts=null;
     try{
       // Set species first (P's edit-state getters depend on it). Reset all values.
       const {species:unused,...base}=JSON.parse(JSON.stringify(defaults));
@@ -140,7 +141,7 @@
   }
   async function capture(spec={}){
     if(!current||running)throw Error('Generate first; wait for completion');
-    running=true;
+    running=true;frame=null;
     try{
       const view=spec.view??'root',angle=spec.angle??.57,width=spec.width??960,height=spec.height??800;
       if(!['full','wood','root','clay','wire','root-wide','clay-wide'].includes(view)||!Number.isFinite(angle)||
@@ -160,11 +161,13 @@
       controls.target.set(...pose.target);camera.position.set(...pose.position);camera.lookAt(controls.target);
       camera.updateMatrixWorld(); leafView.level=3;updateLeafLod();U.uTime.value=0;windUpdate(0);
       P.wire=view==='wire';setFaceOffset(P.wire);
-      renderer.shadowMap.needsUpdate=true;renderer.render(scene,camera);if(P.wire)drawWireframe();
-      return {view,pose,width,height,png:canvas.toDataURL('image/png')};
+      renderer.shadowMap.needsUpdate=true;renderer.render(scene,camera);const draw={...renderer.info.render};
+      if(P.wire)drawWireframe();
+      frame={id:++sequence,cam:camera.clone(),width,height,draw,view};
+      return {view,pose,width,height,captureId:frame.id,png:canvas.toDataURL('image/png')};
     }finally{running=false;}
   }
   // QA pages are disposable, noninteractive and never read/write saved projects.
   renderer.setAnimationLoop(null);
-  window.arboraQA=Object.freeze({version:1,generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
+  window.arboraQA=Object.freeze({version:2,inspect,diagnose,generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
 })();

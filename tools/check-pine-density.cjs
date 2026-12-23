@@ -74,18 +74,18 @@ const [baseFaces,baseHits]=crossings(pos,ix.subarray(start),new THREE.Box3(
 assert.ok(baseFaces>10000);
 assert.equal(baseHits,0,'マツ7の下幹・枝股で貫通');
 console.log('マツ7 地際と枝股',baseFaces,'面、貫通',baseHits);
-// 傾きをシードで決めた形でも、同じ範囲を調べる
-{
-  P.trunkForm=1;
+// 傾きをシードで決めた形でも、同じ範囲を調べる。剪定した古木と、剪定なしの標準の木。上限は、枝の付け根を股から離したときの数
+for(const [name,veteran,pruneYear,most] of [['剪定あり',true,40,67],['標準',false,0,35]]){
+  Object.assign(P,{trunkForm:1,veteran,pruneYear});
   const q=derive(P),u=generate(q);
   u.rig=windRigOf(u);
   const h=buildBranches(u,q),at=h.attributes.position,faces=h.index.array.subarray(h.userData.junctions.start);
   const [limb,limbHits]=crossings(at,faces,new THREE.Box3(new THREE.Vector3(-3,2.5,-6),new THREE.Vector3(3,6.5,3)));
   const [foot,footHits]=crossings(at,faces,new THREE.Box3(new THREE.Vector3(-2,0,-2),new THREE.Vector3(2,3,2)));
-  console.log('マツ7 新しい傾き',u.lean.deg.toFixed(1)+'°','主枝',limb,'面、貫通',limbHits,'地際',foot,'面、貫通',footHits);
+  console.log('マツ7 新しい傾き',name,u.lean.deg.toFixed(1)+'°','主枝',limb,'面、貫通',limbHits,'地際',foot,'面、貫通',footHits);
   assert.ok(limb>40000 && foot>10000);
-  assert.ok(limbHits<=114,'主枝の貫通が、傾きをシードで決めたとき（114組）より増えた');
-  assert.ok(footHits<=4,'地際の貫通が、傾きをシードで決めたとき（4組）より増えた');   // 残る貫通は HANDOFF.md に記録
+  assert.ok(limbHits<=most,`${name}：主枝の貫通が${most}組より増えた`);
+  assert.ok(footHits<=4,`${name}：地際の貫通が4組より増えた`);   // 残る貫通は HANDOFF.md に記録
 }
 
 // 支持根の共有面は地形からの高さだけを変える。接地線、上端、重複頂点を検査。

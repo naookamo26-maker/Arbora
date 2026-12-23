@@ -32,7 +32,7 @@ function deadline(p,ms=240000){let timer;return Promise.race([p,new Promise((_,r
       await ctx.route(/^https?:/,r=>{requests.push(r.request().url());return r.abort();});
       const start=Date.now();
       try{
-        await page.goto(url);await page.waitForFunction(()=>window.arboraQA?.version===1);
+        await page.goto(url);await page.waitForFunction(()=>[1,2].includes(window.arboraQA?.version));
         const data=await deadline(page.evaluate(c=>window.arboraQA.generate(c),c));
         const previousCase=baseline?.cases?.find(x=>x.id===c.id&&x.status==='ok');
         if(baseline && (!previousCase||previousCase.case.species!==data.case.species||previousCase.case.seed!==data.case.seed||previousCase.case.age!==data.case.age||stable(previousCase.case.params)!==stable(data.case.params)))die('Missing or mismatched baseline case: '+c.id);
@@ -41,7 +41,21 @@ function deadline(p,ms=240000){let timer;return Promise.race([p,new Promise((_,r
           const previous=previousCase?.views?.[i];
           if(baseline && (!previous||previous.view!==v.view))die('Missing/mismatched baseline view: '+c.id+'/'+i);
           const shot=await deadline(page.evaluate(o=>window.arboraQA.capture(o),previous?{...v,pose:previous.pose,width:previous.width,height:previous.height}:v));
-          const {png,...info}=shot;const file=c.id+'-'+i+'-'+info.view+'.png';
+          const {png,...info}=shot;
+          if(v.pixels!==undefined||v.meters!==undefined){
+            const details=await deadline(page.evaluate(({id,pixels,meters})=>{
+              const api=window.arboraQA;
+              if(api.version!==2)throw Error('Rebuild QA v2 first');
+              if(!Array.isArray(pixels)||pixels.length>64)throw Error('Expected at most 64 pixel pairs');
+              const start=performance.now();
+              const picks=pixels.map(p=>{
+                if(!Array.isArray(p)||p.length!==2)throw Error('Expected [x,y]');
+                return api.inspect(id,...p);
+              });
+              return {apiVersion:2,picks,pickMs:performance.now()-start,diagnostics:api.diagnose(meters)};
+            },{id:shot.captureId,pixels:v.pixels??[],meters:v.meters??[]}));
+            Object.assign(info,details);
+          }const file=c.id+'-'+i+'-'+info.view+'.png';
           fs.writeFileSync(path.join(target,file),Buffer.from(png.split(',')[1],'base64'));
           views.push({...info,file});
         }
