@@ -140,12 +140,12 @@ function cedarLeafMap(){
     f.addColorStop(0,mix(tone,'#1d2c18',.45));f.addColorStop(.35,tone);f.addColorStop(.85,mix(tone,'#a3ad62',.12));f.addColorStop(1,'#7c7f45');
     g.fillStyle=f;g.fillRect(k*size/8,0,size/8,size);
   });
-  g.fillStyle=mix(base,'#18240f',.55);g.fillRect(size/4,0,size/2,size);
+  g.fillStyle=mix(base,'#18240f',.34);g.fillRect(size/4,0,size/2,size);
   g.save();g.beginPath();g.rect(size/4,0,size/2,size);g.clip();
   for(let i=0;i<230;i++){   // 根元側から順に重ねる
     const y=size*(1.04-1.1*i/230), side=R()*2-1, x=size*(.5+.13*side), len=26+12*R(), lean=(.75*side+.25*(R()-.5))*len;
     const f=g.createLinearGradient(x,y,x+lean,y-len), tone=mix(mix(base,'#24381f',.25*R()),'#8a9a4c',.30*R());
-    f.addColorStop(0,mix(tone,'#18240f',.45));f.addColorStop(.6,tone);f.addColorStop(1,mix(tone,'#a3ad62',.3));
+    f.addColorStop(0,mix(tone,'#18240f',.28));f.addColorStop(.6,tone);f.addColorStop(1,mix(tone,'#a3ad62',.3));
     g.fillStyle=f;g.beginPath();g.moveTo(x-3.2,y);g.quadraticCurveTo(x+lean*.75-3,y-len*.45,x+lean,y-len);g.quadraticCurveTo(x+lean*.75+4,y-len*.35,x+3.2,y);g.fill();
   }
   g.restore();

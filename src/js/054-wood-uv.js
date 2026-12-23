@@ -97,7 +97,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
   }
   for(let p=0;p<n;p++){ normalizeAt(N,3*p); normalizeAt(U,3*p); }
   // 近傍の向きを接平面に移し、細い三角形の向きのばらつきを抑える。
-  for(let pass=0;pass<10;pass++){
+  for(let pass=0;pass<(cut ? 60 : 10);pass++){
     for(let p=0;p<n;p++){
       const i=3*p, from=linkFrom[p], to=linkFrom[p+1], count=to-from;
       const nx=N[i], ny=N[i+1], nz=N[i+2];
