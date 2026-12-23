@@ -52,7 +52,7 @@ function mossyBarks(map,normal){
  // 松は割れが深いので、一番厚い所でも板の背を残し、緑を暗めにして割れの陰になじませる
  const pine=P.species==='マツ', tone=pine?[.68,.76,.74]:[.80,.91,.90];
  const list=MOSS_COVER.map(thick=>{
-  const cover=pine?thick*.76:thick;
+  const cover=pine?thick*.76:P.species==='スギ'?thick*.72:thick;
   const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
   for(let i=0;i<n;i++){
    const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮

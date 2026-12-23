@@ -1667,7 +1667,7 @@ function barkHeightSampler(name){
     const mean=height.reduce((sum,h)=>sum+h,0)/height.length;
     const sigma=Math.sqrt(height.reduce((sum,h)=>sum+(h-mean)**2,0)/height.length);
     // 皮目中心の低振幅な若木を成木と同じ大きさまで正規化しない。
-    const amplitude={matsu:.0056,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0023,sugi:.0035}[name];
+    const amplitude={matsu:.0056,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0023,sugi:.0045}[name];
     const scale=amplitude/Math.max(1e-6,sigma);
     barkHeightCache.set(name,height.map(h=>THREE.MathUtils.clamp((h-mean)*scale,-3*amplitude,3*amplitude)));
   }
