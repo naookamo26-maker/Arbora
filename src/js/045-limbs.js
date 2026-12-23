@@ -424,8 +424,8 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
     const q=par[i], c=cont[i], w=mature*smooth(rad[i]/thickness,.06,.14);
     if(w && c>=0){
       const side=load[i]-rad[c]*rad[c];
-      const want=side>.1*rad[c]*rad[c] ? 1.1*Math.sqrt(load[i]) : rad[c]*Math.exp(.05*step(c));
-      rad[i]+=w*Math.max(0,Math.min(1.22*held[i],want)-rad[i]);
+      const want=side>.1*rad[c]*rad[c] ? 1.05*Math.sqrt(load[i]) : rad[c]*Math.exp(.05*step(c));
+      rad[i]+=w*Math.max(0,Math.min(1.15*held[i],want)-rad[i]);
     }
     load[q]+=rad[i]*rad[i];
   }

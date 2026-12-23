@@ -406,7 +406,9 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     if (!prune && !joined && !FL?.hasRoots && !W && !J && r0 < 0.03 && pts.length > 4) {
       // 急な角の節は残す。間引くと角が斜めに切り取られ、その節から出る枝や葉が宙に浮く
       const keep = pts.map((v, i) => i === 0 || i >= pts.length - 2 || i % 2 === 0 ||
-        v.clone().sub(pts[i-1]).angleTo(pts[i+1].clone().sub(v)) > THIN_TURN);
+        v.clone().sub(pts[i-1]).angleTo(pts[i+1].clone().sub(v)) > THIN_TURN ||
+        // 別の枝が出る節は、間引いた後の直線から枝の太さの分も離れるなら残す
+        (nodeOf.has(v) && T.kids[nodeOf.get(v)].length > 1 && new THREE.Line3(pts[i-1], pts[i+1]).closestPointToPoint(v, true, new THREE.Vector3()).distanceTo(v) > .8 * rs[i]));
       for (const arr of [pts, rs, PA, PB]) { const f = arr.filter((_, i) => keep[i]); arr.length = 0; arr.push(...f); }
     }
     // 親の軸に埋め込んだ枝（J）は、曲線が終わる最初の節から丸める。ここを残すと、二股のすぐ先の折れで枝が帯のように潰れる
