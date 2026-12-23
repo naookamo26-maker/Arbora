@@ -533,10 +533,11 @@ function fanCrown(T,p){
   const cols=24, rows=36, tall=Math.PI/2/rows, local=Array.from({length:cols},()=>new Float64Array(rows+1)), all=new Float64Array(rows+1);
   for(const i of ends){
     const [,,b,a]=polar(i);
-    for(let r=0;r<rows;r++){
-      const v=Math.exp(-((((r+.5)*tall-a)/.1)**2)/2);
-      all[r+1]+=v;
-      for(let c=0;c<cols;c++){ const d=((c-b*cols)%cols+cols*1.5)%cols-cols/2; if(Math.abs(d)<5) local[c][r+1]+=v*Math.exp(-((d*2*Math.PI/cols/.32)**2)/2); }
+    const from=Math.max(0,Math.floor(a/tall)-10), to=Math.min(rows,from+21), v=[];
+    for(let r=from;r<to;r++) all[r+1]+=v[r]=Math.exp(-((((r+.5)*tall-a)/.1)**2)/2);
+    for(let c=Math.ceil(b*cols)-5;c<b*cols+5;c++){
+      const k=Math.exp(-(((c-b*cols)*2*Math.PI/cols/.32)**2)/2), into=local[(c+cols)%cols];
+      for(let r=from;r<to;r++) into[r+1]+=k*v[r];
     }
   }
   for(const f of [all,...local]){
@@ -554,6 +555,66 @@ function fanCrown(T,p){
     const get=k=>lerp(shift[k%cols][r],shift[k%cols][r+1],v-r), by=lerp(get(c),get(c+1),u-c);
     const to=Math.min(Math.PI/2-.01,a+w*.4*Math.tanh(by/.4)), l=Math.hypot(h,y), k=l*Math.cos(to)/h;
     px[i]=ox+(px[i]-ox)*k; pz[i]=oz+(pz[i]-oz)*k; py[i]=oy+l*Math.sin(to);
+  }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
+// 葉が一か所に詰まった塊を、周りの疎らな所へほぐす。老木では、大枝の先だけに小枝が集まり、樹冠から離れた塊や、
+// 梢に立つ塔のように見える。枝先の混み具合の坂を下る向きへ、空間全体を滑らかに少しずつ押し広げる。
+// 外と下へは押さないので、輪郭は広がらず、枝も垂れない。
+function loosenCrown(T,amount,forkH){
+  if(!amount) return;
+  const {n,px,py,pz,par,dx,dy,dz,kids}=T, smooth=THREE.MathUtils.smoothstep, cell=1.2, pad=4;
+  let fork=0;
+  while(T.cont[fork]>=0 && py[fork]<forkH*.9) fork=T.cont[fork];
+  const ox=px[fork], oy=py[fork], oz=pz[fork], ends=[];
+  for(let i=1;i<n;i++) if(!kids[i].length && py[i]>oy) ends.push(i);
+  if(ends.length<200) return;
+  const far=ends.reduce((a,i)=>a+Math.hypot(px[i]-ox,pz[i]-oz),0)/ends.length;
+  const axes=[px,py,pz], g=[0,0,0];
+  for(let pass=0;pass<8;pass++){
+    const low=[], size=[];
+    for(const a of axes){
+      let min=Infinity, max=-Infinity;
+      for(const i of ends){ min=Math.min(min,a[i]); max=Math.max(max,a[i]); }
+      low.push(min-pad*cell); size.push(Math.ceil((max-min)/cell)+2*pad+1);
+    }
+    const [nx,ny,nz]=size, up=nx, deep=nx*ny;
+    let field=new Float32Array(nx*ny*nz);
+    // 格子の8隅へ分けて書き込む（add）か、値 v と勾配 g を読む
+    const at=(x,y,z,add)=>{
+      const u=(x-low[0])/cell, v=(y-low[1])/cell, w=(z-low[2])/cell, a=Math.floor(u), b=Math.floor(v), c=Math.floor(w);
+      g[0]=g[1]=g[2]=0;
+      if(a<1 || b<1 || c<1 || a>nx-3 || b>ny-3 || c>nz-3) return 0;
+      let value=0;
+      for(let e=0;e<8;e++){
+        const k=a+(e&1)+up*(b+(e>>1&1))+deep*(c+(e>>2)), f=(e&1 ? u-a : 1-u+a)*(e&2 ? v-b : 1-v+b)*(e&4 ? w-c : 1-w+c);
+        if(add){ field[k]+=f; continue; }
+        value+=f*field[k];
+        g[0]+=f*(field[k+1]-field[k-1]); g[1]+=f*(field[k+up]-field[k-up]); g[2]+=f*(field[k+deep]-field[k-deep]);
+      }
+      return value;
+    };
+    for(const i of ends) at(px[i],py[i],pz[i],true);
+    for(let turn=0;turn<2;turn++) for(const step of [1,up,deep]){
+      const next=new Float32Array(field.length);
+      for(let k=step;k<field.length-step;k++) next[k]=.25*field[k-step]+.5*field[k]+.25*field[k+step];
+      field=next;
+    }
+    const usual=Float64Array.from(ends,i=>at(px[i],py[i],pz[i])).sort()[ends.length>>1];
+    for(let i=1;i<n;i++){
+      const x=px[i]-ox, y=py[i]-oy, z=pz[i]-oz, r=Math.hypot(x,y,z), w=amount*smooth(r,.5*far,1.6*far)*smooth(y,-.5,1);
+      if(!w) continue;
+      const v=at(px[i],py[i],pz[i]), push=-w*.9/cell*smooth(v/usual,.6,1.8)/(v+.5*usual);
+      const out=Math.max(0,push*(g[0]*x+g[1]*y+g[2]*z)/(r*r));
+      const a=push*g[0]-out*x, b=Math.max(0,push*g[1]-out*y), c=push*g[2]-out*z, l=Math.hypot(a,b,c);
+      if(l<1e-9) continue;
+      const k=.6*Math.tanh(l/.6)/l;
+      px[i]+=a*k; py[i]+=b*k; pz[i]+=c*k;
+    }
   }
   for(let i=1;i<n;i++){
     const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
@@ -591,11 +652,18 @@ function domeZelkova(T,p){
   const polar=i=>{ const x=px[i]-ox,y=py[i]-oy,z=pz[i]-oz,h=Math.hypot(x,z); return [Math.hypot(h,y),Math.atan2(y,h),Math.atan2(z,x),x,y,z,h]; };
   for(const i of ends){
     const [r,a,b]=polar(i);
-    for(let j=0;j<rows;j++) for(let k=0;k<cols;k++){
-      const lat=(j+.5)*Math.PI/2/rows, turn=(k+.5)*2*Math.PI/cols-b;
-      const lon=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.cos(lat);
-      const w=Math.exp(-((lat-a)**2+lon*lon)/.07);
-      sum[j*cols+k]+=w*r**6; count[j*cols+k]+=w;
+    const far=r**6;
+    for(let j=0;j<rows;j++){
+      const lat=(j+.5)*Math.PI/2/rows, slope=Math.cos(lat);
+      if(Math.abs(lat-a)>.9) continue;
+      for(let k=0;k<cols;k++){
+        let turn=(k+.5)*2*Math.PI/cols-b;
+        if(turn>Math.PI) turn-=2*Math.PI;
+        const lon=turn*slope;
+        if(Math.abs(lon)>.9) continue;
+        const w=Math.exp(-((lat-a)**2+lon*lon)/.07);
+        sum[j*cols+k]+=w*far; count[j*cols+k]+=w;
+      }
     }
   }
   const scale=sum.map((v,k)=>{
@@ -608,7 +676,7 @@ function domeZelkova(T,p){
     const get=(q,c)=>scale[Math.min(rows-1,Math.max(0,q))*cols+(c%cols+cols)%cols];
     return (get(j,k)*(1-u)+get(j,k+1)*u)*(1-t)+(get(j+1,k)*(1-u)+get(j+1,k+1)*u)*t;
   };
-  const low=.2, X=px.slice(), Y=py.slice(), Z=pz.slice();
+  const low=.2+.14*smooth(p.age,60,100), X=px.slice(), Y=py.slice(), Z=pz.slice();
   for(let i=1;i<n;i++){
     const [r,a,b,x,y,z,h]=polar(i);
     const w=amount*smooth(r,.8,.45*high)*smooth(y,-.5,1);
