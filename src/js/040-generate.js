@@ -261,10 +261,11 @@ function shapeYear(p){
   // 幹は枝のない所でも上へ少しずつ細くなり、樹冠の中の太さへ続く。
   if(p.conifer){
     const crown=.13*THREE.MathUtils.smoothstep(p.age,4,20)+.09*THREE.MathUtils.smoothstep(p.age,40,100), axis=new Uint8Array(n);
+    const old=THREE.MathUtils.smoothstep(p.age,60,100);   // 老木は残った下枝が太る
     for(let i=0;i>=0;i=cont[i]) axis[i]=1;
     for(let i=1;i<n;i++){
       if(axis[i]) rad[i]*=1-crown*Math.min(1,py[i]/Math.max(1,p.clear))*THREE.MathUtils.smoothstep(p.H-py[i],0,.5*p.H);
-      else rad[i]=Math.max(p.twig*.6,Math.min(rad[i],Lm[i]/125+p.twig));
+      else rad[i]=Math.max(p.twig*.6,Math.min(rad[i],Lm[i]/(125-42*old)+p.twig));
       rad[i]=Math.min(rad[i],rad[par[i]]);
     }
   }

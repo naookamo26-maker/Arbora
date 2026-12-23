@@ -61,7 +61,7 @@ function growConifer(p, R0){
   let inner = 0;
   const span = p.H - p.clear;
   // 老木は梢の伸びが止まって先が丸くなり、枝が抜けて間隔と長さがふぞろいになる（一般的な知識による。資料は未確認）
-  const old = smooth(p.age, 70, 110);
+  const old = smooth(p.age, 60, 100);
   // 針葉樹は1年に1段ずつ輪生枝をつくる。t 年目の段は、その年の樹高の位置にできる
   const perYear = C.perYear || 1, pw = C.pw ?? 0.85, nbMin = C.nb ? C.nb[0] : 4, nbVar = C.nb ? C.nb[1] - C.nb[0] : 2;
   const eTop = C.eTop ?? 0.5, eSlope = C.eSlope ?? 0.68, droopK = C.droop ?? 0.35;
@@ -81,13 +81,14 @@ function growConifer(p, R0){
     let recorded=false;
     const ti = Math.min(trunk.length - 1, Math.round(y / seg));
     const rel = (p.H - y) / span;                                  // 1 = 樹冠の下端, 0 = 頂上
-    const L = p.Rb * Math.pow(rel, pw * (1 - 0.3 * old)) * 1.05 * rel / (rel + 0.05 - 0.03 * old) + 0.15;   // pw が小さいほど上の方まで太い（円柱寄り）。頂上の近くだけは細くとがらせる
+    const L = p.Rb * Math.pow(rel, pw * (1 - 0.12 * old)) * 1.05 * rel / (rel + 0.05 - 0.03 * old) + 0.15
+      + 0.13 * old * p.Rb * smooth(rel, 0.01, 0.12) * (1 - smooth(rel, 0.12, 0.6));   // 老木の丸い梢   // pw が小さいほど上の方まで太い（円柱寄り）。頂上の近くだけは細くとがらせる
     inner = 0.30 * smooth(rel, 0.15, 0.7) * smooth(p.age, 25, 60);
     const elev = eTop - eSlope * rel + p.tropism;                  // 上:斜め上 / 中:水平 / 下:わずかに下向き
     const nb = Math.max(perYear > 1 ? 1 : 3, Math.round((nbMin + R() * nbVar) * Math.sqrt(p.density)));
     const a0 = R() * Math.PI * 2;
     for (let b = 0; b < nb; b++) {
-      if (R() < (0.18 + 0.16 * old) * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
+      if (R() < (0.18 + (0.16 + 0.16 * smooth(rel, 0.45, 1)) * old) * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
       const az = a0 + b * Math.PI * 2 / nb + (R()-0.5) * 0.7;
       const e = elev + (R()-0.5) * 0.25;
       const dir = new THREE.Vector3(Math.cos(e)*Math.cos(az), Math.sin(e), Math.cos(e)*Math.sin(az));

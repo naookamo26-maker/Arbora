@@ -50,7 +50,7 @@ function mossyBarks(map,normal){
  const sorted=Float32Array.from({length:4096},(_,i)=>field[Math.floor(i*n/4096)]).sort(),soft=(sorted[3480]-sorted[615])*.3;
  const texture=(data,srgb)=>{const c=canvas();c.getContext('2d',{willReadFrequently:true}).putImageData(new ImageData(data,size,size),0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t};
  // 松は割れが深いので、一番厚い所でも板の背を残し、緑を暗めにして割れの陰になじませる
- const cherry=P.species==='サクラ', pine=P.species==='マツ', tone=pine?[.68,.76,.74]:[.80,.91,.90];
+ const cherry=P.species==='サクラ', pine=P.species==='マツ', tone=pine||P.species==='スギ'?[.68,.76,.74]:[.80,.91,.90];
  // 桜は、苔の縁が樹皮の割れ目から少しずつ始まるよう、薄い段ほど少なくし、下地の染みも弱める
  const list=(cherry?[.13,.4,.68,.96]:MOSS_COVER).map(thick=>{
   const cover=pine?thick*.76:P.species==='スギ'?thick*.72:thick;
@@ -70,9 +70,9 @@ function mossyBarks(map,normal){
  mossBarkCache.set(map,list);return list;
 }
 // 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
-const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.95};
+const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.72};
 // 苔の付く量の倍率。なめらかなケヤキの樹皮には薄くまばらに付ける
-const MOSS_AMOUNT={keyaki:.45};
+const MOSS_AMOUNT={keyaki:.45,sugi:.72};
 const mossHeightCache=new Map();
 function mossBarkField(name,age,assets){
  if(name==='matsu')return assets.height;
