@@ -71,6 +71,20 @@ function balanceLimbArea(rad,kids,target=1.18,strict=0){
   }
 }
 
+// 分岐のたびに断面積が少しずつ増えると、何度か分かれた先の枝の合計が幹の2倍近くになり、根元より中腹が重く見える。
+// 分かれた枝の断面積の合計を親の limit 倍までに抑え、減らした割合を先へ引き継ぐ。細い枝では元の太さへ戻す
+function trimLimbArea({n,kids,rad},limit=1.03){
+  const original=rad.slice(), smooth=THREE.MathUtils.smoothstep;
+  for(let i=0;i<n;i++){
+    if(!kids[i].length) continue;
+    const inherited=rad[i]/Math.max(original[i],1e-8);
+    let area=0;
+    for(const c of kids[i]) area+=(original[c]*inherited)**2;
+    const factor=inherited*Math.min(1,Math.sqrt(limit*rad[i]*rad[i]/area));
+    for(const c of kids[i]) rad[c]=Math.min(rad[i],original[c]*(1-(1-factor)*smooth(original[c],.008,.03)));
+  }
+}
+
 // 枝の断面積だけでは分岐が少ない区間が円柱になる。実際の枝沿い距離で
 // 長い軸に勾配を与え、主幹は最初の大きい分岐より下を維持する。
 function taperLongLimbs({px,py,pz,par,cont,kids,rad},twig){
@@ -574,11 +588,12 @@ function openPineLoops({n,px,py,pz,par,dx,dy,dz,rad}){
 // クロマツらしい枝ぶり。幹を1本通し、幹から出た枝は、付け根で少し立ち上がったあと横へ伸びて段になり、
 // 小枝の先だけが上を向く。急に立つ所・垂れる所を寝かせ、幹の側へ引き返して取っ手のような輪になる所を外へ開く。
 // 横のうねりは残す。樹頂に近い枝は立ち上がりを残す。
-function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age){
-  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,8,25);
+function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age,seed){
+  // 若木は上向きの枝を多く残し、60年でいちばん寝る。老木は折れや枯れで残った枝の向きを尊重して弱める
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,8,55)**.8*(1-.45*smooth(age,70,110));
   if(!amount) return;
   const ox=Float64Array.from(px),oy=Float64Array.from(py),oz=Float64Array.from(pz);
-  const reach=new Float64Array(n), anchor=new Int32Array(n).fill(-1), run=new Float64Array(n), lead=new Array(n), limb=new Float64Array(n);
+  const reach=new Float64Array(n), anchor=new Int32Array(n).fill(-1), run=new Float64Array(n), lead=new Array(n), limb=new Float64Array(n), way=new Array(n);
   let top=0;
   for(let i=n-1;i>0;i--){
     const q=par[i];
@@ -588,7 +603,7 @@ function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age){
   // 幹は、いちばん高く真上に近い先までの1本とする。二股に割れた木のもう一方は、斜めに登る副の幹（2）とし、
   // 真上に並び立たないように傾ける。どちらから出る枝も横へ寝かせる
   const trunk=new Uint8Array(n), peak=Int32Array.from({length:n},(_,i)=>i);
-  const score=i=>oy[i]-.35*Math.hypot(ox[i],oz[i]);
+  const score=i=>oy[i]-.15*Math.hypot(ox[i],oz[i]);
   for(let i=n-1;i>0;i--) if(score(peak[i])>score(peak[par[i]])) peak[par[i]]=peak[i];
   const mark=(from,kind)=>{ for(let i=peak[from];i>0 && !trunk[i];i=par[i]) trunk[i]=kind; };
   mark(0,1);
@@ -619,17 +634,21 @@ function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age){
         lead[i]=new THREE.Vector3(ox[e]-ox[q],0,oz[e]-oz[q]);
         if(lead[i].lengthSq()<1e-6) lead[i].set(dx[i],0,dz[i]);
         lead[i].normalize();
-      }else lead[i]=lead[q];
+        // 枝ごとの寝かせ具合と傾き。そろうと作り物に見えるので、枝ごとに変える。
+        // 樹頂近くまで届いている枝は寝かせず、木の高さと輪郭を保つ
+        const pick=rng(seed*53+i*17+9);
+        way[i]={flat:(.55+.45*pick())*(1-.85*smooth(oy[peak[i]]/top,.80,.97)), tilt:-.06+.34*pick()};
+      }else{ lead[i]=lead[q]; way[i]=way[q]; }
     }
     if(!core && len>1e-7){
-      const a=anchor[i], w=amount*(1-smooth(oy[a]/top,.55,.95)), thick=smooth(limb[i],.08,.2)*(1-smooth(run[i],3,8));   // 太い主枝は、数m先まで斜めに登る
+      const a=anchor[i], w=amount*way[i].flat*(1-.85*smooth(oy[a]/top,.42,.8)), thick=smooth(limb[i],.08,.2)*(1-smooth(run[i],3,8));   // 太い主枝は、数m先まで斜めに登る
       out.set(px[q]-px[a],0,pz[q]-pz[a]).addScaledVector(lead[i],.5).normalize();
-      const tip=1-smooth(reach[i],.25,.8), root=1-smooth(run[i],.25,1);
+      const tip=1-smooth(reach[i],.3,1.4), root=1-smooth(run[i],.25,1);
       // 低い所から出る枝は、途中まで登ってから寝る。下枝が重ならず、葉が上に集まる
       const climb=smooth(1-oy[a]/top,.5,.75)*smooth(run[i],.3,1.3)*(1-smooth(run[i],1.5,4.5));
-      const e=step.y/len, up=.26+.55*root*(1-thick)+.25*tip+.7*thick+.6*climb, down=.22;
+      const e=step.y/len, up=.30+way[i].tilt+.55*root*(1-thick)+.3*tip+.7*thick+.6*climb, down=.22;
       const flat=Math.max(.5*climb,e>0 ? up*Math.tanh(e/up) : down*Math.tanh(e/down));
-      const rise=e+(flat+.08*tip-e)*w;
+      const rise=e+(flat+.6*way[i].tilt+.22*tip-e)*w;
       step.y=0;
       const h=step.length()/len;
       // ほぼ真上・真下を向いた節は横の向きが定まらないので、枝の進む向きへ倒す
@@ -647,8 +666,8 @@ function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age){
 }
 
 // 松の枝棚。枝先の小枝のまとまり（広がり約1m以内）を、付け根の高さを底にして平たく広げる。
-// 高さは約4割に詰め、横へ少し広げ、底より下へ垂れた小枝は底の近くへ戻す。樹頂の房は丸みを残す。
-function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age){
+// 高さは4〜9割に詰め、横へ少し広げ、底より下へ垂れた小枝は底の近くへ戻す。樹頂の房は丸みを残す。
+function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age,seed){
   const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,8,22);
   if(!amount) return;
   const reach=new Float64Array(n), base=new Int32Array(n).fill(-1), REACH=1.15;
@@ -664,10 +683,13 @@ function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age){
     const b=base[i];
     if(b<0){ px[i]=px[q]+X[i]-X[q]; py[i]=py[q]+Y[i]-Y[q]; pz[i]=pz[q]+Z[i]-Z[q]; continue; }
     const w=amount*(1-.65*smooth(Y[i]/top,.86,.98))*(1-smooth(rad[i],.03,.06));
-    const y=Y[i]-Y[b], flat=y>0 ? .42 : .30;
+    // 棚ごとに厚みと傾きを変え、中央は厚く、縁は薄く、縁の先は少し反り上げる
+    const pick=rng(seed*71+b*13+5), thick=.45+.45*pick(), tilt=.02+.20*pick();
+    const y=Y[i]-Y[b], out=Math.hypot(X[i]-X[b],Z[i]-Z[b]), rim=smooth(out,.25,1);
+    const flat=y>0 ? thick*(1.1-.35*rim) : .35;
     px[i]=px[b]+(X[i]-X[b])*(1+.18*w);
     pz[i]=pz[b]+(Z[i]-Z[b])*(1+.18*w);
-    py[i]=py[b]+y*(1+(flat-1)*w);
+    py[i]=py[b]+y*(1+(flat-1)*w)+tilt*out*rim*w;
   }
   for(let i=1;i<n;i++) if(base[i]>=0){
     const q=par[i], x=px[i]-px[q],y=py[i]-py[q],z=pz[i]-pz[q],l=Math.hypot(x,y,z);
