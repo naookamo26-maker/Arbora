@@ -4,10 +4,44 @@ Arbora の生成・材質・レンダリング・木部メッシュ検査を同�
 AI が個体の比較を繰り返すたびに専用の JavaScript や撮影コードを書き直す必要を減らす。
 **通常版・配布用オフライン版には API を含めない。** 生成アルゴリズムや素材、既存 UI の変更はない。
 
+## 短いコマンドで使う（普段の作業）
+
+`tools/tree.cjs` は、木の生成・計測・撮影・前の版との比較を1行で行い、短い結果だけを表示する。
+検証用ページは、ソースが変わっていれば自動で作り直す。`npm ci` と、下の「実行」にある Playwright が必要
+（ブラウザは付属の Chromium、なければ Edge。`ARBORA_QA_BROWSER` で選べる）。
+
+```sh
+node tools/tree.cjs                                    # 使い方の一覧
+node tools/tree.cjs info                               # 変えられる値と範囲、手の編集の項目
+node tools/tree.cjs measure サクラ --standard           # 標準の40条件。目安を超えた木と合計だけを表示
+node tools/tree.cjs measure サクラ,マツ --ages 50,80 --set trunkThick=1.6,knobby=4 --set trunkThick=0.6
+node tools/tree.cjs shot all --views full,root         # 4樹種の全身と根元を1枚に並べる
+node tools/tree.cjs diff サクラ --seeds 7784,17 --ages 80   # origin/main と、数値と同じ視点の画像を比べる
+node tools/tree.cjs pick ケヤキ --views root --at .5,.6  # 画像のその位置の部位と番号
+node tools/tree.cjs save サクラ --set trunkBend=1.5     # アプリで開ける樹形データを書き出す
+node tools/tree.cjs measure --edits 樹形データ.json      # 手で編集した木を読み込んで測る
+```
+
+- 画面に出ない詳しい値は `dist/tree/<命令>/report.json` に残る。同時に別の条件で使うときは `--out` を分ける。
+- `--set` の名前と範囲、`--edits` の形は、保存データ（`src/js/011-edit-state.js`）と同じ。
+  編集は `{"trunk":{…}}` のように、必要な項目だけでもよい。検証もアプリの「開く」と同じ処理で行う。
+- `diff` は比べる版を `dist/qa-ref/` に作って使い回す。QA の目印に合わない古い版は比べられない。
+- 計測の「浮き」「幹の太り」「根の上がり」は、見る木を絞るための目安で、合否ではない。
+
+| 表示 | 意味 |
+|---|---|
+| 浮き | 木の本体から約5〜10cm以上離れ、差し渡しが15cmを超える木部の数と、最大の大きさ |
+| 幹の太り | 幹に直角な断面の等価半径で、下の細い所に対する上の太い所の倍率（高さ0.6m以上。前後40cmの最小で比べ、付け根のふくらみを除く）。1.15を超えると表示する。裾が広い木や低く分かれる木では、自然でも大きくなることがある |
+| 根の上がり | 幹から外へ行くほど、地面からの根の高さが増えた量。12cmを超えると表示する |
+| 胸高径 | 幹に沿って1.3mの断面の等価直径 |
+
+ブラウザ内の API では `arboraQA.measure()`、`arboraQA.describe()`、`arboraQA.save()` と、`generate` の `edits` が対応する。
+以下は、固定したケースを JSON で定義し、詳しい記録を残すときの手順。
+
 ## 実行
 
 Node.js 18 以上、Python 3、デスクトップ版 Edge（または Chrome）を使用する。
-QA のみ Playwright Core が必要。通常ビルド依存には追加しない。
+QA のみ Playwright（または Playwright Core）が必要。通常ビルド依存には追加しない。
 
 ```sh
 npm ci
@@ -17,7 +51,7 @@ node tools/qa-review.cjs tools/qa-review-example.json dist/qa-before
 ```
 
 Windows では Python が `py -3` の場合は `py -3 -X utf8 tools/build-qa.py`。
-Chrome を使う場合は環境変数 `ARBORA_QA_BROWSER=chrome` を指定する（既定は msedge）。
+Chrome を使う場合は環境変数 `ARBORA_QA_BROWSER=chrome` を指定する（既定は Playwright 付属の Chromium、なければ msedge）。
 QA ページは既存のビルド処理から dist/arbora-qa.html に別途作り、外部通信は CLI で遮断する。
 通常版のビルドや保存データ、API キーには影響しない。
 
@@ -50,9 +84,7 @@ tools/qa-review-example.json をコピーし、cases を変更する。views は
 - wire：根元の無地＋ワイヤー
 - 任意の位置は `"pose":{"position":[3,2,5],"target":[0,1,0],"fov":40}` をビューに指定。
 
-params は公開した小さな許可リストのみ。breakage, blossom, roots, leaves, mossEnabled,
-groundRelief, rootExpose, rootThick, mossHeight, mossDensity, hdri, hdriBg,
-envLight, shadows。風・落花・人型は品質比較のため固定でオフ。
+params は保存データにある樹形の値（`node tools/tree.cjs info` で一覧）と、hdri, hdriBg, envLight, shadows。風・落花・人型は品質比較のため固定でオフ。
 
 ### 結果
 

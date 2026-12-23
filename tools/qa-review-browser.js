@@ -8,9 +8,11 @@
   const round = n => Number.isFinite(n) ? Math.round(n * 1e6) / 1e6 : null;
   let current = null, lastReport = null, running = false;
   /* QA_METERS */
-  const flags = ['breakage','blossom','roots','leaves','mossEnabled','hdriBg','shadows'];
-  const ranges = {groundRelief:[0,1],rootExpose:[0,3],rootThick:[.2,3],
-    mossHeight:[.2,4],mossDensity:[0,150],envLight:[0,2]};
+  /* QA_MEASURES */
+  // 樹形の値と範囲は、保存データ（011-edit-state.js）と同じものを使う。項目が増えれば、ここでも使える
+  const {seed:seedRange,age:ageRange,...shapeRanges}=treeProject.limits;
+  const flags=[...treeProject.flags,'hdriBg','shadows'], ranges={...shapeRanges,envLight:[0,2]};
+  const automatic=treeProject.autoKeys;
   function normalize(spec){
     if (!spec || !Object.hasOwn(SPECIES,spec.species)) throw Error('Unknown species');
     const opts = spec.params ?? {};
@@ -19,13 +21,16 @@
       if (flags.includes(k) && typeof v === 'boolean') continue;
       if(k==='hdri' && typeof v==='string' && Object.hasOwn(HDRIS,v))continue;
       if (Object.hasOwn(ranges,k) && valid(v,...ranges[k])) continue;
+      if (v===null && automatic.includes(k)) continue;
       throw Error('Unsupported parameter or value: '+k);
     }
     const species = spec.species, preset = speciesDefaults(species),
       seed = spec.seed ?? preset.seed, age = spec.age ?? preset.age;
-    if (!Number.isInteger(seed)||!valid(seed,1,9999)||!Number.isInteger(age)||!valid(age,1,150))
+    if (!Number.isInteger(seed)||!valid(seed,...seedRange)||!Number.isInteger(age)||!valid(age,...ageRange))
       throw Error('Seed or age out of range');
-    return {species,seed,age,params:{...opts}};
+    const c = {species,seed,age,params:{...opts}};
+    if (spec.edits !== undefined) c.edits = structuredClone(spec.edits);
+    return c;
   }
   function geometryStats(g){
     if (!g) return null;
@@ -93,7 +98,7 @@
     const wood=geometryStats(trunk.geometry), moss=geometryStats(mossMesh?.geometry);
     const gl=renderer.getContext(), ext=gl.getExtension('WEBGL_debug_renderer_info');
     const canopy=leaves?leaves.geometry.userData.lods.map(l=>l.count/3*leaves.count):[];
-    return {schema:1,case:{species:current.species,seed:current.seed,age:current.age,params:current.params},
+    return {schema:1,case:{species:current.species,seed:current.seed,age:current.age,params:current.params,...(current.edits&&{edits:current.edits})},
       effectiveParams:JSON.parse(JSON.stringify(P)),metrics:{heightM:round(top),widthM:round(Math.max(maxX-minX,maxZ-minZ)),
       baseDiameterM:round(tree.rad[0]*2),nodes:tree.n,wood,moss,sprigs:leaves?.count??0,canopyTrianglesByLod:canopy,
       worker:meshWorkerInfo.status,renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),
@@ -101,6 +106,18 @@
       barkMaps:BARK_MATS.map(m=>({base:!!m.map,normal:!!m.normalMap,ao:!!m.aoMap})),
       surfaceImages:surfaceTextures.size}};
   }
+  // 手の編集は、保存データの edits と同じ形で受け取る（roots・trunk・crown のうち必要なものだけでよい）。
+  // 検証と反映はアプリの「開く」と同じ処理に任せる
+  function applyEdits(edits){
+    const doc=JSON.parse(treeProject.save());
+    if(!edits||typeof edits!=='object'||Object.keys(edits).some(k=>!Object.hasOwn(doc.edits,k)))
+      throw Error('Unknown edits; use: '+Object.keys(doc.edits));
+    for(const [k,v] of Object.entries(edits)) doc.edits[k]=Array.isArray(v)?v:{...doc.edits[k],...v};
+    treeProject.restore(JSON.stringify(doc));
+  }
+  const describe=()=>({species:Object.fromEntries(Object.entries(SPECIES_PRESET).map(([k,v])=>[k,{...v}])),
+    ranges:structuredClone({seed:seedRange,age:ageRange,...ranges}),flags:[...flags],automatic:[...automatic],
+    edits:Object.keys(JSON.parse(treeProject.save()).edits),hdri:Object.keys(HDRIS)});
   async function generateCase(spec){
     if(running)throw Error('QA operation already running');
     const c=normalize(spec); running=true; current=null;lastReport=null;frame=null;contacts=null;
@@ -110,6 +127,7 @@
       P.species=c.species; Object.assign(P,base);
       Object.assign(P,speciesDefaults(c.species),c.params,{species:c.species,seed:c.seed,age:c.age,
         windOn:false,petals:false,person:false,textures:true,wire:false});
+      if(c.edits) applyEdits(c.edits);
       person.visible=false; U.uTime.value=0; U.uWind.value=0;
       envProbe.intensity=P.envLight; applyShading(); await setHDRI(P.hdri);
       const t=performance.now(); const result=await rebuild();
@@ -168,5 +186,5 @@
   }
   // QA pages are disposable, noninteractive and never read/write saved projects.
   renderer.setAnimationLoop(null);
-  window.arboraQA=Object.freeze({version:2,inspect,diagnose,generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
+  window.arboraQA=Object.freeze({version:2,inspect,diagnose,measure,describe,save:()=>treeProject.save(),generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
 })();
