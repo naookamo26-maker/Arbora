@@ -1,0 +1,49 @@
+{
+  "views": [
+    {
+      "view": "full"
+    },
+    {
+      "view": "root-wide",
+      "angle": 0.57
+    },
+    {
+      "view": "clay-wide",
+      "angle": 0.57
+    },
+    {
+      "view": "root",
+      "angle": 0.57
+    },
+    {
+      "view": "root-wide",
+      "angle": -2.3
+    }
+  ],
+  "cases": [
+    {
+      "id": "pine-7-60",
+      "species": "マツ",
+      "seed": 7,
+      "age": 60
+    },
+    {
+      "id": "cherry-7784-50",
+      "species": "サクラ",
+      "seed": 7784,
+      "age": 50
+    },
+    {
+      "id": "keyaki-12-50",
+      "species": "ケヤキ",
+      "seed": 12,
+      "age": 50
+    },
+    {
+      "id": "cedar-7-60",
+      "species": "スギ",
+      "seed": 7,
+      "age": 60
+    }
+  ]
+}
