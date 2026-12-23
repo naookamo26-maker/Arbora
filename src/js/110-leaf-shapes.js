@@ -68,18 +68,18 @@ const LEAFSET=Array.from({length:9},(_,i)=>{
  return {p,uv:p.map(uv),c,cuv:uv(c)};
 });
 // ケヤキの葉。側脈の先が前を向いた歯になり、先は長くとがる。側脈の間は少しふくらむ（1枚あたり三角形50枚）
-const TOOTHED=Array.from({length:5},(_,i)=>{
- const r=rng(611+i*37), n=8, w=.325+.04*r(), peak=.80+.10*r(), lean=(r()-.5)*.05, uv=([x,y])=>[Math.min(1,Math.max(0,.5+x*1.28)),Math.min(1,y)];
+const toothedLeaves=({seed,n,width,shape,notch,puff})=>Array.from({length:5},(_,i)=>{
+ const r=rng(seed+i*37), w=width+.04*r(), peak=shape+.10*r(), lean=(r()-.5)*.05, uv=([x,y])=>[Math.min(1,Math.max(0,.5+x*1.28)),Math.min(1,y)];
  const half=y=>w*Math.sin(Math.PI*Math.min(1,y)**peak)**.72*(1-.20*y*y), side=[];
  for(const s of [1,-1]){
   const edge=[[0,0,0]];
   for(let k=0;k<n;k++){
    const y=.085+.86*(k+.012*s)/n, top=Math.min(.97,y+.075), x=half(top);
-   edge.push([s*(x+.028*(1-.5*y))+lean*y,top+.018,0], [s*Math.max(.012,x-.016)+lean*y,top+.030,.010]);   // 歯の先、すぐ上の切れ込み
+   edge.push([s*(x+notch*1.75*(1-.5*y))+lean*y,top+.018,0], [s*Math.max(.012,x-notch)+lean*y,top+.030,puff]);   // 歯の先、すぐ上の切れ込み
   }
   side.push([s,edge]);
  }
- const mid=Array.from({length:n+1},(_,k)=>[lean*k/n*.9,k/n*.93,-.008]), tip=[lean,1.02,0], tris=[];
+ const mid=Array.from({length:n+1},(_,k)=>[lean*k/n*.9,k/n*.93,-.8*puff]), tip=[lean,1.02,0], tris=[];
  for(const [s,edge] of side){
   const face=(a,b,c)=>tris.push(s>0?[a,b,c]:[a,c,b]);
   for(let k=0;k<n;k++){ const [e,t,q]=[edge[2*k],edge[2*k+1],edge[2*k+2]]; face(mid[k],e,t); face(mid[k],t,mid[k+1]); face(mid[k+1],t,q); }
@@ -87,6 +87,9 @@ const TOOTHED=Array.from({length:5},(_,i)=>{
  }
  return tris.map(t=>({p:t,uv:t.map(uv)}));
 });
+const TOOTHED=toothedLeaves({seed:611,n:8,width:.325,shape:.80,notch:.016,puff:.010});
+// 桜の葉。中ほどより先が広い卵形で、先は急に細くとがり、縁の歯は細かい。側脈の間のふくらみを強めて、つやに凹凸を出す
+const CHERRY_LEAVES=toothedLeaves({seed:877,n:9,width:.335,shape:1.02,notch:.009,puff:.016});
 // wk：輪郭の幅の倍率。葉は主脈で少し折れ、先が反って垂れる。toothed：歯のある葉
 function drawLeaf(S, L, m, wk, v, toothed){
   const at = (x, y) => V3(x * wk, y, 0.16 * Math.abs(x) - 0.13 * y * y).applyMatrix4(m), uvOf = (x, y) => [.5 + x * 1.28, y];
@@ -124,7 +127,7 @@ function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge, toothed })
   };
   shoot(V3(), 0, main[0], main[1]);
   for (const [t, sd, length, n] of sides) shoot(V3(0, main[0] * t, -droop * main[0] * t * (1 + 0.4 * t)), sd * 0.85, length, n);
-  const kindOf = new Map(units.map((m, i) => [m, [LEAFSET[kinds[i]], toothed && TOOTHED[kinds[i] % TOOTHED.length]]]));
+  const kindOf = new Map(units.map((m, i) => [m, [LEAFSET[kinds[i]], toothed?.[kinds[i] % toothed.length]]]));
   return sprigGeo(stems, units, (S, L, m) => drawLeaf(S, L, m, wk, ...kindOf.get(m) ?? []), 1, LEAFSET[0].uv[0], merge);
 }
 
@@ -162,10 +165,10 @@ function drawFlower(S, L, m){
   for(let j=0;j<5;j++){
     const a=2*Math.PI*j/5;
     if(L===1){
-      // 花弁1枚を、根元・左右・先の4点の◇にする
-      const l=at(a-.57,.70,.22),r=at(a+.57,.70,.22),tip=at(a,1.08,.33);
-      S.tri(c,tip,l,petalUV(.5,.055),petalUV(.5,.96),petalUV(.1,.55));
-      S.tri(c,r,tip,petalUV(.5,.055),petalUV(.9,.55),petalUV(.5,.96));
+      // 花弁1枚を、根元・左右・先の左右の5点にする。先を平たくし、法線を花の正面へ寄せて丸みを出す
+      const p=[c,at(a-.55,.72,.22),at(a-.17,1.03,.32),at(a+.17,1.03,.32),at(a+.55,.72,.22)], t=[[.5,.055],[.1,.55],[.32,.95],[.68,.95],[.9,.55]].map(q=>petalUV(...q));
+      const n=[[a,0],[a-.55,.5],[a-.17,.62],[a+.17,.62],[a+.55,.5]].map(([b,k])=>V3(-k*Math.cos(b),1,-k*Math.sin(b)).transformDirection(m));
+      for(const [i,j] of [[2,1],[3,2],[4,3]]) S.tri(p[0],p[i],p[j],t[0],t[i],t[j],[n[0],n[i],n[j]]);
       continue;
     }
     const turn=new THREE.Matrix4().makeRotationY(-a).premultiply(m), P=PETAL.P3.map(p=>p.clone().applyMatrix4(turn)), n=PETAL.nor.map(v=>v.clone().transformDirection(turn));
@@ -360,9 +363,9 @@ function cedarSprigGeo(){
 
 const SPRIGS = {
   // ケヤキ：葉は長さ約6cm。2列に並んだ細かな小枝が平たく広がる
-  'ケヤキ': () => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7], toothed: true }),
+  'ケヤキ': () => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7], toothed: TOOTHED }),
   // サクラ：葉は長さ約9cmで幅広。短い枝に集まり、やや垂れる
-  'サクラ': () => leafSprigGeo({ main: [3, 9], sides: [[.18, 1, 1.5, 4], [.42, -1, 1.4, 4]], wk: .74, petiole: .2, droop: .18, seed: 23 }),
+  'サクラ': () => leafSprigGeo({ main: [3, 9], sides: [[.18, 1, 1.5, 4], [.42, -1, 1.4, 4]], wk: .74, petiole: .2, droop: .18, seed: 23, toothed: CHERRY_LEAVES }),
   'マツ': pineShootGeo,
   'スギ': cedarSprigGeo,
 };

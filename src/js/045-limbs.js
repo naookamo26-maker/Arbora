@@ -368,14 +368,40 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
     }
   }
   for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
+  // 二股の手前が枝の合計より細いと、分かれ目だけがふくれて付け根がくびれて見える。
+  // 断面積の合計が親の1.15倍に収まるよう手前を太らせ、足りない分だけ枝の側を根元から先まで同じ割合で細くする。
+  const area=new Float64Array(n), before=Float64Array.from(rad);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], w=mature*smooth(rad[i]/thickness,.035,.08);
+    if(area[i]) rad[i]=Math.max(rad[i],Math.min(1.16*before[i],Math.sqrt(area[i]/1.15)));
+    if(w && cont[q]===i) rad[q]=Math.max(rad[q],rad[i]);
+    area[q]+=w*rad[i]*rad[i];
+  }
+  const slim=new Float64Array(n).fill(1);
+  for(let i=1;i<n;i++){
+    const q=par[i], over=area[q] ? Math.min(1,Math.sqrt(1.15*rad[q]*rad[q]/Math.max(1e-9,area[q]))) : 1;
+    slim[i]=slim[q]*(1-(1-Math.max(.88,over))*mature*smooth(rad[i]/thickness,.035,.08));
+  }
+  for(let i=1;i<n;i++) rad[i]=Math.min(rad[par[i]],Math.max(Math.min(rad[i],.92*floor[i]),rad[i]*Math.max(.82,slim[i])));
+  // 太い枝を分けた後、すぐ次の分かれ目が来る短い区間は、元の断面積から分けた枝の分だけを引いた太さを保つ。
+  for(let i=1;i<n;i++){
+    const q=par[i], w=mature*smooth(rad[i]/thickness,.06,.14);
+    if(cont[q]!==i || !w || !(area[q]>rad[i]*rad[i]*1.15)) continue;
+    const nodes=[i];
+    let j=i, d=step(i);
+    for(;cont[j]>=0 && !(area[j]>rad[cont[j]]**2*1.15) && d<9*rad[q];j=cont[j]){ d+=step(cont[j]); nodes.push(cont[j]); }
+    const near=1-smooth(d,4*rad[q],9*rad[q]), sides=Math.max(0,area[q]-rad[i]*rad[i]);
+    const keep=Math.min(1.3*rad[i],Math.sqrt(Math.max(0,1.12*rad[q]*rad[q]-sides)));
+    for(const k of nodes) if(keep>rad[k]) rad[k]+=(keep-rad[k])*w*near;
+  }
   // 最初の分かれ目だけが根元より太く見えないよう、手前の幹を少し太らせ、分かれた直後の主枝を少し絞る。
   let fork=0;
   while(cont[fork]>=0 && rad[cont[fork]]>.9*rad[0]) fork=cont[fork];
   const R=rad[fork];
   if(fork && cont[fork]>=0) for(let start=1;start<n;start++){
-    if(par[start]!==fork) continue;
-    for(let i=start,d=step(i);i>=0 && d<5*R;d+=cont[i]>=0?step(cont[i]):0,i=cont[i])
-      if(rad[i]>.35*R) rad[i]*=1-.09*mature*(1-smooth(d,2*R,5*R));
+    if(par[start]!==fork || start===cont[fork]) continue;
+    for(let i=start,d=step(i);i>=0 && d<26*R;d+=cont[i]>=0?step(cont[i]):0,i=cont[i])
+      rad[i]*=1-.09*mature*(1-smooth(d,4*R,26*R));
   }
   for(let i=fork,k=0;;i=par[i]){ rad[i]*=1+.08*mature; if(!i||k++>99) break; }
 }

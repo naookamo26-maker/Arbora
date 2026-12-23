@@ -91,6 +91,13 @@ function exportParts({ level, amount = 1, far = false, depth }){
   // 小枝は近いものどうしが続く順に並んでいるので、等間隔に抜けば樹冠全体がむらなく薄くなる
   const kept = []; if (P.leaves && leaves) for (let i = 0; i < leaves.count; i++) if (Math.floor((i + 1) * amount + 1e-9) > Math.floor(i * amount + 1e-9)) kept.push(i);
   const canopy = kept.length ? { isInstancedMesh: true, count: kept.length, geometry: sprigLod(leaves.geometry, level), getMatrixAt: (i, m) => leaves.getMatrixAt(kept[i], m) } : null;
+  // 花は小枝ごとの色（日なたの白と、塊の奥の赤みのある陰）を4段の濃淡にまとめて書き出す
+  if (canopy && P.species === 'サクラ' && P.blossom && leaves.instanceColor) {
+    const C = leaves.instanceColor.array, order = kept.map((_, k) => k).sort((a, b) => C[3*kept[a]+1] - C[3*kept[b]+1]), sums = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
+    canopy.tones = new Uint8Array(kept.length);
+    order.forEach((k, j) => { const t = Math.min(3, Math.floor(4 * j / kept.length)), s = sums[t]; canopy.tones[k] = t; s[3]++; for (let c = 0; c < 3; c++) s[c] += C[3*kept[k]+c]; });
+    canopy.toneColors = sums.map(s => new THREE.Color(s[0] / (s[3] || 1), s[1] / (s[3] || 1), s[2] / (s[3] || 1)));
+  }
   const tris = g => (g.index?.count ?? g.attributes.position.count) / 3;
   return { wood: { geometry: wood }, canopy, moss, counts: { wood: tris(wood), canopy: canopy ? tris(canopy.geometry) * canopy.count : 0, moss: moss ? tris(moss.geometry) : 0 } };
 }

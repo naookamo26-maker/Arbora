@@ -526,7 +526,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
           // 間隔は枝の太さに合わせる（太さの約9倍ごと）。同じ間隔の波にせず、周期の違う2つを重ねる。
           const beat=s===0 ? 3.6 : .7/Math.max(.05,KN.base||rs[i]), t=KN.al*beat;
           const swell=s===0 ? Math.sin(t+KN.sd+.55*Math.sin(KN.al*1.8)) : .62*Math.sin(t+KN.sd)+.38*Math.sin(1.73*t+2*KN.sd);
-          kn.girth=(s===0 ? (swell>0 ? .07 : .10) : (swell>0 ? .17 : .15))*Math.min(1,kn.age)*swell;
+          kn.girth=(s===0 ? (swell>0 ? .07 : .10) : (swell>0 ? .06 : .09)*THREE.MathUtils.smoothstep(KN.al,2*rs[0],9*rs[0]))*Math.min(1,kn.age)*swell;
           kn.angle=KN.sd+KN.al*1.45;
           kn.scar=Math.pow(Math.max(0,Math.cos(KN.al*5.4+KN.sd)),5);
         }

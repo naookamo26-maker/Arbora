@@ -40,6 +40,12 @@ function massTwigs(T,p,src){
   let lost=0;
   for(let i=1;i<T.n;i++) if(drop[i] && T.rad[i]<.02){ const q=T.par[i]; lost+=Math.hypot(T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]); }
   T.masses.lost=lost;
+  // 塊の外に残る、先に小枝のほとんどない古い細枝は半分ほどに縮める。樹冠の内側で針金のように長く交差して見えるため
+  const X=T.px.slice(), Y=T.py.slice(), Z=T.pz.slice(), S=THREE.MathUtils.smoothstep;
+  for(let i=1;i<T.n;i++){
+    const q=T.par[i], k=T.broken?.has(i) ? 1 : 1-.55*mature*(1-S(T.rad[i],.007,.014))*(1-S(top[i],.1,.5))*(1-S(T.tips[i],2,8));
+    T.px[i]=T.px[q]+k*(X[i]-X[q]); T.py[i]=T.py[q]+k*(Y[i]-Y[q]); T.pz[i]=T.pz[q]+k*(Z[i]-Z[q]);
+  }
   dropNodes(T,drop);
 }
 // 塊の中心と半径。大きく外側の塊から選び、重なる塊は除く
