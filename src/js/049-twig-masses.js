@@ -147,12 +147,12 @@ function dropNodes(T,drop){
   for(let i=0;i<n;i++) if(!drop[i]){ map[i]=keep.length; keep.push(i); }
   if(keep.length===n) return;
   const pick=a=>a.constructor.from(keep,i=>a[i]);
-  for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light','leafy']) if(T[k]) T[k]=pick(T[k]);
+  for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light','leafy','src']) if(T[k]) T[k]=pick(T[k]);
   if(T.masses) for(const k of ['weight','id']) T.masses[k]=pick(T.masses[k]);
   T.par=pick(T.par).map(q=>q<0 ? -1 : map[q]);
   T.cont=pick(T.cont).map(c=>c<0 ? -1 : map[c]);
   T.kids=pick(T.kids).map(a=>a.map(c=>map[c]).filter(c=>c>=0));
-  if(T.broken) T.broken=new Map([...T.broken].map(([i,v])=>[map[i],v]));
+  for(const k of ['broken','deadWood']) if(T[k]) T[k]=new Map([...T[k]].filter(([i])=>map[i]>=0).map(([i,v])=>[map[i],v]));
   T.scars=remapScars(T,map);
   T.n=keep.length;
   T.tips=new Int32Array(T.n);

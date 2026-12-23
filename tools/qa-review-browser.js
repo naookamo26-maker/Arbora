@@ -8,9 +8,9 @@
   const round = n => Number.isFinite(n) ? Math.round(n * 1e6) / 1e6 : null;
   let current = null, lastReport = null, running = false;
   /* QA_METERS */
-  const flags = ['breakage','veteran','blossom','roots','leaves','mossEnabled','hdriBg','shadows'];
+  const flags = ['breakage','blossom','roots','leaves','mossEnabled','hdriBg','shadows'];
   const ranges = {groundRelief:[0,1],rootExpose:[0,3],rootThick:[.2,3],
-    mossHeight:[.2,4],mossDensity:[0,150],trunkForm:[0,1],pruneYear:[0,150],envLight:[0,2]};
+    mossHeight:[.2,4],mossDensity:[0,150],trunkForm:[0,1],envLight:[0,2]};
   function normalize(spec){
     if (!spec || !Object.hasOwn(SPECIES,spec.species)) throw Error('Unknown species');
     const opts = spec.params ?? {};
@@ -19,7 +19,7 @@
       if (flags.includes(k) && typeof v === 'boolean') continue;
       if(k==='hdri' && typeof v==='string' && Object.hasOwn(HDRIS,v))continue;
       if (Object.hasOwn(ranges,k) && valid(v,...ranges[k]) &&
-          (!['pruneYear','trunkForm'].includes(k) || Number.isInteger(v))) continue;
+          (k!=='trunkForm' || Number.isInteger(v))) continue;
       throw Error('Unsupported parameter or value: '+k);
     }
     const species = spec.species, preset = speciesDefaults(species),

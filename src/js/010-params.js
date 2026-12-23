@@ -6,7 +6,7 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 const P = {
   heightScale:1, widthScale:1, crownDepth:1, branchDrop:0,
   species: 'サクラ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
-  tropism: 0.0, breakage: true, veteran:false, pruneYear:0, blossom: true,
+  tropism: 0.0, breakage: true, blossom: true,
   // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
   // trunkCurveMode：'bend' は育った木全体をカーブに沿って曲げる、'guide' は主軸がカーブに沿って育つ（成長の道しるべ）。trunkFollow は 'guide' で沿う強さ
   trunkFollow: 0.9,
@@ -97,7 +97,7 @@ function derive(p){
   const inter = t => 1.25 * (0.25 + 0.17 * Math.min(1, t / 30));   // 節間を長めにして枝分かれの数を抑える（枝の総延長は同じ）                  // 節間の長さ
   return { ...p, conifer: false, g, H: Hb(p.age), needle: !!S.needle, leafTilt: S.needle ? 60 : p.leafTilt, seg: inter(p.age),
     // 成長シミュレーションの値（樹齢によらない。年ごとの値は関数で渡す）
-    sim: { pruneYear:p.veteran ? p.pruneYear : 0, breakage:p.breakage, seed: p.seed, species: p.species, inter,
+    sim: { breakage:p.breakage, seed: p.seed, species: p.species, inter,
       vmax: t => S.vmax / 1.25 * (1 + 0.8 * o) * p.density * (sC * Hb(t)) ** 2, open: o, crown, sC, scafUp: S.scafUp || 0, keepLeader: !!S.keepLeader, scafLam: S.scafLam || 0, fountain: S.fountain || 0, straight: S.straight ?? 1, forkH: (S.forkH || 0) * Math.sqrt(sC), bendK: 0.003 * p.bend * (S.bendMul ?? 1), crownK: t => Hb(t) / Hb(crown ? crown.age : 1),
       maxShoot: t => sC * dH(t) * 1.15 / inter(t),   // 1本の芽が1年に伸びる節の数の上限（端数は確率）
       alpha: 2, shadeK: 0.6, xi: 0.3,
