@@ -186,6 +186,7 @@ function generate(p, quick = false){
     poiseCherry(tree,p);
     gatherCrown(tree,.7*THREE.MathUtils.smoothstep(p.age,12,35),p.sim?.forkH||0,.5);   // 1本だけ長く飛び出す枝を、樹冠の輪郭の近くまで縮める
     fadeStubs(tree);
+    fitCherry(tree,p);
   }
   if(p.species==='マツ') dropBareTwigs(tree,p);
   // 桜は手首より細い枝まで丸める。角ばった折れは、花も付かない小枝にだけ残す。

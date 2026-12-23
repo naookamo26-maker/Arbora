@@ -51,6 +51,14 @@ const ROOT_SURFACES = {
     return { f, soil, groundY: gY, rock, center: -cy };
   },
 };
+// 根の見え方（樹種の値 × スライダー）。桜の根は浅いが、若い木では土の中にあり、根元が少し広がるだけで芝へ入る。
+// 根が地表へ盛り上がるのは老木なので、幹の太さに応じて少しずつ出す
+function rootLook(p, R0){
+  const SP = SPECIES[p.species] || {}, old = p.species==='サクラ' && p.rootSurface==='ground' ? .62*THREE.MathUtils.smoothstep(R0,.2,.42) : 1;
+  const mix = low => low + (1 - low) * old;
+  return { expose:(SP.rootExpose ?? 1)*(p.rootExpose ?? 1)*mix(.12), rise:(SP.rootRise ?? 1)*(p.rootRise ?? 1)*mix(.5),
+    lift:(SP.rootLift ?? 1)*(p.rootLift ?? 1)*mix(.25), thick:(p.rootThick ?? 1)*mix(.72) };
+}
 let surfCache = null;
 const rootSurface = p => {
   const key = [p.rootSurface, p.rockH, p.rockW, p.seed, p.groundRelief].join(',');
@@ -182,7 +190,7 @@ function growRoots(T, p, FL){
   const surface=rootSurface(p);
   const SP = SPECIES[p.species] || {}, S = surface.height ? ROOT_SURFACES.ground({}) : surface;
   const R = rng(p.seed * 53 + 11), R0 = T.rad[0];
-  const expose = (SP.rootExpose ?? 1) * (p.rootExpose ?? 1), rise = (SP.rootRise ?? 1) * (p.rootRise ?? 1), lift = (SP.rootLift ?? 1) * (p.rootLift ?? 1);
+  const look = rootLook(p, R0), { expose, rise, lift } = look;
   // 地表に根が見える長さ（m）。幹が太い（老木）ほど長い
   const Lexp = expose * (0.3 + 8 * R0);
   // 地中の根：深さの上限（m）と、地表から潜ったあとに伸ばす長さ（m）。幹が細い若木では浅く短い
@@ -200,7 +208,7 @@ function growRoots(T, p, FL){
   const rMin = Math.max(0.006, p.twig * 1.2);
   const queue = [];
   // 主根：本数は「根の本数」。方角はほぼ等間隔に少しずらし、太さも根ごとに変える
-  const N = Math.max(0, Math.round(p.rootCount ?? SP.rootN ?? 6)), ph = R() * Math.PI * 2, thick = p.rootThick ?? 1;   // thick：根の太さの倍率
+  const N = Math.max(0, Math.round(p.rootCount ?? SP.rootN ?? 6)), ph = R() * Math.PI * 2, thick = look.thick;   // thick：根の太さの倍率
   for (let k = 0; k < N; k++) {
     const angle = ph + (k + (R() - 0.5) * 0.55) / N * Math.PI * 2, m = 0.6 + 0.6 * R();
     let {angle:a,scale}=T.growth?.root(angle) ?? {angle,scale:1};
