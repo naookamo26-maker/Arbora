@@ -94,6 +94,10 @@ const cellOf = (G, x, y, z) => {
   return (b * G.NZ + c) * G.NX + a;
 };
 
+// 老木の芽が1年に伸びる節の数の下限。tip：枝先、side：側芽。
+// 桜の tip は年6cmほど（資料の5〜10cmの範囲）。side と松の値は、150年まで枝先が保たれるように決めた推測
+const REST_SHOOT = { 'サクラ': { tip: .12, side: .45 }, 'マツ': { tip: .15, side: .5 } };
+
 function simYear(st, p){
   const { T, G, R } = st, y = st.year, n = T.px.length;
   const { NX, NY, NZ } = G, layer = NX * NZ;
@@ -172,6 +176,9 @@ function simYear(st, p){
   // 太く育った枝は整理しない（どちらも無いと、100年で枝先が50年の3割に減り、片側の枝が丸ごと消える）
   const old = p.fountain > 0 ? THREE.MathUtils.smoothstep(y, 48, 62) : 0;
   const grown = old ? 400 - 250 * old : Infinity;
+  // 桜と松の老木：伸びは年に数cmまで落ちるが、止まらない（老木の染井吉野の枝の伸びは年5〜10cm）。
+  // 下限が無いと、伸びが0へ近づいて枝の入れ替わりが枯れ落ちに追いつかず、130〜150年で木が丸ごと消える
+  const late = REST_SHOOT[p.species], aged = late ? THREE.MathUtils.smoothstep(y, 70, 100) : 0;
 
   // --- 2. 芽の日当たりを根元へ足し合わせる ---
   const Qb = new Float32Array(n), Ql = new Float32Array(n), Qn = new Float32Array(n), nb = new Float32Array(n), cnt = new Int32Array(n),
@@ -394,7 +401,7 @@ function simYear(st, p){
   };
   const cg = [0, 0, 0], tcv = [0, 0, 0, 0];
   const grow = (from, d0, v, ord, newAxis) => {
-    const reach = Math.max(p.maxShoot(y), old * (newAxis ? 0.3 + 0.5 * lack : ord > 1 ? 0.1 + 0.25 * lack : 0));
+    const reach = Math.max(p.maxShoot(y), old * (newAxis ? 0.3 + 0.5 * lack : ord > 1 ? 0.1 + 0.25 * lack : 0), aged && aged * (newAxis ? late.side : late.tip));
     const k = Math.min(Math.floor(reach + R()), Math.floor(v + R()));   // 端数は確率で切り上げ（勢いを無駄にしない）
     if (k < 1) return false;
     let j = from, ux = d0[0], uy = d0[1], uz = d0[2], stop = false;
