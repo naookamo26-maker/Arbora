@@ -170,6 +170,7 @@ const BARK_NORMAL={matsuImage:1.3};
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
+  U.uGlow.value.fromArray(P.species==='ケヤキ' ? [.72,.95,.5] : [1.15,1.3,.75]);   // 葉を透ける光の色。ケヤキは葉が込むので控えめにする
   U.uScatter.value=P.species==='ケヤキ' ? 1 : 0;
   const photo = !blooming && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim';   // 広葉樹だけが法線・粗さの画像を持つ
   const drawn = P.species==='マツ' ? pineLeafMap : P.species==='スギ' ? cedarLeafMap : null;   // 葉の色から描く画像
@@ -199,7 +200,7 @@ function applyTextures(){
       mat.map=drawn ? drawn() : surfaceTexture(leaf+'-leaf.jpg',true);
       if(photo){
         mat.normalMap=surfaceTexture(leaf+'-leaf-normal.png',false);
-        mat.normalScale.setScalar(P.species==='サクラ' ? .8 : .36);
+        mat.normalScale.setScalar(P.species==='サクラ' || P.species==='ケヤキ' ? .8 : .36);
         mat.roughnessMap=surfaceTexture(leaf+'-leaf-rough.jpg',false);
         mat.roughness=P.species==='サクラ' ? .8 : 1;   // 桜の葉は表につやがある
       }

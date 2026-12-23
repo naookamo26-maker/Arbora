@@ -555,21 +555,24 @@ function guideCherryForks(roots,maturity){
 function tuckRootTips(roots,R0,strength){
   if(!strength) return;
   const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, crest=.84;
-  const drop=new Map();   // 根ごとの、各行を下げた量。子の根を同じだけ下げる
+  const drop=new Map(), slim=new Map();   // 根ごとの、各行を下げた量と細くした割合。子の根を同じだけ下げ、細くする
   const before=new Map(roots.map(r=>[r.id,r.pts.map(v=>v.clone())]));
   for(const root of roots){
     const {pts,rs}=root, moved=new Float64Array(pts.length);
-    drop.set(root.id,moved);
+    const ratio=new Float64Array(pts.length).fill(1);
+    drop.set(root.id,moved); slim.set(root.id,ratio);
     const line=before.get(root.parent);
     if(line){
       const row=root.forkRow ?? line.findIndex(v=>v.distanceToSquared(root.pts[0])<1e-9);
       const shift=row>=0 ? drop.get(root.parent)[row] : 0;
       if(shift) for(let i=0;i<pts.length;i++){ pts[i].y-=shift; moved[i]=shift; }
+      const thin=row>=0 ? slim.get(root.parent)[row] : 1;
+      if(thin<1) for(let i=0;i<pts.length;i++){ rs[i]*=thin; ratio[i]=thin; }
     }
     if(!root.y0 && !root.surfaceFork) continue;
     const along=[0];
     for(let i=1;i<pts.length;i++) along.push(along[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
-    let first=root.y0 ? pts.findIndex(v=>Math.hypot(v.x,v.z)>1.75*R0) : 1, end=-1;
+    let first=root.y0 ? pts.findIndex(v=>Math.hypot(v.x,v.z)>1.5*R0) : 1, end=-1;
     if(first<0) continue;
     for(let i=first;i<pts.length;i++) if(pts[i].y+crest*rs[i]>0) end=i;
       else if(i>end+3) break;
@@ -578,18 +581,19 @@ function tuckRootTips(roots,R0,strength){
     let from=lerp(along[first],along[end],root.y0 ? .22 : .1);
     let to=Math.max(along[end]+2.2*rs[first],from+7*rs[first]);
     if(root.y0){
-      // 主根は裾の広がりが終わる所から背を下げ始め、幹の半径の3.5〜6倍の所までに土に隠れる。届く距離は根ごとに変える。
-      const reach=R0*(3.5+2.6*(.5+.5*Math.sin(root.id*2.7+R0*31))**2);
-      from=Math.min(from,along[first]); to=Math.min(to,Math.max(from+4*rs[first],along[first]+reach-1.75*R0));
+      // 主根は裾の広がりが終わる所から背を下げ始め、幹の半径の5〜8倍の所までに土に隠れる。
+      // 太さを先に絞ってから長くかけて沈めるので、先は細く残る。届く距離は根ごとに変える。
+      const reach=R0*(5.2+2.8*(.5+.5*Math.sin(root.id*2.7+R0*31))**2);
+      from=Math.min(from,along[first]); to=Math.min(to,Math.max(from+4*rs[first],along[first]+reach-1.5*R0));
     }
     const at=along.findIndex(d=>d>=from);
     if(at<0) continue;
     const top=Math.max(.35*rs[at],pts[at].y+crest*rs[at]);
     for(let i=at;i<pts.length;i++){
       const t=Math.min(1,(along[i]-from)/(to-from));
-      const thin=lerp(1,1-(root.y0 ? .72 : .66)*smooth(t,0,1),strength);
-      rs[i]*=thin;
-      const back=top*(1-t)**(root.y0 ? 1.9 : 1.25)-.02*t, deep=pts[i].y;
+      const thin=lerp(1,root.y0 ? .1+.9*Math.exp(-2.6*t) : 1-.74*smooth(t,0,.9),strength);
+      rs[i]*=thin; ratio[i]*=thin;
+      const back=top*(1-t)**(root.y0 ? 2.3 : 1.7)-.02*t, deep=pts[i].y;
       const y=t<1 ? lerp(deep,back-crest*rs[i],strength*smooth(t,0,.3)) : Math.min(deep,-crest*rs[i]-.03);
       moved[i]+=deep-y; pts[i].y=y;
     }

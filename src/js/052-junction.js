@@ -1502,6 +1502,17 @@ function slimStem(grids,pos,idx,start,blend){
       rim[a*cols+b]=Math.min(r,Math.max(arc,stem));
     }
   }
+  // 方位ごとの弧だけでは、何本もの枝へ同時に開く老木で、分かれ目の1m下から全周が太っていく。
+  // 高さごとの平均の太さが、下の一番細い所を分かれ目の際まで超えないように、全周を同じ割合で詰める。
+  let waist=Infinity;
+  for(let a=0;a<rows;a++){
+    let sum=0;
+    for(let b=0;b<cols;b++) sum+=rim[a*cols+b]**2/cols;
+    const mean=Math.sqrt(sum);
+    waist=Math.min(waist,mean);
+    const tight=Math.min(1,waist*(1.015+.1*smooth(low+a*step,fork-.5*R,fork+.8*R))/mean);
+    for(let b=0;b<cols;b++){ scale[a*cols+b]*=tight; rim[a*cols+b]*=tight; }
+  }
   scale=blur(scale,2); rim=blur(rim,2);
   for(const [v,row,col,d,x,z] of list){
     const a=Math.floor(row), b=Math.floor(col), t=row-a, u=col-b;
