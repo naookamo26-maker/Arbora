@@ -569,22 +569,27 @@ function tuckRootTips(roots,R0,strength){
     if(!root.y0 && !root.surfaceFork) continue;
     const along=[0];
     for(let i=1;i<pts.length;i++) along.push(along[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
-    let first=root.y0 ? pts.findIndex(v=>Math.hypot(v.x,v.z)>1.9*R0) : 1, end=-1;
+    let first=root.y0 ? pts.findIndex(v=>Math.hypot(v.x,v.z)>1.75*R0) : 1, end=-1;
     if(first<0) continue;
     for(let i=first;i<pts.length;i++) if(pts[i].y+crest*rs[i]>0) end=i;
       else if(i>end+3) break;
     if(end<first) continue;
     // 太い根ほど長くかけて細くする。
-    const from=lerp(along[first],along[end],root.y0 ? .22 : .1);
-    const to=Math.max(along[end]+2.2*rs[first],from+7*rs[first]);
+    let from=lerp(along[first],along[end],root.y0 ? .22 : .1);
+    let to=Math.max(along[end]+2.2*rs[first],from+7*rs[first]);
+    if(root.y0){
+      // 主根は裾の広がりが終わる所から背を下げ始め、幹の半径の3.5〜6倍の所までに土に隠れる。届く距離は根ごとに変える。
+      const reach=R0*(3.5+2.6*(.5+.5*Math.sin(root.id*2.7+R0*31))**2);
+      from=Math.min(from,along[first]); to=Math.min(to,Math.max(from+4*rs[first],along[first]+reach-1.75*R0));
+    }
     const at=along.findIndex(d=>d>=from);
     if(at<0) continue;
     const top=Math.max(.35*rs[at],pts[at].y+crest*rs[at]);
     for(let i=at;i<pts.length;i++){
       const t=Math.min(1,(along[i]-from)/(to-from));
-      const thin=lerp(1,1-.66*smooth(t,0,1),strength);
+      const thin=lerp(1,1-(root.y0 ? .72 : .66)*smooth(t,0,1),strength);
       rs[i]*=thin;
-      const back=top*(1-t)**1.25-.03*t, deep=pts[i].y;
+      const back=top*(1-t)**(root.y0 ? 1.9 : 1.25)-.02*t, deep=pts[i].y;
       const y=t<1 ? lerp(deep,back-crest*rs[i],strength*smooth(t,0,.3)) : Math.min(deep,-crest*rs[i]-.03);
       moved[i]+=deep-y; pts[i].y=y;
     }

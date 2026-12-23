@@ -269,3 +269,34 @@ function jointPatch(mat){
   mat.customProgramCacheKey=()=>prevKey.call(mat)+'-wood-uv';
   return mat;
 }
+
+// ケヤキの樹皮の画像は0.8mごとに繰り返すので、同じはがれ跡が縦に並んで見える。木の上の位置から決まるむらに沿って、
+// 画像をずらした面どうしを移り変わらせる。UVは変えないので、縫い目も密度もそのまま。むらの元は形の座標で、風で揺れても動かない。
+// 色・法線・粗さ・遮蔽と、苔を重ねた樹皮は、どれも同じだけずらす
+function scatterPatch(mat){
+  const prev=mat.onBeforeCompile, prevKey=mat.customProgramCacheKey;
+  mat.onBeforeCompile=(sh,r)=>{
+    prev.call(mat,sh,r);
+    sh.vertexShader='varying vec3 vBarkAt;\n'+sh.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vBarkAt=position;');
+    const head=`uniform float uScatter; varying vec3 vBarkAt;
+      float barkHash(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+      float barkPatch(vec3 p){
+        vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(mix(barkHash(i),barkHash(i+vec3(1,0,0)),f.x),mix(barkHash(i+vec3(0,1,0)),barkHash(i+vec3(1,1,0)),f.x),f.y),
+          mix(mix(barkHash(i+vec3(0,0,1)),barkHash(i+vec3(1,0,1)),f.x),mix(barkHash(i+vec3(0,1,1)),barkHash(i+vec3(1,1,1)),f.x),f.y),f.z);
+      }
+      vec4 barkTexel(sampler2D m,vec2 uv){
+        if(uScatter<.5) return texture2D(m,uv);
+        vec2 gx=dFdx(uv), gy=dFdy(uv);
+        float n=7.0*barkPatch(vBarkAt*1.9+40.0), i=floor(n), t=smoothstep(.40,.60,n-i);
+        vec4 a=textureGrad(m,uv+fract(i*vec2(.381,.617)),gx,gy);
+        return t<=0.0 ? a : mix(a,textureGrad(m,uv+fract((i+1.0)*vec2(.381,.617)),gx,gy),t);
+      }\n`;
+    let frag=sh.fragmentShader;
+    for(const [chunk,map,uv] of [['map_fragment','map','vMapUv'],['normal_fragment_maps','normalMap','vNormalMapUv'],['roughnessmap_fragment','roughnessMap','vRoughnessMapUv'],['aomap_fragment','aoMap','vAoMapUv']])
+      frag=frag.replace(`#include <${chunk}>`,THREE.ShaderChunk[chunk].replaceAll(`texture2D( ${map}, ${uv} )`,`barkTexel( ${map}, ${uv} )`));
+    sh.fragmentShader=head+frag;
+  };
+  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-scatter';
+  return mat;
+}
