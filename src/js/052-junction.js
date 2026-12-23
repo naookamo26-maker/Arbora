@@ -1098,7 +1098,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   // 画像の割れより大きい筋とこぶ（053-cherry-relief.js）。辺の短い所と地際では弱める
   function gnarl(v,w){
-    const x=pos[3*v], y=pos[3*v+1], z=pos[3*v+2], room=1.1*limitAt[v];
+    const x=pos[3*v], y=pos[3*v+1], z=pos[3*v+2], room=1.1*limitAt[v]*(1-.9*smooth(limitAt[v],.025,.045));   // 周りの面が粗い細枝では、つぶれて見えるので抑える
     const upright=1-smooth(Math.abs(nor[3*v+1]),.35,.8);
     return THREE.MathUtils.clamp(strength*w*smooth(y,.02,.4)*cherryGnarl(x,y,z,upright),-room,room);
   }

@@ -404,6 +404,18 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
       rad[i]*=1-.09*mature*(1-smooth(d,4*R,26*R));
   }
   for(let i=fork,k=0;;i=par[i]){ rad[i]*=1+.08*mature; if(!i||k++>99) break; }
+  // 枝を分ける手前の区間は、分けた後の枝の断面積の合計より一回り太く保つ。分かれ目より付け根が細く見えるのを防ぐ。
+  const load=new Float64Array(n), held=Float64Array.from(rad);
+  for(let i=n-1;i>0;i--){
+    const q=par[i], c=cont[i], w=mature*smooth(rad[i]/thickness,.06,.14);
+    if(w && c>=0){
+      const side=load[i]-rad[c]*rad[c];
+      const want=side>.1*rad[c]*rad[c] ? 1.1*Math.sqrt(load[i]) : rad[c];
+      rad[i]+=w*Math.max(0,Math.min(1.22*held[i],want)-rad[i]);
+    }
+    load[q]+=rad[i]*rad[i];
+  }
+  for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
 }
 
 // 太い主枝が幹の曲がりの内側に残るとき、実際の幹の折れ線に対して出口を広げる。
