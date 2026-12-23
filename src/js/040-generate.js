@@ -178,7 +178,7 @@ function generate(p, quick = false){
   if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
     clearPineForks(tree);
     steerPineLimbs(tree);   // 主枝の交差を先に解く。後に回すと、寝かせた枝を避けて樹頂の枝まで大きく倒れることがある
-    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed);
+    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed); shortenPineLimbs(tree,p.age,p.seed); fillPineGaps(tree,p.age,p.seed);
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
   if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
