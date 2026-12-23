@@ -6,9 +6,10 @@ const canvas={style:{},addEventListener(k,f){this[k]=f},setPointerCapture:noop,
 const camera=new THREE.OrthographicCamera(-5,5,10,0,.1,100);
 camera.position.z=10;camera.updateMatrixWorld();
 const scope={THREE,$,camera,canvas,document:{querySelectorAll:()=>[],createElement:()=>({getContext:()=>new Proxy({},{get:()=>noop})})},
-  scene:new THREE.Scene(),controls:{},innerWidth:800,SK:{close:noop,synced:noop},tcShow:noop,refresh:noop,
+  scene:new THREE.Scene(),controls:{},innerWidth:800,tcShow:noop,refresh:noop,
   // 履歴は本物（145）を使う。自動保存はしない（スマホ扱い）
-  isMobile:()=>true,addEventListener:noop,rootEditor:{close:noop},stopGrowth:noop};
+  isMobile:()=>true,addEventListener:noop,rootEditor:{close:noop},stopGrowth:noop,treePreview:{end:noop,trunk:noop,live:noop,request:noop},
+  modeler:{base:null,dragging:false,reset:noop,synced:()=>TC.synced(),leave:noop}};
 const {P,TC,treeProject,trunkWeights,editHistory}=new Function(...Object.keys(scope),
   ['010-params','011-edit-state','012-soft','145-history','155-trunk-curve'].map(read).join('\n')+
   '\nfunction schedule(){ editHistory.record(); }'+
@@ -32,20 +33,20 @@ const saved=treeProject.save();
 treeProject.restore(saved);
 $('tcflatten').onclick();
 assert.deepEqual(P.trunkCurve.map(q=>q[0]),[0,.5,1,.5,0]);
-$('tcundo').onclick();
+editHistory.back();
 assert.equal(treeProject.save(),saved);
-$('tcredo').onclick();
+editHistory.forward();
 assert.equal(P.trunkLocal,null);
 drag('local',240,true);
 assert.equal(P.trunkCurve[2][0],1);
 console.log('局所・全体・復元・解除・履歴・キャンセル OK');
-$('tcundo').onclick();
+editHistory.back();
 $('tcadd').onclick();
 assert.equal(P.trunkLocal.length,6);
 $('tcdel').onclick();
 assert.equal(P.trunkLocal.length,5);
-$('tcundo').onclick();
-$('tcundo').onclick();
+editHistory.back();
+editHistory.back();
 assert.equal(treeProject.save(),saved);
 TC.close();
 P.trunkLocal=null;
@@ -64,11 +65,11 @@ assert.deepEqual(P.trunkPins,[1]);
 mode('multi'); tap(240); tap(160);
 drag('base',200);
 assert.deepEqual(P.trunkCurve.map(q=>q[0]),[0,0,1,1,.5]);
-$('tcundo').onclick();
+editHistory.back();
 assert.deepEqual(P.trunkCurve,P.trunkCurveRest);
 $('tcadd').onclick();
 assert.deepEqual(P.trunkPins,[2]);
-$('tcundo').onclick();
+editHistory.back();
 assert.deepEqual(P.trunkPins,[1]);
 mode('pin'); tap(320);
 assert.deepEqual(P.trunkPins,[]);
@@ -85,9 +86,9 @@ console.log('固定・複数選択 OK');
   const before=treeProject.save();
   drag('base',200); drag('base',240);
   const moved=treeProject.save();
-  $('tcundo').onclick(); $('undo').onclick();
+  editHistory.back(); $('undo').onclick();
   assert.equal(treeProject.save(),before);
-  $('redo').onclick(); $('tcredo').onclick();
+  $('redo').onclick(); editHistory.forward();
   assert.equal(treeProject.save(),moved);
   console.log('パネルと画面上の履歴の一本化 OK');
 }

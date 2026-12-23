@@ -56,6 +56,7 @@ const candidates = (() => {
     }, 0));
   }
   function request(tile){
+    tile.edits = editsOf(tile.seed);
     queue.push({ id: ++jobId, run, tile, p: { ...P, seed: tile.seed }, leaf: P.leaves, rough: true });
   }
   function done(j, d, x){
@@ -82,7 +83,7 @@ const candidates = (() => {
   async function skeleton(){
     if (!box || box.hidden || keyOf() !== key) return null;
     const t = tiles.find(t => t.seed === P.seed), mine = run;
-    if (!t || !workers.length) return null;
+    if (!t || !workers.length || t.edits !== editsOf(P.seed)) return null;
     if (!t.settled) {
       const k = queue.findIndex(j => j.tile === t);
       if (k > 0) queue.unshift(queue.splice(k, 1)[0]);
@@ -155,7 +156,9 @@ const candidates = (() => {
     box.querySelector('.cand-status').textContent = busyN > 0 ? '候補を作っています…（残り ' + busyN + '）' : tiles.every(t=>!t.data) ? '候補を作れませんでした。「別の候補」で再試行できます。' : '絵を押すとその木にします。戻す（↶）で元に戻せます';
   }
   // シード以外の設定（樹種・樹齢・形の値・編集）。変わったら候補を描き直す
-  const keyOf = () => JSON.stringify({ ...P, seed: 0 });
+  // 主枝と塊の編集はそのシードだけのものなので、編集のたびに全部を描き直さない
+  const keyOf = () => JSON.stringify({ ...P, seed: 0, limbEdits: 0, clumpEdits: 0 });
+  const editsOf = seed => JSON.stringify([P.limbEdits.filter(e => e.seed === seed), P.clumpEdits.filter(e => e.seed === seed)]);
   // いまのシードの絵に枠を付ける
   function mark(){ for (const t of tiles) t.el.classList.toggle('now', t.seed === P.seed); }
   // 作りかけの依頼を捨てる。骨格を待っている本体には、自分で作ってもらう

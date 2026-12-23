@@ -75,7 +75,7 @@ const treePreview = (() => {
   // 簡易表示では前の木や初期値の影カメラを使わず、毎回いまの骨格に合わせる。
   let previewShadow = false;
   function draw(d, note = NOTE){
-    fitShadow(d.top, 2 * (d.radius + P.leafSize));
+    if (!d.live || !previewShadow) fitShadow(d.top, 2 * (d.radius + P.leafSize));
     previewShadow = true;
     if (!mesh || mesh.instanceMatrix.count < d.count) {
       if (mesh) { scene.remove(mesh); mesh.dispose(); }
@@ -147,5 +147,7 @@ const treePreview = (() => {
   }
   // スライダーの onDrag にそのまま渡せる形
   const drag = key => (v, changed) => v === null ? end(changed) : request({ [key]: v });
-  return { request, end, clear, warm, show, drag, recolor, GROWING, get shown(){ return !!(mesh && mesh.visible); } };
+  // 造形の編集中（157）：この画面で計算した骨格と葉をそのまま見せる。待っている依頼と作りかけの結果は捨てる
+  function live(d){ waiting = null; valid = ++seq; draw({ ...d, live: true }, NOTE); }
+  return { request, live, end, clear, warm, show, drag, recolor, GROWING, get shown(){ return !!(mesh && mesh.visible); } };
 })();

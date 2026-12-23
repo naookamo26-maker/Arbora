@@ -27,6 +27,7 @@ function skeletonMatrices(t, Q = null){
     if (dx * dx + dy * dy + dz * dz < 1e-10) continue;
     segmentMatrix(m, k++, px[q], py[q], pz[q], dx, dy, dz, Math.max(rad[i], 0.003));
   }
+  const wood = k;   // ここから後ろは根
   if (roots) for (const rt of roots) {
     const { pts, rs } = rt;
     for (let i = 1; i < pts.length; i++) {
@@ -38,7 +39,7 @@ function skeletonMatrices(t, Q = null){
       segmentMatrix(m, k++, ax, a.y, az, dx, dy, dz, Math.max(rs[i] * rs0, 0.003));
     }
   }
-  return { matrices: m, count: k, top, radius: Math.sqrt(radius2) };
+  return { matrices: m, count: k, wood, top, radius: Math.sqrt(radius2) };
 }
 /* ---------- 簡易表示の根 ----------
    本番（050 の buildBranches → 055 の growRoots）と同じ手がかり（rootBasis・flareStrength）で根を育てる。

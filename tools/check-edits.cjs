@@ -17,7 +17,6 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   assert.equal(P.groundRelief,.4);
   compare(initial,make());
   P.trunkCurveRest=[[0,0,0],[0,3,0],[0,9,0]]; P.trunkCurve=[[0,0,0],[1,3,0],[2,9,1]];
-  P.crown=species==='スギ'?null:{n:6,H:14,L:[0,2,4,5,4,1],R:[0,1,3,4,3,2],age:P.age,top:14};
   P.age=32; P.seed=42; P.widthScale=1.2;
   const edited=make();
   const file=project.save();
@@ -31,15 +30,13 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   assert.equal(P.trunkCurve,null);
   P.species=species;
   assert.equal(project.save(),file);
-  const crown=P.crown;
   P.useTrunkCurve=false;
   assert.notDeepEqual(make().px,edited.px);
-  assert.equal(P.crown,crown);
-  P.trunkCurveMode='guide'; P.useCrown=false;
+  P.trunkCurveMode='guide';
   other.treeProject.restore(project.save());
   assert.equal(other.treeProject.save(),project.save());
   for(const corrupt of [d=>d.version++,d=>d.version--,d=>delete d.version,d=>delete d.base.trunkLean,d=>delete d.base.mossHeight,d=>delete d.edits.roots,d=>d.base.age=0,d=>d.edits.trunk.points.pop(),
-    d=>d.edits.trunk.points[0][1]=1,d=>d.edits.crown.outline={n:5},d=>d.base.species='__proto__']){
+    d=>d.edits.trunk.points[0][1]=1,d=>d.base.species='__proto__']){
     const d=JSON.parse(file);
     corrupt(d);
     const before=project.save();
@@ -48,7 +45,6 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   }
   project.clear();
   assert.equal(P.trunkCurve,null);
-  assert.equal(P.crown,null);
   console.log(species,'復元・切替・不正入力 OK');
 }
 for(const species of ['サクラ','マツ','ケヤキ','スギ']){

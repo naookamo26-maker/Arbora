@@ -129,7 +129,7 @@ function agedWood(T,p){
   const V=i=>new THREE.Vector3(T.px[i],T.py[i],T.pz[i]);
   const smooth=THREE.MathUtils.smoothstep, clamp=THREE.MathUtils.clamp;
   const level=veteranLevel(p.species,p.age), rates=VETERAN_RATES[p.species];
-  delete T.src;
+  delete T.src; delete T.limb;
   const deadWood=T.deadWood??=new Map(), deadWear=T.deadWear??=new Map();
   const sites=T.wounds=[], sprouts=T.sprouts=new Set();
   T.liveNodeCount=T.n;

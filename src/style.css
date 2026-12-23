@@ -82,7 +82,7 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 .btnrow{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .btnrow button{flex:1 1 auto}
 
-/* ---------- 編集パネル（幹のカーブ・樹冠の輪郭・主根） ---------- */
+/* ---------- 造形（157-modeler.js） ---------- */
 .editor{display:none;gap:8px;margin:6px 0 10px;padding:10px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
 .editor.on{display:grid}
 .editor p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
@@ -92,12 +92,19 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 .editor label{display:flex;align-items:center;gap:8px;font-size:13px}
 .editor input[type=range]{flex:1;min-width:0;accent-color:#ca8628}
 .editor output{font-size:12px;color:var(--muted)}
-#skcv{width:100%;aspect-ratio:552/460;height:auto;border-radius:8px;background:color-mix(in srgb,var(--ink) 4%,transparent);touch-action:none;cursor:crosshair;display:block}
-#sketch .row button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
-#tcpanel .tchead{justify-content:space-between}
-#tcpanel .tchead button{flex:none}
-#tcpanel .bendrow{font-size:13px;gap:8px}
-#tcpanel .bendrow button{flex:1}
+.tools{display:flex;gap:4px;padding:3px;margin:0 0 10px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+.tools button{flex:1;border-color:transparent;padding:0 6px}
+.tools button[aria-pressed=true]{background:var(--accent);color:light-dark(#fff,#0f1714);font-weight:700}
+.target{margin:0 0 4px;font-size:13px;font-weight:700}
+.tool[hidden]{display:none}
+.bendrow{align-items:center;font-size:13px}
+.bendrow span{width:5.2em}
+.bendrow output{min-width:3.4em;font-size:12px;color:var(--muted)}
+.bendrow select{flex:1}
+.bendrow button{padding:0 10px}
+.tcrange{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0}
+.tcrange input{flex:1;min-width:0;accent-color:var(--accent)}
+.tcrange output{font-size:12px;color:var(--muted);min-width:3em;text-align:right}
 #tcpanel #tccontacts{background:#ffe2e5;color:#8b1427;padding:6px 10px;border-radius:6px}
 
 /* ---------- 使い方 ---------- */

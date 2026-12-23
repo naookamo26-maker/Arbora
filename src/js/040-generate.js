@@ -54,11 +54,12 @@ function lightPrune(T, p){
   // 生き残った節点だけで木を組み直す
   const map = new Int32Array(n).fill(-1), U2 = newTree();
   U2.light = [];
-  U2.storm=new Map();
+  U2.storm=new Map(); U2.limb=new Map();
   for (let i = 0; i < n; i++) {
     if (dead[i]) continue;
     map[i] = U2.add(px[i], py[i], pz[i], i ? map[par[i]] : -1, T.dx[i], T.dy[i], T.dz[i]);
     if(T.storm?.has(i)) U2.storm.set(map[i],T.storm.get(i));
+    if(T.limb?.has(i)) U2.limb.set(map[i],T.limb.get(i));
     U2.light.push(cnt[i] ? sumE[i] / cnt[i] : 1);
   }
   U2.scars=remapScars(T,map);
@@ -174,15 +175,14 @@ function generate(p, quick = false){
   const src=tree.src;
   delete tree.supportLimit;
   if (!p.conifer) tree.axisLength = axisLength(simCache.st, p.age);
-  if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
-  if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
+  if(!p.sim?.tc) limitBranchLoops(tree);
+  if(p.species==='マツ' && !p.sim?.tc) {
     freePineCrotches(tree); clearPineForks(tree); posePineTrunk(tree,p.age);
     steerPineLimbs(tree);   // 主枝の交差を先に解く。後に回すと、寝かせた枝を避けて樹頂の枝まで大きく倒れることがある
     uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed); shortenPineLimbs(tree,p.age,p.seed); fillPineGaps(tree,p.age,p.seed); joinPineIslands(tree,p);
   }
-  // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
-  if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); taperPineStubs(tree); }   // 広げた分だけ細長くなった横枝を太らせる
-  if(p.species==='サクラ' && !p.crown && !p.sim?.tc){
+  if(p.species==='マツ'){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); taperPineStubs(tree); }   // 広げた分だけ細長くなった横枝を太らせる
+  if(p.species==='サクラ' && !p.sim?.tc){
     poiseCherry(tree,p);
     gatherCrown(tree,.7*THREE.MathUtils.smoothstep(p.age,12,35),p.sim?.forkH||0,.5);   // 1本だけ長く飛び出す枝を、樹冠の輪郭の近くまで縮める
     fadeStubs(tree);
@@ -196,10 +196,10 @@ function generate(p, quick = false){
   }
   if(p.species==='マツ') dropBareTwigs(tree,p);
   // 桜は手首より細い枝まで丸める。角ばった折れは、花も付かない小枝にだけ残す。
-  if(p.species==='サクラ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.012,.03);
+  if(p.species==='サクラ') easeThickTurns(tree,!!p.sim?.tc,.012,.03);
   // ケヤキは幹の続きのような太い主枝だけを丸める。節ごとに折れたままだと、老木で腸詰めのように見える。
-  if(p.species==='ケヤキ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.05,.12,false);
-  if(p.species==='ケヤキ' && !p.crown){
+  if(p.species==='ケヤキ') easeThickTurns(tree,!!p.sim?.tc,.05,.12,false);
+  if(p.species==='ケヤキ'){
     combLimbs(tree,THREE.MathUtils.smoothstep(p.age,15,60),!!p.sim?.tc);
     gatherCrown(tree,THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0,.6);
     if(!p.sim?.tc) unhookLimbs(tree);
@@ -217,6 +217,7 @@ function generate(p, quick = false){
   }
   massTwigs(tree,p,src);
   witherLimbs(tree,p);
+  const rest={px:Float32Array.from(tree.px),py:Float32Array.from(tree.py),pz:Float32Array.from(tree.pz)};
   sculptTree(tree,p);
   tree.lean=measureLean(tree,p.species);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
@@ -225,6 +226,7 @@ function generate(p, quick = false){
   trunkBend(tree,p);
   applyTrunkProfile(tree,p);
   if(before) tree.contacts=editedLimbContacts(tree,before);
+  shapeTree(tree,p,rest);
   agedWood(tree,p);
   return tree;
 }
@@ -334,14 +336,14 @@ function shapeYear(p){
   if(p.species==="ケヤキ") balanceLimbArea(rad,kids,1.08,1);
   trunkBow({ lean:T.lean, n, px, py, pz, par, dx, dy, dz, cont }, p);
   if(p.species==="マツ") bendOldPine({n,px,py,pz,par,dx,dy,dz,order:T.order},p);
-  if(p.species==="サクラ" && !p.crown && !p.sim?.tc) spreadCherryArms({n,px,py,pz,par,dx,dz,cont,rad,kids},p.age);
+  if(p.species==="サクラ" && !p.sim?.tc) spreadCherryArms({n,px,py,pz,par,dx,dz,cont,rad,kids},p.age);
   if(p.species==="サクラ" || p.species==="マツ") roundGrowthTurns({n,px,py,pz,par,dx,dy,dz,cont,rad},p.species==="マツ",p);
   // 折れと反りを含む実長で支持径を決め、細すぎる横枝は節間を詰める。
   if(p.species==="サクラ" || p.species==="マツ")
     supportLongBranches({px,py,pz,par,cont,rad,order:T.order,broken:T.broken},p.trunkThick??1,p.species==="サクラ" ? .065 : Infinity);
   if(p.species==="サクラ") balanceLimbArea(rad,kids,1.28);
   spaceMainLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad,kids});
-  const tree = { src:T.src, supportLimit:p.species==='マツ' ? 80 : 0, scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
+  const tree = { src:T.src, limb:T.limb, supportLimit:p.species==='マツ' ? 80 : 0, scars:T.scars||[], broken:T.broken ?? new Map(), n, px, py, pz, par, dx, dy, dz, kids, rad, tips, cont, light, order:T.order, young: T.young || null };
   if(p.species==="サクラ"){ refineCherryDiameter(tree,p.trunkThick??1); taperCherryLimbs(tree,p.age,p.trunkThick??1); }
   // 幹・根の肥大には展開前の生育履歴を使い、樹冠の姿勢で接合部を変えない。
   tree.growth = growthProfile(tree,p);

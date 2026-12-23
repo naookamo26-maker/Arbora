@@ -1,8 +1,9 @@
 // 地表の主根だけを選択。シードを戻すと同じ主根の編集を復帰する。
 const rootEditor=(()=>{
-  // パネルは「根」モードの「主根の編集」の中に出す（140-ui.js）
-  const panel=UIKit.el('div',{className:'editor'});
+  // パネルは「造形」の「根」に出す（157-modeler.js が開く・閉じるを決める）
+  const panel=UIKit.el('div');
   rootEditUI.append(panel);
+  panel.hidden=true;
   const markers=new THREE.Group();
   scene.add(markers);
   const state={slot:'1'}, defaults={angle:0,length:100,bend:0,thickness:100,lift:0,burial:0};
@@ -34,13 +35,12 @@ const rootEditor=(()=>{
     camera.position.set(0,top?d:d*.38,top ? .001 : d);
     controls.update();
   }
-  const actions={undo:()=>editHistory.back(),redo:()=>editHistory.forward(),top:()=>aim(true),side:()=>aim(false),reset(){
+  const actions={top:()=>aim(true),side:()=>aim(false),reset(){
     if(selected())commit(null);
-  },close};
-  for(const [key,label] of Object.entries({top:'上から見る',side:'斜めから見る',undo:'戻す',redo:'やり直す',reset:'この主根を戻す',close:'編集を終了'})){
-    if(key==='undo' || key==='close') UIKit.breakRow(panel);
-    const b=UIKit.button(panel,label,actions[key],{main:key==='close'});
-    if(key==='undo' || key==='redo') b.el.dataset.hist=key;
+  }};
+  for(const [key,label] of Object.entries({top:'上から見る',side:'斜めから見る',reset:'この主根を元に戻す'})){
+    if(key==='reset') UIKit.breakRow(panel);
+    UIKit.button(panel,label,actions[key]);
   }
   const dot=new THREE.SphereGeometry(1,12,8);
   const colors=[0xffaa21,0x00eaff,0xff2742].map(color=>new THREE.MeshBasicMaterial({color,depthTest:false,transparent:true,toneMapped:false}));
@@ -141,15 +141,14 @@ const rootEditor=(()=>{
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,finish,true);
   function open(){
     if(view || !tree?.mainRoots?.length)return;
-    TC.close();SK.close();
     view={pos:camera.position.clone(),target:controls.target.clone()};
     choice.options(tree.mainRoots.map(r=>String(r.id+1)));
-    panel.classList.add('on');sync();aim(false);
+    panel.hidden=false;sync();aim(false);
   }
   function close(){
     if(!view)return;
     stopDrag();camera.position.copy(view.pos);controls.target.copy(view.target);controls.update();
-    view=null;markers.clear();handles=[];panel.classList.remove('on');
+    view=null;markers.clear();handles=[];panel.hidden=true;
   }
   return {open,close,sync,get dragging(){ return !!drag; }};
 })();

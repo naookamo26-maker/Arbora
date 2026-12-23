@@ -11,6 +11,7 @@ function stopGrowth(restoreAge=true){
 $('play').disabled=false;
 $('play').onclick=()=>{
   if(playback){ stopGrowth(); schedule(false); return; }
+  modeler.leave();
   const run=playback={end:P.age};
   clearTimeout(pending); buildRun++; meshBuilder.cancel(); busy(false);   // 作りかけの生成があれば捨てる
   $('play').textContent='停止';

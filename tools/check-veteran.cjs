@@ -29,7 +29,7 @@ for(const species of targets){
   for(let j=1;j<old.n;j++) assert.ok(old.kids[old.par[j]].includes(j));
   // 枯れ枝の先に生きた枝や葉を残さない
   for(let j=1;j<old.n;j++) if(old.deadWood.has(old.par[j])) assert.ok(old.deadWood.has(j),species+'の枯れ枝の先');
-  const p=at({age:90}), leaves=leafMatrices(old,p,6);
+  const p=at({age:90}), leaves=leafMatrices(old,p);
   assert.ok(!leaves.some(m=>old.deadWood.has(m.node)));
   for(const i of old.sprouts) if(!old.kids[i].length) assert.ok(leaves.some(m=>m.node===i),species+'の萌芽の葉');
   if(species==='サクラ'||species==='ケヤキ') assert.ok(old.sprouts.size>0 && old.wounds.some(w=>w.decay>.3),species+'の萌芽と空洞');

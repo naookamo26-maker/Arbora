@@ -7,8 +7,9 @@ const PINE_SPRIG_MAX = 36000;   // 松の上限。全景で描く三角形を約
 const BLOOM_PUFF = .7;    // 花の玉の中心どうしの間隔（m）
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
-function leafMatrices(tree, p){
-  if(p.leafAmount===0) return [];
+// density に true を渡すと、小枝を置かずに、置く密さだけを返す（042 の shapeTree が、編集の前後で密さをそろえるのに使う）
+function leafMatrices(tree, p, density=false){
+  if(p.leafAmount===0) return density ? null : [];
   // 配置判定と乱数は編集前と共通。
   const T=tree.leafRest ? {...tree,...tree.leafRest} : tree;
   const R = rng(p.seed * 31 + 5);
@@ -121,9 +122,19 @@ function leafMatrices(tree, p){
   }
   // 枝張りを縮めても花の量は減らさない。樹冠が狭い分だけ花を密にする
   if(blooming && tree.masses) want/=Math.min(1,cherrySpread(p.age));
-  want = Math.min(want, T.young ? (pine ? PINE_SPRIG_MAX : SPRIG_MAX) : 58000);
+  const most = T.young ? (pine ? PINE_SPRIG_MAX : SPRIG_MAX) : 58000;
+  want = Math.min(want, most);
   // 上限を超えるときも途中で打ち切らず、全体を同じ割合で減らす。半分は葉の付く節へ均等に配り、裸の枝を残さない
-  const even = T.young ? 0.5 : 0, perNode = want / Math.max(1, nodes), perRaw = want / Math.max(1e-6, sum);
+  const even = T.young ? 0.5 : 0;
+  let perNode = want / Math.max(1, nodes), perRaw = want / Math.max(1e-6, sum);
+  if (density) return [perNode, perRaw];
+  // 造形で枝や塊を消した・足したときは、残りの葉の密さを編集前と同じにする。描ける数には上限を置く
+  if (tree.leafEven) { perNode *= tree.leafEven[0]; perRaw *= tree.leafEven[1]; }
+  const gainOf = i => T.leafGain?.[i] ?? 1;
+  if (T.leafGain) {
+    let all = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) all += ((1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i)) * gainOf(i);
+    const fit = Math.min(1, 1.4 * most / Math.max(1, all)); perNode *= fit; perRaw *= fit;
+  }
   let k = 0;
   for (let i = 1; i < T.n; i++) {
     if (!isLeafNode(i)) continue;
@@ -134,7 +145,7 @@ function leafMatrices(tree, p){
     // 樹冠全体の枚数制限で萌芽が裸にならないよう、先端に最低一房を残す。
     const tip=T.sprouts?.has(i) && !T.kids[i].length;
     const lone=mass && !T.kids[i].length && T.rad[i]<.02;   // 塊の外に残した枝先にも花束を1つ付ける
-    const raw=Math.max(tip||lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i));
+    const raw=Math.max(tip||lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i))*gainOf(i);
     const per = Math.floor(raw) + (R() < raw % 1 ? 1 : 0);
     for (let m = 0; m < per; m++, k++) {
       const th = k * GOLDEN;
@@ -184,7 +195,6 @@ function leafMatrices(tree, p){
         const q=T.par[i], u=pine ? 0.96*f : f;
         m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);
       }else m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
-      if (p.crown && p.crownS * crownMargin(p.crown, m4.elements[12] / p.crownS, m4.elements[13] / p.crownS, m4.elements[14] / p.crownS) < -1.5) continue;   // 輪郭から大きくはみ出す葉だけ付けない（縁は枝先の葉のままにする）
       if(puffs) m4.puff=puffs.near[i];
       m4.node = i; m4.clump = clumpOf[i]; if(mass) m4.mass=mass.id[i]??-1;
       if(tree.leafRest){
