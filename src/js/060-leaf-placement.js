@@ -84,7 +84,7 @@ function leafMatrices(tree, p){
   const pineTop=pine ? Math.max(1,T.py.reduce((a,b)=>Math.max(a,b),0)) : 1;
   const apex=i=>THREE.MathUtils.smoothstep(T.py[i]/pineTop,0.70,0.94);
   // 小枝の減った古木は、残った小枝が長く茂る
-  const pineFull=pine ? 1+0.18*THREE.MathUtils.smoothstep(p.age,35,65) : 1;
+  const pineFull=pine ? 1+0.18*THREE.MathUtils.smoothstep(p.age,35,65)+0.14*THREE.MathUtils.smoothstep(p.age,70,100) : 1;
   // 房ごとの濃淡。濃く茂る房と、枝の透ける房を混ぜる
   const denseOf=new Map(), pineDense=i=>{
     const id=clumpOf[i];

@@ -726,6 +726,58 @@ function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age,seed){
   }
 }
 
+// 幹の姿勢。低い所で芯が失われた木は、幹が横へ折れて枝が左右に離れて見えるので、寝た区間を起こす。
+// 老木は上への伸びが止まって樹冠が平らになる。細く長く抜け出した梢を縮めて、離れた葉のまとまりを寄せる。
+function posePineTrunk({n,px,py,pz,par,dx,dy,dz},age){
+  const smooth=THREE.MathUtils.smoothstep, rise=smooth(age,8,20), settle=.34*smooth(age,68,95);
+  if(!rise) return;
+  const X=Float64Array.from(px),Y=Float64Array.from(py),Z=Float64Array.from(pz);
+  const peak=Int32Array.from({length:n},(_,i)=>i), score=i=>Y[i]-.15*Math.hypot(X[i],Z[i]), trunk=new Uint8Array(n);
+  let top=0;
+  for(let i=n-1;i>0;i--){ if(score(peak[i])>score(peak[par[i]])) peak[par[i]]=peak[i]; top=Math.max(top,Y[i]); }
+  for(let i=peak[0];i>0;i=par[i]) trunk[i]=1;
+  const LEAN=.62;   // 幹の傾きの下限（高さ÷長さ。鉛直から約52度）
+  for(let i=1;i<n;i++){
+    const q=par[i];
+    let x=X[i]-X[q],y=Y[i]-Y[q],z=Z[i]-Z[q];
+    const l=Math.hypot(x,y,z);
+    if(l>1e-6){
+      if(trunk[i]){
+        const u=y/l, w=rise*(1-smooth(Y[i]/top,.5,.75));
+        if(u<LEAN && w>0){
+          const v=u+(LEAN+.12*(u-LEAN)-u)*w, h=Math.hypot(x,z)||1, k=Math.sqrt(1-v*v)*l/h;
+          x*=k; z*=k; y=v*l;
+        }
+      }
+      const s=1-settle*smooth(Y[i]/top,.55,.8);
+      if(s<1){ x*=s; y*=s; z*=s; }
+      const m=Math.hypot(x,y,z); dx[i]=x/m; dy[i]=y/m; dz[i]=z/m;
+    }
+    px[i]=px[q]+x; py[i]=py[q]+y; pz[i]=pz[q]+z;
+  }
+}
+
+// 折れて終わる松の幹や太い枝。同じ太さのまま平らに切れて見えないよう、折れ口へ向けて脇の枝の太さまで細らせ、枝のない先を短くする。
+function taperPineStubs({par,cont,kids,px,py,pz,rad,broken}){
+  for(const [tip,w] of broken||[]){
+    if(w.snag || rad[tip]<.03) continue;
+    const step=i=>Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]);
+    const end=.3*rad[tip]+.008;
+    let below=-1, d=0;
+    for(let i=tip;par[i]>=0 && d<6;below=i,i=par[i]){
+      if(below>=0 && cont[i]!==below) break;
+      let least=below>=0 ? rad[below] : 0;
+      for(const j of kids[i]) if(j!==below) least=Math.max(least,Math.min(rad[i],rad[j]*1.12));
+      rad[i]=Math.min(rad[i],Math.max(least,end+.045*d));
+      d+=step(i);
+    }
+    const bare=[tip]; let q=par[tip], long=step(tip);
+    while(par[q]>=0 && kids[q].length===1){ bare.push(q); long+=step(q); q=par[q]; }
+    const s=Math.min(1,(3*rad[bare.at(-1)]+.1)/long), [x,y,z]=[px[q],py[q],pz[q]];
+    for(const i of bare){ px[i]=x+(px[i]-x)*s; py[i]=y+(py[i]-y)*s; pz[i]=z+(pz[i]-z)*s; }
+  }
+}
+
 // 幹から出た枝の張り出しを、実物のクロマツの一本立ちに合わせて縮める。樹冠の幅は樹高の0.6〜1.1倍ほどで、
 // 長い枝は下の1〜2本だけ、上の枝ほど短い。葉の付く先端は少ししか縮めないので、縮めた分だけ葉が詰まる。
 // 個体ごとに広がり方を変え、ときどき横に大きく張る木も残す。
@@ -749,7 +801,8 @@ function shortenPineLimbs({n,px,py,pz,par,cont,rad,dx,dy,dz},age,seed){
     span[b]=Math.max(span[b],Math.hypot(X[i]-X[a],Z[i]-Z[a]));
   }
   const pick=rng(seed*97+31), wide=pick(), spread=(.88+.27*pick())*(wide<.12 ? 1.35 : 1);
-  const room=top*spread*(.33+.09*smooth(age,20,60)+.07*smooth(age,60,110)+.09*smooth(age,90,150));
+  // 太い幹が低く残った木は、その太さに見合う高さとみなして枝を長く残す
+  const room=Math.max(top,Math.min(1.2*top,22*rad[0]*smooth(age,55,85)))*spread*(.33+.09*smooth(age,20,60)+.07*smooth(age,60,110)+.09*smooth(age,90,150));
   const roots=[];
   for(let i=1;i<n;i++) if(base[i]===i) roots.push(i);
   roots.sort((a,b)=>span[b]-span[a]);
@@ -811,10 +864,14 @@ function fillPineGaps(tree,age,seed){
   const donors=seen.filter(e=>e.whole && e.span<.42*top && e.nodes.length>12 && e.nodes.length<420);
   if(!donors.length || seen.length<2) return;
   const add=[], step=.075*top;
+  // 老木の樹冠の上半分と、太さのわりに低い木は、枝の間を詰めて長めの枝を挿す。小さな葉の塊が離れて浮いて見えるのを防ぐ
+  const old=smooth(age,70,95), stout=old*smooth(25*tree.rad[0]/top,1.05,1.4);
+  const close=y=>Math.max(stout,old*smooth(y/top,.5,.68));
   const marks=[...seen.map(e=>({y:e.y,a:Math.atan2(e.z,e.x)})),{y:.93*top,a:0,end:true}];
   for(let k=1;k<marks.length;k++){
     const lo=marks[k-1], hi=marks[k], gap=hi.y-Math.max(lo.y,.3*top);
-    const m=Math.floor(gap/step)-1+(gap/step%1>.5 ? 1 : 0), grown=amount*smooth(gap,.09*top,.17*top);
+    const near=close(hi.y), pitch=step*(1-.35*near), rows=gap/pitch;
+    const m=Math.floor(rows)-1+(rows%1>.5 ? 1 : 0), grown=amount*smooth(gap,(.09-.03*near)*top,(.17-.06*near)*top);
     if(m<1 || grown<.05) continue;
     let last=lo.a;
     for(let j=1;j<=m;j++){
@@ -823,12 +880,12 @@ function fillPineGaps(tree,age,seed){
       let at=-1;
       for(const i of trunk) if(i && (at<0 || Math.abs(py[i]-y)<Math.abs(py[at]-y))) at=i;
       if(at<0 || add.some(e=>e.at===at)) continue;
-      const near=donors.slice().sort((a,b)=>Math.abs(a.y-y)-Math.abs(b.y-y)).slice(0,5);
-      const donor=near[Math.floor(pick()*near.length)];
+      const like=donors.slice().sort((a,b)=>Math.abs(a.y-y)-Math.abs(b.y-y)).slice(0,5);
+      const donor=like[Math.floor(pick()*like.length)];
       const turn=last+2.4+.7*(pick()-.5);
       last=turn;
-      const goal=top*(.28-.15*smooth(y/top,.35,.92))*(.75+.5*pick());
-      add.push({at,donor,turn:turn-Math.atan2(donor.z,donor.x),size:Math.min(1.4,goal/donor.span)*(.35+.65*grown)});
+      const goal=top*(.28-.15*smooth(y/top,.35,.92))*(.75+.5*pick())*(1+.35*close(y)*(1-1.6*smooth(y/top,.72,.92)));
+      add.push({at,donor,turn:turn-Math.atan2(donor.z,donor.x),size:Math.min(1.4+.3*close(y),goal/donor.span)*(.35+.65*grown)});
     }
   }
   if(!add.length) return;
