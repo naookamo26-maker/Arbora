@@ -933,7 +933,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       for(let pass=0;pass<2;pass++) relax(pos,.3,local);
     }
   }
-  if(trunk.slim) slimStem(grids,pos,idx,start,blend);
+  if(trunk.slim){ slimStem(grids,pos,idx,start,blend); easeFolds(pos,idx,start,blend,2.4*trunk.rs[0]); }
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -1127,7 +1127,9 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     nor.fill(0,3*v,3*v+3);
   }
   // 樹皮を変位した後に細長い面が折り返す場合だけ、共有辺の両端をならす。
-  if(grids[0].barkName==='sakura') relaxBarkFolds(pos,idx,active,mask);
+  if(trunk.barkName==='sakura') relaxBarkFolds(pos,idx,active,mask);
+  // 枝の間の細い股では、向かい合う面の樹皮どうしがぶつかる。幹の樹皮の段はそのまま残す。
+  if(trunk.slim && forks.length) easeFolds(pos,idx,start,new Set(),Math.min(...forks.map(f=>f.origin.y))-.5*R);
   for(const i of active){
     const a=idx[i],b=idx[i+1],c=idx[i+2];
     A.fromArray(pos,3*a); B.fromArray(pos,3*b); C.fromArray(pos,3*c);
@@ -1302,6 +1304,48 @@ function supportForks(grids,pos,idx,start,blend,upper){
     if(best>0){ v.addScaledVector(move,best).toArray(pos,3*id); blend.add(id); }
   }
   return forks;
+}
+
+// 細い枝が何本も同じ所から出る股では、付け根を太さへ戻すときに隣の枝の面とぶつかり、面が折れ込む。
+// 折れた辺の周りの頂点だけを、隣の平均へ寄せて開く。折れていない面には触れない。
+function easeFolds(pos,idx,start,blend,low){
+  const links=new Map(), edges=[], n=pos.length/3, open=new Map();
+  const near=v=>pos[3*v+1]>low;
+  for(let i=start;i<idx.length;i+=3){
+    const t=[idx[i],idx[i+1],idx[i+2]];
+    if(!t.some(near)) continue;
+    for(let j=0;j<3;j++){
+      const a=t[j], b=t[(j+1)%3], c=t[(j+2)%3];
+      let l=links.get(a); if(!l) links.set(a,l=[]);
+      l.push(b);
+      const key=Math.min(a,b)*n+Math.max(a,b), other=open.get(key);
+      if(other===undefined) open.set(key,c); else edges.push([a,b,c,other]);
+    }
+  }
+  const A=new THREE.Vector3(), B=A.clone(), C=A.clone(), N=A.clone();
+  const face=(a,b,c,out)=>{ A.fromArray(pos,3*a); B.fromArray(pos,3*b).sub(A); C.fromArray(pos,3*c).sub(A); return out.crossVectors(B,C); };
+  const M=A.clone();
+  for(let pass=0;pass<40;pass++){
+    const soft=new Map();
+    for(const [a,b,c,d] of edges){
+      face(a,b,c,N); face(b,a,d,M);
+      if(N.dot(M)>.12*N.length()*M.length()) continue;
+      for(const v of [a,b,c,d]){
+        soft.set(v,.6);
+        if(pass>4) for(const u of links.get(v)||[]) if(!soft.has(u)) soft.set(u,.3);
+      }
+    }
+    if(!soft.size) break;
+    const next=[];
+    for(const [v,w] of soft){
+      const ring=links.get(v);
+      if(!ring || pos[3*v+1]<low) continue;
+      const m=[0,0,0];
+      for(const u of ring) for(let k=0;k<3;k++) m[k]+=pos[3*u+k]/ring.length;
+      next.push(v,...m.map((x,k)=>pos[3*v+k]+(x-pos[3*v+k])*w));
+    }
+    for(let i=0;i<next.length;i+=4){ for(let k=0;k<3;k++) pos[3*next[i]+k]=next[i+1+k]; blend.add(next[i]); }
+  }
 }
 
 // 根張りの上から最初の分かれ目まで、幹の太さを全身の釣り合いで整える。枝の付け根・枝襟・荷重の稜は

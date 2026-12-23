@@ -188,6 +188,7 @@ function generate(p, quick = false){
   if(p.species==='ケヤキ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.05,.12,false);
   if(p.species==='ケヤキ' && !p.crown){
     combLimbs(tree,THREE.MathUtils.smoothstep(p.age,15,60),!!p.sim?.tc);
+    gatherCrown(tree,THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0);
     curveTwigs(tree,p);
   }
   massTwigs(tree,p,src);

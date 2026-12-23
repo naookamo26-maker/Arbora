@@ -1,7 +1,7 @@
 /* Moss assets are shared across generated trees and retained across rebuilds. */
 // 苔の材質。先の4つは樹皮と同じUVで、苔が割れの底から順に広がった樹皮の画像（薄い順）。最後は短い毛
 const MOSS_COVER = [.2,.45,.7,.96];
-const MOSS_MATS = [...MOSS_COVER,0].map(()=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
+const MOSS_MATS = [...MOSS_COVER,0].map(thick=>(thick?scatterPatch:m=>m)(windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false)));
 for(const m of MOSS_MATS)m.userData.faceOffset=-1;
 const mossBladeMat = MOSS_MATS.at(-1);
 const mossDepth = windPatch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide}),false);
@@ -71,7 +71,7 @@ function mossyBarks(map,normal){
 // 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
 const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.95};
 // 苔の付く量の倍率。なめらかなケヤキの樹皮には薄くまばらに付ける
-const MOSS_AMOUNT={keyaki:.74};
+const MOSS_AMOUNT={keyaki:.45};
 const mossHeightCache=new Map();
 function mossBarkField(name,age,assets){
  if(name==='matsu')return assets.height;
