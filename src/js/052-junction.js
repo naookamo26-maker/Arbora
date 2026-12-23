@@ -1369,7 +1369,7 @@ function supportForks(grids,pos,idx,start,blend,upper){
       const depth=envelope-distance;
       if(depth<=0) continue;
       // 隆起の両端で変位の勾配をゼロに近づける。
-      const lift=(trunk.slim ? 0 : .53)*r*Math.tanh(depth/(.53*r))*smooth(depth,0,.18*r);
+      const lift=(trunk.slim ? 0 : trunk.barkName==='sakura' ? .34 : .53)*r*Math.tanh(depth/(.53*r))*smooth(depth,0,.18*r);
       const delta=lift*(1-upper[id])*width*(1-smooth(y,h-r*.7,h+.5*r))*smooth(y,-4*r,-r);
       if(delta>best){best=delta;move.copy(radial);}
     }
