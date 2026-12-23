@@ -34,6 +34,11 @@ for(const species of targets){
   for(const i of old.sprouts) if(!old.kids[i].length) assert.ok(leaves.some(m=>m.node===i),species+'の萌芽の葉');
   if(species==='サクラ'||species==='ケヤキ') assert.ok(old.sprouts.size>0,species+'の萌芽');
   else assert.equal(old.sprouts.size,0);
+  // 桜の幹から出る芽は、花が1〜2房付く短い小枝にとどめる
+  if(species==='サクラ') for(const m of [old,generate(at({seed:5,age:80}))]) for(const i of m.sprouts){
+    let j=i,l=0; for(;m.par[m.par[j]]>=m.liveNodeCount;j=m.par[j]) l+=Math.hypot(...['px','py','pz'].map(k=>m[k][j]-m[k][m.par[j]]));
+    assert.ok(l<.16,`サクラの萌芽が長すぎる（${l.toFixed(2)}m）`);
+  }
   // 空洞は、サクラでは老木に開き、ほかの樹種では150年まで目立たない（根拠は 036-veteran.js の CAVITY_AGES）
   if(species==='サクラ') assert.ok(old.wounds.some(w=>w.decay>.3),'サクラの空洞');
   if(species==='マツ'||species==='スギ') assert.ok(generate(at({age:150})).wounds.every(w=>!w.decay),species+'の空洞は早すぎる');
@@ -47,6 +52,11 @@ for(const species of targets){
     if(copy.growth) growthFns(copy.growth);
     copy.rig=windRigOf(copy);
     const g=woodRenderUV(buildBranches(copy,p));
+    // 風で揺れても、幹から出る芽の付け根が樹皮の上を滑らない
+    for(const i of copy.sprouts){
+      let j=i; while(copy.par[j]>=copy.liveNodeCount) j=copy.par[j];
+      assert.ok(Math.hypot(...copy.swA.slice(3*j,3*j+3),...copy.swB.slice(3*j,3*j+3))<=Math.hypot(...copy.swA.slice(3*copy.par[j],3*copy.par[j]+3),...copy.swB.slice(3*copy.par[j],3*copy.par[j]+3))+1e-6,species+'の萌芽の付け根が滑る');
+    }
     // 頂点の色は、サクラのはがれた内皮の色だけに使う（050-branch-mesh.js）
     assert.ok(!g.hasAttribute('color') || g.userData.junctions?.peel?.added);
     assert.ok(g.index.array.every(i=>i<g.attributes.position.count));

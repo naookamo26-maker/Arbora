@@ -69,9 +69,10 @@ const CAVITY_AGES={ 'サクラ':[40,90], 'ケヤキ':[100,250], 'マツ':[200,45
 // 【推測】以下の割合は、資料が見つからず見た目で決めた（スギの scar だけは、枝の太さが4cmまでという調査に合わせた）。
 // cavity：大きな傷が空洞まで進む割合、base：根元に空洞が開く木の割合、mark：幹に跡が残るか、wither：老いきった木で1年に枯れる側枝の割合、
 // stub：枯れ上がった下枝が残る割合、sprout：傷の縁から芽が出る割合、
-// scar：傷の半径の上限（m）
+// shoot：芽の長さ（最長の1本の下限と幅、残りの下限と幅。m）、scar：傷の半径の上限（m）。
+// サクラの芽は、幹に1〜2輪が小さく付く胴吹き桜の姿に合わせて短くする。長いと、花の付いた枝が幹から生えて見える
 const VETERAN_RATES={
-  'サクラ':{cavity:.4,base:.5,mark:1,wither:.0035,stub:.5,sprout:.55,scar:.2}, 'ケヤキ':{cavity:.4,base:.3,mark:1,wither:.004,stub:.4,sprout:.3,scar:.2},
+  'サクラ':{cavity:.4,base:.5,mark:1,wither:.0035,stub:.5,sprout:.35,shoot:[.07,.07,.04,.05],scar:.2}, 'ケヤキ':{cavity:.4,base:.3,mark:1,wither:.004,stub:.4,sprout:.3,shoot:[.75,.35,.3,.45],scar:.2},
   'マツ':{cavity:.12,base:0,mark:1,wither:.006,stub:.6,sprout:0,scar:.18}, 'スギ':{cavity:.08,base:0,mark:0,wither:0,stub:1,sprout:0,scar:.045}
 };
 function veteranLevel(species,age){
@@ -238,22 +239,25 @@ function agedWood(T,p){
 
   // 傷の縁から出る萌芽。長さの違う数本が、開いてから上へ立ち上がる。
   function sproutCluster(w,side,vigour,R){
-    const count=2+Math.floor(3*R());
+    const [lead,leadVary,rest,restVary]=rates.shoot, short=lead<.2;
+    const count=short ? 1+Math.floor(2*R()) : 2+Math.floor(3*R()), steps=short ? 2 : 4;
     w.bud=count;
     for(let s=0;s<count;s++){
-      const turn=(s%2?-1:1)*(.55+.75*R()), length=(s ? .3+.45*R() : .75+.35*R())*vigour, sway=.5*(R()-.5);
-      if(length<.05) continue;
+      const turn=(s%2?-1:1)*(.55+.75*R()), length=(s ? rest+restVary*R() : lead+leadVary*R())*vigour, sway=.5*(R()-.5);
+      if(length<.03) continue;
       const root=side.clone().multiplyScalar(Math.sin(turn)).addScaledVector(w.axis,(w.axis.y<0?-1:1)*Math.cos(turn)*.8);
       const pt=w.center.clone().addScaledVector(root,.95*w.size).addScaledVector(w.out,.02*w.size);
       const d=root.multiplyScalar(.55).addScaledVector(w.out,.75).normalize();
-      let q=w.node;
-      for(let k=0;k<=4;k++){
+      // 幹の面は骨格の太さから数cmずれるので、芽の根を樹皮の内側から始めて、付け根が浮かないようにする
+      const thick=.0022+.011*length;
+      let q=add(w.node,pt.clone().addScaledVector(w.out,-Math.min(.08,.5*T.rad[w.node])),thick,false,false);
+      for(let k=0;k<=steps;k++){
         if(k){
           d.addScaledVector(side,.22*sway).add(new THREE.Vector3(0,.42,0)).normalize();
-          pt.addScaledVector(d,length/4);
+          pt.addScaledVector(d,length/steps);
         }
-        q=add(q,pt,.0022+.011*length*(1-k/4.6),false,k>0);
-        if(k>=1) sprouts.add(q);
+        q=add(q,pt,thick-.011*length*k/(1.15*steps),false,true);
+        if(k>=(short ? steps : 1)) sprouts.add(q);   // 短い芽は先だけに花や葉を付ける
       }
     }
   }

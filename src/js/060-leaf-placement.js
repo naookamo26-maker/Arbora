@@ -134,7 +134,7 @@ function leafMatrices(tree, p){
     // 樹冠全体の枚数制限で萌芽が裸にならないよう、先端に最低一房を残す。
     const tip=T.sprouts?.has(i) && !T.kids[i].length;
     const lone=mass && !T.kids[i].length && T.rad[i]<.02;   // 塊の外に残した枝先にも花束を1つ付ける
-    const raw=Math.max(tip||lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i));
+    const raw=tip && blooming ? 1 : Math.max(tip||lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i));
     const per = Math.floor(raw) + (R() < raw % 1 ? 1 : 0);
     for (let m = 0; m < per; m++, k++) {
       const th = k * GOLDEN;

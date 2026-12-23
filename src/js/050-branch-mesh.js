@@ -235,8 +235,10 @@ function buildBranches(T, p, {barkStages=false}={}){
     const ca = Math.cos(phi), sa = Math.sin(phi);
     const PA = [], PB = [];
     let along = 0;
+    // 幹の途中から出る芽と枯れ枝は、樹皮から出た長さだけで揺れ幅を決める。幹の芯から数えると、太い幹では付け根ごと数cm滑って見える
+    const buried = s >= (T.liveNodeCount ?? T.n) ? (fresh ? 2 : 1) : 0;
     for (let i = 0; i < pts.length; i++) {
-      if (i) along += pts[i].distanceTo(pts[i-1]);
+      if (i > buried) along += pts[i].distanceTo(pts[i-1]);
       const w = flex * 0.05 * along;
       PA.push([A0[0] + w*ca*dv[0], A0[1] + w*ca*dv[1], A0[2] + w*ca*dv[2]]);
       PB.push([B0[0] + w*sa*dv[0], B0[1] + w*sa*dv[1], B0[2] + w*sa*dv[2]]);
