@@ -64,6 +64,11 @@ function growConifer(p, R0){
   const old = smooth(p.age, 60, 100);
   // 針葉樹は1年に1段ずつ輪生枝をつくる。t 年目の段は、その年の樹高の位置にできる
   const perYear = C.perYear || 1, pw = C.pw ?? 0.85, nbMin = C.nb ? C.nb[0] : 4, nbVar = C.nb ? C.nb[1] - C.nb[0] : 2;
+  // 1本立ちの杉（写真）は、樹冠の幅が樹高の約半分で下ほど広く、輪郭はこぶ状の塊が重なってでこぼこする。
+  // 向きと高さでゆっくり変わる波で、近くの枝をまとめて伸び縮みさせる。
+  const wide = 1 + 0.42 * smooth(p.age, 6, 45), lumpy = C.lump ? C.lump * smooth(p.age, 12, 70) : 0, lumpH = 0.55 + 0.055 * span;
+  const ph = [1, 2, 3].map(k => rng(p.seed * 613 + k * 97)() * Math.PI * 2);
+  const lobe = (az, y) => (Math.sin(2 * az + 1.3 * y / lumpH + ph[0]) + Math.sin(3 * az - 1.7 * y / lumpH + ph[1]) + 0.8 * Math.sin(az + 0.6 * y / lumpH + ph[2])) / 2;
   const eTop = C.eTop ?? 0.5, eSlope = C.eSlope ?? 0.68, droopK = C.droop ?? 0.35;
   for (let t = 1; t < p.age; t++) for (let u = 0; u < perYear; u++) {
     R = rng(p.seed * 7919 + t * 104729 + u * 7307);           // 段ごとに乱数を分け、樹齢を変えても同じ段は同じ形を保つ
@@ -81,7 +86,7 @@ function growConifer(p, R0){
     let recorded=false;
     const ti = Math.min(trunk.length - 1, Math.round(y / seg));
     const rel = (p.H - y) / span;                                  // 1 = 樹冠の下端, 0 = 頂上
-    const L = p.Rb * Math.pow(rel, pw * (1 - 0.12 * old)) * 1.05 * rel / (rel + 0.05 - 0.03 * old) + 0.15
+    const L = p.Rb * wide * Math.pow(rel, (pw + 0.62 * (wide - 1)) * (1 - 0.12 * old)) * 1.05 * rel / (rel + 0.05 - 0.03 * old) + 0.15
       + 0.13 * old * p.Rb * smooth(rel, 0.01, 0.12) * (1 - smooth(rel, 0.12, 0.6));   // 老木の丸い梢   // pw が小さいほど上の方まで太い（円柱寄り）。頂上の近くだけは細くとがらせる
     inner = 0.30 * smooth(rel, 0.15, 0.7) * smooth(p.age, 25, 60);
     const elev = eTop - eSlope * rel + p.tropism;                  // 上:斜め上 / 中:水平 / 下:わずかに下向き
@@ -92,6 +97,7 @@ function growConifer(p, R0){
       const gap = p.veteran==='age' && lost<=p.age ? 0.18 : 0.18 + (0.16 + 0.16 * smooth(rel, 0.45, 1)) * old;
       if (R() < gap * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
       const az = a0 + b * Math.PI * 2 / nb + (R()-0.5) * 0.7;
+      const swell = lumpy * lobe(az, y);
       const e = elev + (R()-0.5) * 0.25;
       const dir = new THREE.Vector3(Math.cos(e)*Math.cos(az), Math.sin(e), Math.cos(e)*Math.sin(az));
       if((prune || lost<=p.age) && !recorded){
@@ -109,7 +115,7 @@ function growConifer(p, R0){
       }
       // 同じ段の枝も付く高さをずらし、樹冠の輪郭が段々にならないようにする
       const node = b ? THREE.MathUtils.clamp(ti + Math.round((R()-0.5) * 5), 1, trunk.length - 1) : ti;
-      grow(trunk[node], dir, L * (0.72 - 0.17 * old + (0.56 + 0.34 * old) * R() * (0.5 + p.rough)), 0.12 + rel * droopK, 0.30 + 0.65 * rel, 0);
+      grow(trunk[node], dir, L * (0.72 - 0.17 * old + (0.56 + 0.34 * old) * R() * (0.5 + p.rough)) * (1 + swell), 0.12 + rel * droopK, (C.rise ? C.rise[0] + C.rise[1] * rel : 0.30 + 0.65 * rel), 0);
     }
   }
   return T;
