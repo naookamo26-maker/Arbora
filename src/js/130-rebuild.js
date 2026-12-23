@@ -125,7 +125,7 @@ async function rebuild(){
     const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', woodTris],['苔の三角形',mossTris],['葉・花の三角形',canopyTris],['葉・花の三角形（遠景）',shown ? canopyAt(4) : 0], [P.species==='サクラ' && P.blossom ? '花の小枝' : '葉の小枝', shown ? lc : 0], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', genTime], ['別スレッド', meshWorkerInfo.status]];
     if(tree.wounds){
       rows.push(['枯れ枝',tree.wounds.filter(w=>w.dry).length+witheredLimbs(tree)+' 本'],
-        ['空洞',marks.filter(w=>w.depth>.3*w.size).length+' か所'],['傷の周囲の萌芽',tree.wounds.reduce((n,w)=>n+Number(w.bud||0),0)+' 本']);
+        ['空洞',marks.filter(w=>w.depth>.3*w.size).length+' か所']);
     }
     if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
     $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
