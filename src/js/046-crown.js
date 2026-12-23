@@ -206,7 +206,8 @@ function poiseCherry(T,p){
 // ケヤキの老木で、周りの枝先からぽつんと飛び出した長い枝を、樹冠の輪郭の近くまで縮める。続きの枝が途中で落ち、
 // 1本だけ伸び残ると、葉の少ない枝が扇形から突き出して見える。分かれ目から見た方角ごとに、枝先の届く距離の目安を求め、
 // それを大きく超える分だけを滑らかに詰める。細枝は形を変えず、付け根と一緒に動かす。
-function gatherCrown(T,amount,forkH){
+// keep：縮めたあとも各区間に残す、元の長さの割合。0より大きいと、節が重なったり枝が折り返したりしない
+function gatherCrown(T,amount,forkH,keep=0){
   if(!amount) return;
   const {n,px,py,pz,par,dx,dy,dz,kids,rad}=T, smooth=THREE.MathUtils.smoothstep;
   let fork=0;
@@ -253,6 +254,13 @@ function gatherCrown(T,amount,forkH){
     const k=own && s>.85 ? amount*((.85+.22*(1-Math.exp(-(s-.85)/.22)))/s-1) : 0;
     const pull=[x*k,y*k,z*k];
     for(let j=0;j<3;j++) move[3*i+j]=move[3*q+j]+own*(pull[j]-move[3*q+j]);
+  }
+  const want=move.slice();
+  if(keep) for(let i=1;i<n;i++){
+    const q=par[i], o=[px[i]-px[q],py[i]-py[q],pz[i]-pz[q]], l=Math.hypot(...o); if(l<1e-6) continue;
+    // 親を直した分も受け継ぐよう、区間の差分で比べる
+    const d=o.map((v,j)=>v+want[3*i+j]-want[3*q+j]), along=(d[0]*o[0]+d[1]*o[1]+d[2]*o[2])/l, add=Math.max(0,keep*l-along)/l;
+    for(let j=0;j<3;j++) move[3*i+j]=move[3*q+j]+d[j]-o[j]+o[j]*add;
   }
   for(let i=1;i<n;i++){ px[i]+=move[3*i]; py[i]+=move[3*i+1]; pz[i]+=move[3*i+2]; }
   for(let i=1;i<n;i++){
