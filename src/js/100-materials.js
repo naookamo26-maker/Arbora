@@ -20,9 +20,19 @@ const bark2Name = () => {
 // External image sets are asynchronously decoded and cached as linear/sRGB canvases.
 // The original procedural height field and geometry are independent of this material.
 const imageBarkPending=new Map(), imageBarkFallback=new Set();
-function loadBarkCanvas(file){
+// 回線が遅いときや、木の計算で画面の処理が詰まっているときは、読み込みに何十秒もかかる。短い時間で打ち切らず、失敗したら少し待ってやり直す
+async function loadBarkCanvas(file){
+  for(let attempt=0;;attempt++){
+    try{ return await readBarkCanvas(file); }
+    catch(err){
+      if(attempt===3) throw err;
+      await new Promise(done=>setTimeout(done,1000*3**attempt));
+    }
+  }
+}
+function readBarkCanvas(file){
   return new Promise((resolve,reject)=>{
-    const img=new Image(), timer=setTimeout(()=>reject(new Error('Bark image load timeout: '+file)),12000);
+    const img=new Image(), timer=setTimeout(()=>reject(new Error('Bark image load timeout: '+file)),90000);
     img.onload=()=>{
       clearTimeout(timer);
       try{
@@ -85,7 +95,7 @@ function imageBarkGet(name){
       return null;
     }).then(value=>{
       bark2Cache[name]=value;imageBarkPending.delete(name);
-      if(bark2Name()===name){MAT.key='';applyTextures();if(imageBarkFallback.has(name)) $('msg').textContent='画像樹皮を読み込めなかったため、従来の材質を表示しています。';}
+      if(bark2Name()===name){MAT.key='';applyTextures();if(imageBarkFallback.has(name)) $('msg').textContent='樹皮の画像を読み込めなかったため、簡易な樹皮で表示しています。通信を確かめて、ページを開き直してください。';}
     });
     imageBarkPending.set(name,job);
   }

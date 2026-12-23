@@ -118,8 +118,24 @@ function seatBranches(chains, pos, uvs, idx, start, tile){
     if(steps.length){
       const inside=j=>{ const o=3*(c.base+j); return within(tris,[pos[o],pos[o+1],pos[o+2]],c); };
       let any=false; for(let j=0;j<c.S1-1 && !any;j++) any=inside(j);
-      if(!any) pull(middle(0));
+      if(!any){ pull(middle(0)); return; }
     }
+    // 剪定の跡の短い枝は、向きに延ばすだけでは届かないことがある。親も細い枝のとき、その管は付け根を延ばした所で平たくつぶれたり、口が開いていたりして、内と外を取り違える。
+    // 枝の辺が親の面を一度も横切らなければ離れているので、いちばん近い面の上へ付け根の中心を置く
+    const crosses=(i,j)=>{
+      const a=3*(c.base+i), b=3*(c.base+j), d=[0,1,2].map(k=>pos[b+k]-pos[a+k]), l=Math.hypot(...d);
+      if(l<1e-7) return false;
+      const hit=cast(tris,pos[a],pos[a+1],pos[a+2],d[0]/l,d[1]/l,d[2]/l);
+      return hit!==null && Math.abs(hit)<=l;
+    };
+    let joined=false;
+    for(let i=0;i<=c.last && !joined;i++) for(let j=0;j<c.S1-1 && !joined;j++)
+      joined=crosses(i*c.S1+j,i*c.S1+j+1) || (i<c.last && crosses(i*c.S1+j,(i+1)*c.S1+j));
+    const center=middle(0);
+    if(joined || (!c.parent && within(tris,center,c))) return;     // 太い幹の中に埋まった小枝は、外から見えないのでそのまま
+    closest(tris,center);
+    for(let j=0;j<c.S1;j++) for(let k=0;k<3;k++) pos[3*(c.base+j)+k]+=best3.getComponent(k)-center[k];
+    moved+=c.S1-1;
   });
   return moved;
 }
