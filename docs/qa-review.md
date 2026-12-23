@@ -1,0 +1,153 @@
+# 開発用 AI 品質検証 API (v2)
+
+Arbora の生成・材質・レンダリング・木部メッシュ検査を同じ入口から呼び出すための開発専用ツール。
+AI が個体の比較を繰り返すたびに専用の JavaScript や撮影コードを書き直す必要を減らす。
+**通常版・配布用オフライン版には API を含めない。** 生成アルゴリズムや素材、既存 UI の変更はない。
+
+## 実行
+
+Node.js 18 以上、Python 3、デスクトップ版 Edge（または Chrome）を使用する。
+QA のみ Playwright Core が必要。通常ビルド依存には追加しない。
+
+```sh
+npm ci
+npm install --no-save --package-lock=false playwright-core@1.56.1
+python3 tools/build-qa.py
+node tools/qa-review.cjs tools/qa-review-example.json dist/qa-before
+```
+
+Windows では Python が `py -3` の場合は `py -3 -X utf8 tools/build-qa.py`。
+Chrome を使う場合は環境変数 `ARBORA_QA_BROWSER=chrome` を指定する（既定は msedge）。
+QA ページは既存のビルド処理から dist/arbora-qa.html に別途作り、外部通信は CLI で遮断する。
+通常版のビルドや保存データ、API キーには影響しない。
+
+## 前後比較
+
+変更前の report.json を保持し、変更後に同じケース定義で再ビルド・実行する。
+
+```sh
+python3 tools/build-qa.py
+node tools/qa-review.cjs tools/qa-review-example.json dist/qa-after dist/qa-before/report.json
+```
+
+前回の ID、樹種、シード、樹齢、指定パラメータ、ビューが一致することを検査し、前回のカメラ座標・画角・解像度を再利用する。
+光・樹形の有効パラメータは report.json の effectiveParams に残り、変更されたキーは parameterDiff に記録する。
+比較対象の意図に応じて、hdri / envLight / hdriBg / shadows 等を明示して固定する。
+delta は樹高・幅・幹径・頂点ではなく節点数・小枝数・木部と苔の三角形数の差。
+元の樹形の自動フレーミングは比較時に使わない（形が変わってもカメラが移動しない）。
+
+### ケースとビュー
+
+tools/qa-review-example.json をコピーし、cases を変更する。views は個体ごとに上書き可能。
+数値だけを一括で取得する場合は `"views": []`。後から対象個体だけ撮影できる。
+角度はラジアン、座標は m (Y-up)、画像サイズは 256〜2048 px。
+
+- full：全体・葉/花あり（生成時に有効の場合）
+- wood：全体・葉/花なし
+- root：根元の接写、樹皮と苔あり
+- root-wide：地表に出ている根を広く収める
+- clay / clay-wide：根元の無地（苔を除き、樹皮 Normal/AO 等も外す）
+- wire：根元の無地＋ワイヤー
+- 任意の位置は `"pose":{"position":[3,2,5],"target":[0,1,0],"fov":40}` をビューに指定。
+
+params は公開した小さな許可リストのみ。breakage, veteran, blossom, roots, leaves, mossEnabled,
+groundRelief, rootExpose, rootThick, mossHeight, mossDensity, trunkForm, pruneYear, hdri, hdriBg,
+envLight, shadows。風・落花・人型は品質比較のため固定でオフ。
+
+### 結果
+
+個体別PNGと report.json（バージョン・ビルドの Git コミット/dirty 状態・HTML SHA256、
+有効な設定、生成時間、GPU 情報、Worker 状態、三角形数、非有限値・不正インデックス、
+極小面と符号付き UV 面積の生の件数、面積分布、主根の数値、素材・通信状況）。
+画像を直接モデルのコンテキストへ渡すのは必要な個体だけにする。
+
+- status=ok は実行成功・通信なし・致命的な数値不正なしを示す。造形上の合格判定ではない。
+- 極小面・UV 面積の生の件数は、既存の接合や苔用 UV の用途も含む比較指標。合否閾値にはしない。
+  正式な木部密度・UV 検査は引き続き npm run check:quality を使用する。
+- 主根は地表からの中心線相対高、半径、中心＋半径による上面近似、末端1/4の上昇量、
+  外側の露出推定・再露出回数・上向き角を返す。これは**主根の骨格の近似**であり、
+  側根・メッシュの干渉や空洞・見た目の品質は自動判定しない。岩モードでは相対高を返さない。
+- ケース単位の失敗は記録して残りを続行する。いずれかの失敗で終了コード 1。
+- MCP は未実装。今はローカルのバッチとブラウザ内 API が共通入口。必要になれば同じ契約を薄く包む。
+
+## 外部 AI 用の呼び出し
+
+専用ページにのみ `window.arboraQA` がある。操作は1件ずつ await する。
+
+```js
+await window.arboraQA.generate({species:'ケヤキ',seed:12,age:50});
+const report = window.arboraQA.report();
+const shot = await window.arboraQA.capture({view:'root-wide',angle:0.57});
+```
+
+capture は PNG の data URL と実際のカメラ姿勢を返す。CLI は PNG をファイルに保存する。
+UI の履歴・自動保存・最初の自動生成は QA ページで起動しない。開発者用の一時ページであって、
+既存編集中の木の編集APIではない。
+
+## v2 で画像の位置から調べる
+
+v1 のケース、ビュー順、固定カメラ、比較用 report.json はそのまま使える。
+ブラウザの version は 2、共通レポートの schema は 1。CLI は v1 ページも受け付ける。
+追加計測を使うときは先に QA ページを再ビルドする。
+次の例では、上記の qa-before に v1 の例とその PNG が残っているものとする。
+
+```sh
+python3 tools/build-qa.py
+node tools/qa-review.cjs tools/qa-inspect-example.json dist/qa-v2 dist/qa-before/report.json
+node tools/check-qa-inspect.cjs dist/qa-v2/report.json dist/qa-before/report.json
+```
+
+比較基準なしなら2行目の最後の引数を省略する。3行目は同一の描画環境で
+4樹種の例を検証する回帰テスト。視点・PNG バイト列・部位・空振り・主根の数値を確認する。
+GPU やブラウザが変わると PNG は変わり得る。基準と出力には別々のディレクトリを使う。
+
+単独の設定ファイル例。CLI の第1引数に指定して実行する。
+座標例は #132 の形状に合わせている。樹形が変わったときは新しい基準画像を確認し、同じ部位を指すように pixels を選び直す。
+
+```json
+{
+  "cases": [{"id":"keyaki-12-50","species":"ケヤキ","seed":12,"age":50}],
+  "views": [{"view":"root-wide","angle":0.57,"pixels":[[650,447],[485,514]],"meters":["roots","cost"]}]
+}
+```
+
+出力は `cases[].views[]` の file、pose、captureId、picks、pickMs、diagnostics。
+pixels は PNG 左上が [0,0] の整数座標で1ビュー64点まで。右端は width−1。
+縮小表示した画像では原寸座標に戻す。空は hit=false。範囲外・未知の計測名はエラー。
+ピクセル数に応じてレイ判定時間が増える。meters、pixels を省けば追加走査を実行しない。
+ブラウザでは、上の capture の直後に次のように呼ぶ。
+
+```js
+const point = window.arboraQA.inspect(shot.captureId, 650, 447);
+const details = window.arboraQA.diagnose(['structure','roots','materials','cost']);
+```
+
+- 最新の成功した撮影だけが有効。次の生成・撮影で旧 ID は失効する。
+  ID はページ内の連番。別ケース、別年齢、別ビルドで同じ番号の源が同じとは限らない。
+- 各点の position（m、Y-up）、面の幾何法線、UV、面積、face、材質スロットは
+  カメラから画素中央へのレイと、表示対象の三角形の最前交点から求める。
+  輪郭のアンチエイリアス、ワイヤーの線、陰影、法線マップや描画用シェーダーの効果は含まない。
+  aboveGroundM は**当たった表面**の相対高。根が浮いた距離は断面下端で調べる。
+- 木部は生成時に頂点へ鎖の開始節または根 ID と断面番号を記録。
+  3頂点が同じ由来の場合だけ chain / root を返す。owner の正値は開始節+1、
+  負値は −根ID−1、0 は不明。row=-1 は補間点。混在面は unknown/mixed とし、近傍 ID を割り当てない。
+  order が無い樹種では null。forkDepth は幹から親の継続先を外れた回数。
+- 全景の葉・花・針葉は LOD 3 の小枝インスタンス単位。id、配置元の node、cluster、軸、縮尺を返す。
+  簡略化で複数の花や葉が一面になり得る。個々の花弁や針の ID は未計測。
+  苔・地面・岩はオブジェクトと面まで。指定条件は case、実効値はケースの effectiveParams を参照する。
+
+### 計測値の読み方
+
+| meters | 実測範囲と近似・未計測 |
+|---|---|
+| structure | 骨格の分岐回数別に半径、総延長、最大折れ角・分岐角と半径比を集計。UV 複製を戻した共有頂点の連結成分数も返す。別の殻が重なって接合する場合がある。交差候補は同一25cmセルの半径2cm以上の節球で一部の近縁節を除外。厳密な三角形交差や浮きの判定には使えない。 |
+| roots | 地面の三角形上の高さを補間し、圧縮後に全周が残った根の各断面の頂点で上下端を測定。最高の下端、最後の露出、断面中心の曲がり、相対高の幅、下端が正の連続区間の最長推定長を返す。断面間や穴の空いた接合部は保証しない。全主根と、ほかの露出根のうち最高下端順に20本。個別照会はこの制限なし。岩面の相対高は未計測。 |
+| canopy | 全小枝の配置原点の外接箱、箱内密度、軸の傾きと縮尺。投影原点を8px区画に集めた空隙・偏り・重なりは近似。葉の枚数や衝突率ではない。 |
+| silhouette | 全景の小枝三角形を原寸の画素中心で両面集計。各走査行の左右端に挟まれた範囲での空隙率、被覆画素内の多重被覆率、重心。幹・地面による遮蔽や深度範囲をまたぐ三角形は除外。補助配列は幅×高さ×4バイト。 |
+| materials | 材質別 PBR 設定、画像寸法、反復。木部の面積、表示用タイル幅、相対線密度0.8〜1.25の面積率、面積加重の伸縮比、幹の +V が下を向く面積率、UV 複製数。接合面や木口も含む。色や継ぎ目が自然かは画像で判断する。 |
+| cost | 主描画時の renderer.info、木の属性・索引・インスタンス用配列の重複を除いたバイト数、由来の数値配列サイズ、全小枝を各 LOD で描く場合の三角形数。ピークメモリや GPU 時間は未計測。書き出し前の非有限値・不正索引・極小面の確認まで。実際の LOD 遷移、FBX 出力・再読込は未実行。 |
+
+無い対象には unavailable、計算不能な比率には null を返す。これらの値や status から美観や樹種らしさを自動判定しない。
+計測器を増やす場合は tools/qa-inspect.js の meters に関数を登録する。
+生成元の追跡は tools/build-qa.py が QA HTML の本体と Worker にのみ挿入する。
+挿入位置の件数が変わればビルドが停止するので、元の生成関数と照合し、同一視点で再検証する。
