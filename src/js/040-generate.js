@@ -269,9 +269,17 @@ function shapeYear(p){
     const crown=.13*THREE.MathUtils.smoothstep(p.age,4,20)+.09*THREE.MathUtils.smoothstep(p.age,40,100), axis=new Uint8Array(n);
     const old=THREE.MathUtils.smoothstep(p.age,60,100);   // 老木は残った下枝が太る
     for(let i=0;i>=0;i=cont[i]) axis[i]=1;
+    // 梢の太さは山形県のスギの細り式（相対高と、梢から9/10の高さの直径に対する比）を上限にする。
+    // 枝の太さを足し上げるだけだと、老木の梢が実測の2倍まで太くなる。老木は梢の伸びが止まるので、少し太く残す。
+    const above=y=>{ const x=THREE.MathUtils.clamp(1-y/p.H,.02,1); return ((1.4159*x-2.7159)*x+2.4019)*x; };
+    let base=0; while(cont[base]>=0 && py[base]<.1*p.H) base=cont[base];
+    const limit=y=>rad[base]*above(y)*(1.03+.22*old*THREE.MathUtils.smoothstep(y/p.H,.5,.9));
+    const mature=THREE.MathUtils.smoothstep(p.age,20,50), top=new Float32Array(n).fill(Infinity);
+    for(let i=cont[base];i>=0;i=cont[i]) top[i]=THREE.MathUtils.lerp(rad[i],Math.min(rad[i],limit(py[i])),mature);
     for(let i=1;i<n;i++){
       if(axis[i]) rad[i]*=1-crown*Math.min(1,py[i]/Math.max(1,p.clear))*THREE.MathUtils.smoothstep(p.H-py[i],0,.5*p.H);
       else rad[i]=Math.max(p.twig*.6,Math.min(rad[i],Lm[i]/(125-42*old)+p.twig));
+      rad[i]=Math.max(p.twig*.6,Math.min(rad[i],top[i]));
       rad[i]=Math.min(rad[i],rad[par[i]]);
     }
   }
