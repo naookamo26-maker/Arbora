@@ -571,7 +571,7 @@ function easeRootPaths(roots,R0,strength,creep){
     if(root.y0){
       first=pts.findIndex(v=>Math.hypot(v.x,v.z)>1.3*R0);
       if(first<0) continue;
-      axis=Math.atan2(pts[first].z,pts[first].x); bend=creep ? .42 : .8;
+      axis=Math.atan2(pts[first].z,pts[first].x); bend=creep ? .3 : .8;
     }else if(line){
       const row=root.forkRow ?? line.findIndex(v=>v.distanceToSquared(path[0])<1e-9);
       if(row<0) continue;
@@ -588,13 +588,27 @@ function easeRootPaths(roots,R0,strength,creep){
       const step=Math.hypot(path[i].x-path[i-1].x,path[i].z-path[i-1].z), raw=heading(path[i-1],path[i]);
       run+=step;
       // 裾を離れた所から、幹の太さに合わせた波長で左右へうねらせる。
-      const weave=!creep ? 0 : root.y0 ? .3*THREE.MathUtils.smoothstep(run,.4*R0,2*R0)*Math.sin(run/(1.15*R0)+2.4*root.id) : .2*Math.sin(run/(.9*R0)+1.7*root.id);
+      const weave=!creep ? 0 : root.y0 ? .22*THREE.MathUtils.smoothstep(run,.4*R0,2*R0)*Math.sin(run/(1.15*R0)+2.4*root.id) : .2*Math.sin(run/(.9*R0)+1.7*root.id);
       const goal=bend*Math.tanh((wrap(raw-axis)+weave)/bend);
       turn+=(goal-turn)*(1-Math.exp(-step/(1.1*R0)));
       const to=raw+strength*wrap(axis+turn-raw);
       pts[i].x=pts[i-1].x+step*Math.cos(to); pts[i].z=pts[i-1].z+step*Math.sin(to);
     }
   }
+}
+
+// 進む向きが、それまでで最も振れた向きから limit（ラジアン）だけ戻る所の、経路に沿った距離
+function turnBack(pts,along,first,R0,limit){
+  let turn=0, most=0, least=0, last=null;
+  for(let i=first,q=first;i<pts.length;i++){
+    if(along[i]-along[q]<.5*R0) continue;
+    const a=Math.atan2(pts[i].z-pts[q].z,pts[i].x-pts[q].x);
+    if(last!==null) turn+=Math.atan2(Math.sin(a-last),Math.cos(a-last));
+    most=Math.max(most,turn); least=Math.min(least,turn);
+    if(Math.max(most-turn,turn-least)>limit && Math.min(most-turn,turn-least)<Math.max(most-turn,turn-least) && along[i]-along[first]>2.5*R0) return along[i];
+    last=a; q=i;
+  }
+  return Infinity;
 }
 
 // ケヤキの根は、先へ向かって細くなりながら土へ浅く潜る。地表に出ている区間の後ろ側で断面を絞り、背の線を
@@ -635,7 +649,9 @@ function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1,buried=false,creep
       if(first<0 || first>=pts.length || pts[first].y+crest*rs[first]<=0) continue;
       // 裾を離れると早く細くなり、その後は太さをあまり変えずに地表を長く這う。届く距離は根ごとに大きく変える。
       const lot=Math.abs(Math.sin(root.id*12.9898+R0*31)*43758.5453)%1;
-      const reach=R0*(root.y0 ? 3.4+9*lot**1.3 : 2.2+5*lot), near=R0*(root.y0 ? .7 : .4);
+      let reach=R0*(root.y0 ? 3.4+9*lot**1.3 : 2.2+5*lot); const near=R0*(root.y0 ? .7 : .4);
+      // うねりが反対へ大きく戻る主根は、戻る所で土へ入れる。奥へ折れた先だけが見えると、低い向きからは棒が立って見える。
+      if(root.y0) reach=Math.min(reach,turnBack(pts,along,first,R0,.42)-along[first]);
       const r0=rs[first], top=pts[first].y+crest*r0, phase=lot*6.283;
       for(let i=first;i<pts.length;i++){
         const s=along[i]-along[first], t=Math.min(1,s/reach), fall=Math.exp(-s/near);
