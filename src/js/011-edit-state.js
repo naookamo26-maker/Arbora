@@ -2,7 +2,7 @@
 const treeProject = (() => {
   const empty = () => ({
     rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
-    crown:null, useCrown:true, woodSculpt:null
+    limbEdits:[], crownEdits:[], woodSculpt:null
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
   for (const key of Object.keys(empty())) Object.defineProperty(P,key,{
@@ -12,7 +12,7 @@ const treeProject = (() => {
   });
 
   // 保存データの形式。値を増減・変更したら上げる。古い形式のファイルは読み込まない
-  const VERSION=2;
+  const VERSION=4;
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
@@ -33,8 +33,7 @@ const treeProject = (() => {
       edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
-        crown:{enabled:P.useCrown, outline:P.crown},
-        sculpt:P.woodSculpt
+        limbs:P.limbEdits, crown:P.crownEdits, sculpt:P.woodSculpt
       }
     },null,2);
   }
@@ -47,25 +46,41 @@ const treeProject = (() => {
     check(a[0].every(v=>v===0));
     return a;
   }
-  function outline(c){
-    if(c===null) return null;
-    const {n,H,L,R,age}=c;
-    check(Number.isInteger(n) && range(n,2,4096) && range(H,.01,1000) && range(age,1,150));
-    for(const side of [L,R]) check(Array.isArray(side) && side.length===n && side.every(v=>range(v,0,1000)));
-    const result={n,H,L,R,age};
-    result.top=crownTop(result);
-    return result;
+  // 主枝のパスと樹冠の形（042）。知らない項目は捨て、使う値だけを作り直す
+  function triple(a,most){
+    check(Array.isArray(a) && a.length===3 && a.every(v=>range(v,-most,most)));
+    return a.slice();
+  }
+  function limbList(list){
+    check(Array.isArray(list) && list.length<=256);
+    const seen=new Set();
+    return list.map(({seed,id,bend,length,thick,cut})=>{
+      check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(id) && id>=0);
+      check(!seen.has(seed+'-'+id)); seen.add(seed+'-'+id);
+      check(Array.isArray(bend) && bend.length===LIMB_AT.length && range(length,.4,1.8) && range(thick,.4,2.5) && (cut===null || range(cut,0,1)));
+      return {seed,id,bend:bend.map(v=>triple(v,3)),length,thick,cut};
+    });
+  }
+  function crownList(list){
+    check(Array.isArray(list) && list.length<=256);
+    const seen=new Set(), row=(a,n,[min,max])=>{ check(Array.isArray(a) && a.length===n && a.every(v=>range(v,min,max))); return a.slice(); };
+    return list.map(({seed,key,rise,swell,leaf})=>{
+      check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(key) && key>=0 && range(leaf,0,2));
+      check(!seen.has(seed+'-'+key)); seen.add(seed+'-'+key);
+      check(Array.isArray(swell) && swell.length===RINGS);
+      return {seed,key,rise:row(rise,RINGS+2,RISE),swell:swell.map(r=>row(r,SIDES,SWELL)),leaf};
+    });
   }
   function restore(text){
-    const d=JSON.parse(text), base=d?.base, t=d?.edits?.trunk, c=d?.edits?.crown;
+    const d=JSON.parse(text), base=d?.base, t=d?.edits?.trunk;
     check(d?.format==='Arbora' && d.version===VERSION && d.units==='m' && d.axes==='XYZ-Y-up' && d.origin==='root');
-    check(base && layers.has(base.species) && t?.rootLocked===true && c);
+    check(base && layers.has(base.species) && t?.rootLocked===true);
     const edit={rootEdits:d.edits.roots,trunkProfile:t.profile,trunkPins:t.pins,trunkLocal:t.local,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
-      useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled,woodSculpt:d.edits.sculpt??null};
+      useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null};
     for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
-    check(typeof edit.useCrown==='boolean' && typeof edit.useTrunkCurve==='boolean');
+    check(typeof edit.useTrunkCurve==='boolean');
     check(['bend','guide'].includes(edit.trunkCurveMode));
     const points=curve(edit.trunkCurve), rest=curve(edit.trunkCurveRest);
     check(points?.length===rest?.length);
@@ -89,7 +104,6 @@ const treeProject = (() => {
     check(Array.isArray(pins) && pins.length<=9 && new Set(pins).size===pins.length &&
       pins.every(i=>Number.isInteger(i) && i>0 && i<points?.length));
     if(edit.trunkLocal!==null) check(curve(edit.trunkLocal).length===points?.length);
-    edit.crown=outline(edit.crown);
     const sculpt=edit.woodSculpt;
     if(sculpt!==null){
       const {seed,age,strokes}=sculpt;

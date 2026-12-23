@@ -47,7 +47,7 @@ console.log('4樹種・枝折れの再生と無効化 OK');
   // 老松の曲がりは下幹に生じるので、測定点の上に樹頂を置く。
   const make=()=>({n:5,par:[-1,0,1,2,2],order:[0,0,0,1,0],px:[0,0,0,1,0],py:[0,1,2,2,8],pz:[0,0,0,0,0],dx:[],dy:[],dz:[]});
   const p={age:60,seed:7,trunkBend:1};
-  for(const options of [{age:8},{trunkBend:0},{sim:{tc:{}}},{crown:{}}]){
+  for(const options of [{age:8},{trunkBend:0},{sim:{tc:{}}}]){
     const t=make();
     bendOldPine(t,{...p,...options});
     assert.deepEqual(t,make());

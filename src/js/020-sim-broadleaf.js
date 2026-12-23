@@ -135,15 +135,6 @@ function simYear(st, p){
       S[cur + k] = decay * v + A * Math.min(G.occ[up + k], 6);
     }
   }
-  // 輪郭のスケッチ：描いた樹齢の形を、若いうちは相似に小さくして使う（若木が輪郭の外＝暗がりで育たなくなるのを防ぐ）
-  const cK = p.crown ? p.crownK(y) : 1;
-  const cMar = p.crown ? (x, yy, z) => cK * crownMargin(p.crown, x / cK, yy / cK, z / cK) : null;
-  if (p.crown && (!G.cm || Math.abs(G.cmK - cK) > 0.02 * cK)) {
-    G.cm = G.cm || new Float32Array(NX * NY * NZ); G.cmK = cK;
-    const ymax = Math.min(NY, Math.ceil(cK * p.crown.H / G.cs) + 2);
-    for (let b = 0; b < NY; b++) for (let c = 0; c < NZ; c++) for (let a = 0; a < NX; a++)
-      G.cm[(b * NZ + c) * NX + a] = b >= ymax ? -9 : cMar((a + 0.5) * G.cs - G.W, (b + 0.5) * G.cs, (c + 0.5) * G.cs - G.W);
-  }
   // 孤立木：横からの光。各セルから東西南北の4方向へ外まで葉の量を数え、いちばん少ない方向から光が入るとする
   // 葉のある範囲の外では、どれかの方向に葉が無いので 0 になる
   if (p.open > 0) {
@@ -162,18 +153,16 @@ function simYear(st, p){
       }
     }
   }
-  // 輪郭のスケッチ：輪郭は「ここまでなら伸びてよい」という上限として使う。内側を無理に埋めることはせず、
-  // 枝ぶりはシミュレーション（シード）のまま。輪郭の外は外へ行くほどなだらかに暗くし、枝が自然にそれていくようにする
   const Lc = G.L, seen = G.seen, kS = 0.5 * A * p.shadeK;
   const lightAt = k => {
     if (seen[k] === y) return Lc[k];
     seen[k] = y;
     Lc[k] = Math.exp(-p.shadeK * (S[k] + 0.6 * A * Math.min(G.occ[k], 6)));
     if (p.open > 0) { const L0 = Lc[k]; Lc[k] = L0 + (1 - L0) * 0.6 * p.open * Math.exp(-kS * G.side[k]); }
-    if (G.cm) { const m = G.cm[k]; if (m < 0) Lc[k] *= Math.max(0.05, 1 + m * 0.6); }
+
     return Lc[k];
   };
-  const light = (x, yy, z) => { const c = cellOf(G, x, yy, z); return c < 0 ? (G.cm ? 0.05 : 1) : lightAt(c); };
+  const light = (x, yy, z) => { const c = cellOf(G, x, yy, z); return c < 0 ? 1 : lightAt(c); };
   const grad = (x, yy, z, out) => {
     const h = G.cs;
     out[0] = light(x + h, yy, z) - light(x - h, yy, z);
@@ -185,7 +174,7 @@ function simYear(st, p){
   const len = p.inter(y);
   // ケヤキの老木：伸びる長さが年々短くなっても、小枝の入れ替わりは続く。50年を過ぎたら側芽の芽吹きと伸びに下限を設け、
   // 太く育った枝は整理しない（どちらも無いと、100年で枝先が50年の3割に減り、片側の枝が丸ごと消える）
-  const old = p.fountain > 0 && !p.crown ? THREE.MathUtils.smoothstep(y, 48, 62) : 0;
+  const old = p.fountain > 0 ? THREE.MathUtils.smoothstep(y, 48, 62) : 0;
   const grown = old ? 400 - 250 * old : Infinity;
   // 桜と松の老木：伸びは年に数cmまで落ちるが、止まらない（老木の染井吉野の枝の伸びは年5〜10cm）。
   // 下限が無いと、伸びが0へ近づいて枝の入れ替わりが枯れ落ちに追いつかず、130〜150年で木が丸ごと消える
@@ -375,7 +364,7 @@ function simYear(st, p){
 
   // クロマツの樹冠。上部の側芽が芯を追い越すと、次の数年はその延長を優先。
   // 元の次数と親子関係を保ち、枯死・折損した軸は翌年に再評価する。
-  const pine=p.species==='マツ' && !st.tc && !p.crown;
+  const pine=p.species==='マツ' && !st.tc;
   if(pine && y>=27){
     let incumbent=st.pineTip ?? -1;
     while(incumbent>=0 && alive(incumbent) && T.next[incumbent]>=0 && alive(T.next[incumbent]))
@@ -470,13 +459,6 @@ function simYear(st, p){
       // 孤立木の側枝は、樹冠の下端より下へ垂れ下がる手前で伸びを止める（先端の芽を失い、勢いは途中の側枝へ回る）。
       // 横へ曲げて伸ばし続けると、細いまま水平に長く伸びる不自然な枝になるため
       if (ord > 0 && p.open > 0 && uy < 0 && T.py[j] + uy * len < floorH) { if (s === 0) return false; stop = true; break; }
-      // 輪郭のスケッチ：輪郭の外へは伸びない（主幹は輪郭のてっぺんで止まる）
-      if (p.crown) {
-        const nx_ = T.px[j] + ux * len, ny_ = T.py[j] + uy * len, nz_ = T.pz[j] + uz * len;
-        // 止まる位置は枝ごとに少しずつ違う（輪郭を少し越えるものもある）。全部が同じ線でそろうと刈り込んだように見えるため
-        const out = ord === 0 ? ny_ > cK * crownTop(p.crown) : cMar(nx_, ny_, nz_) < -(0.1 + 0.9 * R());
-        if (out) { if (s === 0) return false; stop = true; break; }
-      }
       // ほうき形（ケヤキ）：幹の複数の節から主枝が順番に立ち上がる。
       // 主軸の頂芽はこの高さで止め、すぐ下の節の側芽を必ず付けて、ほぼ同格の主枝に分かれさせる
       // 幹のカーブがあるときは、主軸はカーブの先端まで伸び続け、先端で止まる（分かれ目の高さでは止めない）。

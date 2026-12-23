@@ -11,7 +11,7 @@ const editHistory = (() => {
   const seeds = {};   // 樹種ごとに最近使ったシード（新しい順）
 
   /* ---------- 保存先 ---------- */
-  const KEY = 'arbora.autosave.v1', VERSION = 2;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
+  const KEY = 'arbora.autosave.v1', VERSION = 4;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
   // スマホ（狭い画面）では自動保存しない。大まかな確認用なので、開くたびに最初から
   const store = (() => {
     let ls = null;
@@ -75,16 +75,16 @@ const editHistory = (() => {
   }
   // 幹・主根の編集パネルの「戻す」「やり直す」も同じ履歴を使う
   function go(from, to, label){
-    if (!from.length || TC.dragging || rootEditor.dragging) return;
+    if (!from.length || modeler.dragging) return;
     const { species, seed } = P;
     to.push(cur); cur = from.pop();
     stopGrowth(false);
     treeProject.load(cur);
     // 同じ木の中で戻すあいだは編集パネルを開いたままにする
-    if (P.species !== species || P.seed !== seed) { rootEditor.close(); SK.close(); TC.close(); }
+    if (P.species !== species || P.seed !== seed) { modeler.reset(); }
     lastSeed = P.seed;
     refresh();
-    TC.synced(); SK.synced();
+    modeler.synced();
     schedule(false);   // record では同じ文字列なので積まない
     $('msg').textContent = label;
     store.save(payload());
@@ -108,8 +108,7 @@ const editHistory = (() => {
       return b;
     }));
   }
-  for (const id of ['undo', 'tcundo']) $(id).onclick = back;
-  for (const id of ['redo', 'tcredo']) $(id).onclick = forward;
+  $('undo').onclick = back; $('redo').onclick = forward;
   addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const t = e.target;
@@ -126,9 +125,12 @@ const editHistory = (() => {
   // 主根を個別に編集したシードから離れるときは確かめる（編集はそのシードに残り、戻せば使える）
   function seedLeaving(){
     const from = lastSeed ?? P.seed;
-    const n = (P.rootEdits || []).filter(e => e.seed === from).length;
-    if (!n) return Promise.resolve(true);
-    return UIKit.ask('シード ' + from + ' の木では主根を ' + n + ' 本編集しています。別のシードではこの編集は使われません（シード ' + from + ' に戻せば元どおり使えます）。シードを変えますか？', { ok: '変える' });
+    const here = e => e.seed === from, what = [];
+    if (P.rootEdits.some(here)) what.push('主根');
+    if (P.limbEdits.some(here)) what.push('主枝');
+    if (P.crownEdits.some(here)) what.push('樹冠の形');
+    if (!what.length) return Promise.resolve(true);
+    return UIKit.ask('シード ' + from + ' の木では' + what.join('・') + 'を編集しています。別のシードではこの編集は使われません（シード ' + from + ' に戻せば元どおり使えます）。シードを変えますか？', { ok: '変える' });
   }
   async function changeSeed(x){
     if (x === P.seed) return;
@@ -168,7 +170,7 @@ const editHistory = (() => {
   // 「最初からやり直す」：保存を消して、樹種の初期値に戻す
   async function reset(){
     if (!await UIKit.ask('自動保存を消して、最初の状態に戻しますか？（戻す・やり直すの履歴も消えます）', { ok: '消して戻す', danger: true })) return;
-    store.clear(); SK.discard();
+    store.clear();
     undo.length = redo.length = 0; cur = null; touched = false;
     for (const k of Object.keys(seeds)) delete seeds[k];
     for (const k of Object.keys(SPECIES)) { P.species = k; treeProject.clear(); }
@@ -177,5 +179,6 @@ const editHistory = (() => {
     applyTreeChange(true);
   }
   return { record, amend, start, reset, back, forward, changeSeed, seedSlid, get storage(){ return store.kind; },
+    say(text){ note = text; },   // 木ができたあとに状態バーへ出す文
     takeNote(){ const n = note; note = ''; return n; } };
 })();
