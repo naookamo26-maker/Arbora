@@ -1,28 +1,30 @@
 /* ---------- 造形：画面でつかんで形を直す ----------
-   「造形」モードの本体。幹・枝（パス）、樹冠（全体を包む形）、根の3つの道具を、同じ操作にそろえる。
-   押して選び、丸い点や線をドラッグして動かす。それ以外の所のドラッグは視点の回転のまま。
+   「造形」モードの本体。幹・枝（パス）、切る、樹冠（全体を包む形）、根の4つの道具を切り替える。
+   押して選び、丸い点や線をドラッグして動かす。それ以外の所のドラッグは視点の回転のまま。「切る」だけは、ドラッグで線を引く。
    幹のパスは 155、主根は 156 が受け持ち、ここでは開く・閉じるだけを決める。主枝と樹冠の計算は 042。
    ドラッグ中は、編集前の骨格（shapeBase）に編集を掛け直した枝と、同じだけ動かした葉を簡易表示で見せる。
    離すと本番の生成が始まる。 */
 const modeler=(()=>{
-  const LABEL={branch:'幹・枝',crown:'樹冠',root:'根'};
+  const LABEL={branch:'幹・枝',cut:'切る',crown:'樹冠',root:'根'};
+  const TOUCH=matchMedia('(any-pointer:coarse)').matches, NEAR=TOUCH ? 26 : 18;
   const HINT={
     trunk:'幹の点をドラッグして曲げます。',
     limbs:'主枝を押して選び、点をドラッグして曲げます。',
     twigs:'主枝を押すと、そこから出る枝が表示されます。枝を押して選び、点をドラッグします。',
+    cut:TOUCH ? '指で線を引くと、線に重なった枝をまとめて切ります。枝を1か所だけ押しても切れます。視点は2本の指で回します。赤い点を押すと、切った枝が戻ります。' :
+      'ドラッグで線を引くと、線に重なった枝をまとめて切ります。枝を押すと、その1か所で切ります。視点は右ドラッグで回します。赤い点を押すと、切った枝が戻ります。',
     crown:'線を押して選び、外へ引くとふくらみ、内へ引くとへこみます。横の線は上下にも動きます。上下の端の点で、高さを変えます。',
     root:'主根の先の点を引くと、向きと長さが変わります。黄色い点を引くと、盛り上がりと曲がりが変わります。'
   };
   const COLOR={idle:0xe9f4ff,dim:0x9db4c4,hover:0xffe08a,on:0xff9a2e,cut:0xff5a5a,shell:0x5cb8ff,back:0x5f8fae};
-  const TOUCH=matchMedia('(any-pointer:coarse)').matches, NEAR=TOUCH ? 26 : 18;
-  let open_=false, tool='branch', live=null, drag=null, tap=null, hover=null, limb=null, point=3, loop=null;
+  let open_=false, tool='branch', live=null, drag=null, stroke=null, tap=null, hover=null, limb=null, point=3, loop=null;
   // stage：見せる枝の段階。幹だけ → 主枝 → 選んだ主枝から出る枝
   const look={stage:'trunk',bare:false};
 
   /* ---------- 今の骨格 ---------- */
   // 生成の途中でも、骨格ができた時点で新しい木を編集できるようにする（130 の rebuild から呼ぶ）
   function grown(tree,{matrices,count,wood,top,radius,pack,base}){
-    if(drag) stopDrag(false);
+    stopDrag(false);
     live={ B:tree.shapeBase, tree, pack, top, radius, base, trunkMatrices:matrices.slice(0,wood*16), roots:matrices.slice(wood*16,count*16), Q:shapeMove(tree.shapeBase,P) };
     if(open_) sync();
   }
@@ -38,9 +40,9 @@ const modeler=(()=>{
     for(let l=limbNow();l && l.parent!==null;l=all.find(x=>x.id===l.parent)) line.add(l.parent);
     return all.filter(l=>line.has(l.id) || l.parent===limb || l.parent===(limbNow()?.parent ?? limb));
   }
-  const blank=id=>({seed:P.seed,id,bend:LIMB_AT.map(()=>[0,0,0]),length:1,thick:1,cut:null});
+  const blank=id=>({seed:P.seed,id,bend:LIMB_AT.map(()=>[0,0,0]),length:1,thick:1});
   const limbEdit=id=>P.limbEdits.find(e=>e.seed===P.seed && e.id===id);
-  const plain=e=>e.length===1 && e.thick===1 && e.cut===null && e.bend.every(v=>v.every(x=>!x));
+  const plain=e=>e.length===1 && e.thick===1 && e.bend.every(v=>v.every(x=>!x));
   // 編集は毎回新しい配列に入れ替える（履歴は文字列なので、途中の値が混ざらないように）
   function putLimb(e){
     const rest=P.limbEdits.filter(x=>!(x.seed===P.seed && x.id===e.id));
@@ -67,7 +69,7 @@ const modeler=(()=>{
   dots.renderOrder=999; dots.frustumCulled=false; group.add(dots);
   let handles=[], paths=[];
   const color=new THREE.Color();
-  // paths：{ id, pts:[[x,y,z]…], color, wide（太さの倍率）, face（形の中心。裏側へ回った所を細く暗くする） }
+  // paths：{ id, pts:[[x,y,z]…], color, wide（太さの倍率）, face（形の中心。裏側へ回った所を細く暗くする）, r（枝の太さ。落ちる枝を覆って見せる） }
   function drawPaths(){
     let count=0;
     for(const p of paths) count+=p.pts.length-1;
@@ -83,7 +85,7 @@ const modeler=(()=>{
       const a=p.pts[i-1], b=p.pts[i], d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]];
       if(d[0]**2+d[1]**2+d[2]**2<1e-10) continue;
       const back=p.face && behind(p,a);
-      segmentMatrix(tubes.instanceMatrix.array,k,...a,...d,thin*(p.wide||1)*(back ? .5 : 1));
+      segmentMatrix(tubes.instanceMatrix.array,k,...a,...d,Math.max(1.12*(p.r||0),thin*(p.wide||1)*(back ? .5 : 1)));
       tubes.setColorAt(k++,color.set(back && p.color===COLOR.shell ? COLOR.back : p.color));
     }
     tubes.count=k; tubes.visible=k>0;
@@ -120,15 +122,14 @@ const modeler=(()=>{
         paths.push({id:null,pts,color:COLOR.dim,wide:.8});
       }
       for(const l of limbsShown()){
-        const e=limbEdit(l.id), on=l.id===limb, faint=look.stage==='twigs' && limb!==null && !on && l.parent!==limb;
-        // 根元の枝を切って、枝ごとなくなっているもの
-        if(M.gone?.[l.nodes[0]] && !on) continue;
-        const keep=e?.cut ?? 1, all=l.nodes.map(i=>spot(M,i)), end=l.at.filter(t=>t<=keep+1e-6).length;
-        if(end>1) paths.push({id:l.id,pts:all.slice(0,end),wide:on ? 1.9 : faint ? .8 : 1,color:on ? COLOR.on : hover===l.id ? COLOR.hover : faint ? COLOR.dim : COLOR.idle});
-        if(end<all.length) paths.push({id:l.id,pts:all.slice(Math.max(0,end-1)),wide:on ? 1.9 : 1,color:COLOR.cut});
-        if(on) LIMB_AT.forEach((t,k)=>handles.push({kind:'limb',k,at:along(l,M,t),color:k===point ? 0xffffff : COLOR.on}));
+        const on=l.id===limb, faint=look.stage==='twigs' && limb!==null && !on && l.parent!==limb;
+        // 切った先は出さない
+        const cut=l.nodes.findIndex((i,k)=>k && M.gone?.[i]), end=cut<0 ? l.nodes.length : cut, all=l.nodes.slice(0,end).map(i=>spot(M,i));
+        if(end>1) paths.push({id:l.id,pts:all,wide:on ? 1.9 : faint ? .8 : 1,color:on ? COLOR.on : hover===l.id ? COLOR.hover : faint ? COLOR.dim : COLOR.idle});
+        if(on) LIMB_AT.forEach((t,k)=>t<=l.at[end-1]+1e-6 && handles.push({kind:'limb',k,at:along(l,M,t),color:k===point ? 0xffffff : COLOR.on}));
       }
     }
+    if(M && tool==='cut') cutMarks(M);
     if(M && tool==='crown'){
       const list=shells();
       cage.set(list.map(s=>({shell:s,edit:crownEdit(s.key),color:list.length>1 && s===shellOn() ? 0x8fd0ff : COLOR.shell})));
@@ -164,7 +165,7 @@ const modeler=(()=>{
     const r=canvas.getBoundingClientRect(); let best=null, near=NEAR;
     for(const h of handles){
       const s=screen(h.at,r); if(!s) continue;
-      const d=Math.hypot(s[0]-e.clientX,s[1]-e.clientY)*(h.kind==='knot' && behind({face:h.shell.center},h.at) ? 1.6 : 1);
+      const d=Math.hypot(s[0]-e.clientX,s[1]-e.clientY)*(h.kind==='knot' && behind({face:h.shell.center},h.at) || h.kind==='cut' ? 1.6 : 1);
       if(d<near){ near=d; best=h; }
     }
     return best;
@@ -193,9 +194,144 @@ const modeler=(()=>{
     hover=null; sync();
   }
 
+  /* ---------- 切る ----------
+     枝の1節ずつを画面へ写し、押した所にいちばん近い節か、引いた線と交わる節を切る。奥の枝も切れる */
+  const cutsHere=()=>branchCutsOf(P);
+  function putCuts(cuts){ P.branchCuts=[...P.branchCuts.filter(e=>e.seed!==P.seed),...(cuts.length ? [{seed:P.seed,cuts}] : [])]; }
+  // 足した所を加えた並び。同じ節では根元に近い方を残す
+  function withCuts(list){
+    const all=new Map(cutsHere().map(c=>[cutPlace(c),c]));
+    for(const {i,u} of list){ const c=cutAddress(live.B,i,u), old=all.get(cutPlace(c)); if(!old || c[1]<old[1]) all.set(cutPlace(c),c); }
+    return [...all.values()];
+  }
+  // 節ごとの画面の位置（x・y・奥行き）
+  let flat=null;
+  function project(M){
+    const {n}=live.B, r=canvas.getBoundingClientRect(), key=[...camera.matrixWorld.elements,...camera.projectionMatrix.elements,r.left,r.top,r.width,r.height].join();
+    if(flat?.M===M && flat.key===key) return flat;
+    camera.updateMatrixWorld();
+    const m=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).elements, at=new Float32Array(n*3);
+    for(let i=0;i<n;i++){
+      const x=M.px[i], y=M.py[i], z=M.pz[i], w=m[3]*x+m[7]*y+m[11]*z+m[15];
+      at[3*i]=((m[0]*x+m[4]*y+m[8]*z+m[12])/w+1)/2*r.width+r.left;
+      at[3*i+1]=(1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)/2*r.height+r.top;
+      at[3*i+2]=w;
+    }
+    return flat={M,key,at,size:r.height/2*camera.projectionMatrix.elements[5]};   // size/奥行き：1m の画面での長さ
+  }
+  // 画面の上の割合 u を、枝の上の割合に直す（遠近のぶん）
+  const depthMix=(u,a,b)=>u*a/((1-u)*b+u*a);
+  // 根元近くの幹は切らない（木がなくなる）
+  const rooted=(M,i,u)=>{ const q=live.B.par[i]; return M.rad[i]>.5*M.rad[0] && M.py[q]+(M.py[i]-M.py[q])*u<Math.max(.6,.06*live.top); };
+  function woodAt(e){
+    const M=cutView(), {B}=live, {at,size}=project(M); let best=null, near=TOUCH ? 16 : 7, front=Infinity;
+    for(let i=1;i<B.n;i++){
+      const q=B.par[i], a=3*q, b=3*i;
+      if(M.gone?.[i] || at[a+2]<.05 || at[b+2]<.05) continue;
+      const dx=at[b]-at[a], dy=at[b+1]-at[a+1], u=THREE.MathUtils.clamp(((e.clientX-at[a])*dx+(e.clientY-at[a+1])*dy)/((dx*dx+dy*dy)||1),0,1);
+      const w=at[a+2]+(at[b+2]-at[a+2])*u, d=Math.hypot(at[a]+dx*u-e.clientX,at[a+1]+dy*u-e.clientY)-M.rad[i]*size/w;
+      // 枝の上なら手前の枝、枝の上でなければいちばん近い枝
+      if(d<=0 ? w<front : front===Infinity && d<near){ if(d<=0) front=w; else near=d; best={i,u:depthMix(u,at[a+2],at[b+2])}; }
+    }
+    return best && !rooted(M,best.i,best.u) ? best : null;
+  }
+  function woodAcross(pts){
+    const M=cutView(), {B}=live, {at}=project(M), found=[], off=new Uint8Array(B.n);
+    const box=[Math.min(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1])),Math.max(...pts.map(p=>p[1]))];
+    for(let i=1;i<B.n;i++){
+      const q=B.par[i], a=3*q, b=3*i;
+      if(off[q] || M.gone?.[i]){ off[i]=1; continue; }   // 根元側で切った先
+      const x0=at[a], y0=at[a+1], x1=at[b], y1=at[b+1];
+      if(at[a+2]<.05 || at[b+2]<.05 || Math.max(x0,x1)<box[0] || Math.min(x0,x1)>box[1] || Math.max(y0,y1)<box[2] || Math.min(y0,y1)>box[3]) continue;
+      let u=2;
+      for(let k=1;k<pts.length;k++){
+        const [ax,ay]=pts[k-1], bx=pts[k][0]-ax, by=pts[k][1]-ay, D=(x1-x0)*by-(y1-y0)*bx;
+        if(!D) continue;
+        const s=((ax-x0)*by-(ay-y0)*bx)/D, t=((ax-x0)*(y1-y0)-(ay-y0)*(x1-x0))/D;
+        if(s>=0 && s<=1 && t>=0 && t<=1) u=Math.min(u,s);
+      }
+      if(u>1) continue;
+      u=depthMix(u,at[a+2],at[b+2]);
+      if(!rooted(M,i,u)){ found.push({i,u}); off[i]=1; }
+    }
+    return found;
+  }
+  // 今の骨格は、線を引いている間は変わらないので使い回す
+  let seen=null;
+  function cutView(){
+    const id=[P.limbEdits,P.branchCuts,P.crownEdits];
+    if(seen?.B!==live.B || seen.id.some((x,k)=>x!==id[k])) seen={B:live.B,id,M:now()};
+    return seen.M;
+  }
+  // 切ると落ちる枝を赤く見せる
+  let falling=[];
+  function cutMarks(M){
+    const {B}=live, spots=falling.slice(0,CUT_MAX);
+    if(spots.length){
+      const from=new Map(spots.map(s=>[s.i,s.u])), off=new Uint8Array(B.n), least=spots.length>40 ? .006 : .003;
+      for(let i=1;i<B.n && paths.length<6000;i++){
+        const q=B.par[i], u=from.get(i);
+        if(M.gone?.[i] || (!off[q] && u===undefined)) continue;
+        off[i]=1;
+        if(M.rad[i]<least) continue;
+        const a=spot(M,q), b=spot(M,i);
+        paths.push({id:null,pts:[off[q] ? a : a.map((x,c)=>x+(b[c]-x)*u),b],color:COLOR.cut,r:M.rad[i],wide:.5});
+      }
+    }
+    if(stroke?.pts.length>1){
+      const d=camera.getWorldDirection(new THREE.Vector3()), plane=new THREE.Plane().setFromNormalAndCoplanarPoint(d,controls.target);
+      const line=stroke.pts.map(([clientX,clientY])=>{ aim({clientX,clientY}); return ray.ray.intersectPlane(plane,hit)?.toArray(); }).filter(Boolean);
+      if(line.length>1) paths.push({id:null,pts:line,color:0xffffff,wide:1.2});
+    }
+    // 切った所の点。太い枝から順に見せる
+    if(!stroke) for(const m of cutsHere().map(c=>({c,i:cutNode(B,c)})).filter(m=>m.i>0 && B.rad[m.i]>.012 && !M.gone?.[B.par[m.i]]).sort((a,b)=>B.rad[b.i]-B.rad[a.i]).slice(0,60)){
+      const q=B.par[m.i];
+      handles.push({kind:'cut',cut:m.c,at:M.gone?.[m.i] ? spot(M,q) : spot(M,m.i),color:COLOR.cut});
+    }
+  }
+  function cutNow(list){
+    falling=[];
+    if(!list.length){ redraw(); return; }
+    const cuts=withCuts(list);
+    if(cuts.length>CUT_MAX){ redraw(); K.tell('切った所が多すぎて、これ以上は覚えられません'); return; }
+    putCuts(cuts); preview();
+    commit(list.length>1 ? list.length+' か所で切りました。↶ で戻せます' : '枝を切りました。↶ か赤い点で戻せます');
+  }
+  function cutDown(e){
+    if(stroke){ stroke=null; falling=[]; redraw(); return; }   // 2本目の指が触れたら、線をやめて視点を回す
+    if(e.button!==0) return;
+    stroke={id:e.pointerId,pts:[[e.clientX,e.clientY]],moved:false};
+  }
+  function cutMove(e){
+    if(!stroke){
+      if(e.pointerType==='touch' || e.buttons) return;
+      const h=handleAt(e), at=h ? null : woodAt(e);
+      canvas.style.cursor=h ? 'pointer' : 'crosshair';
+      if(at?.i!==falling[0]?.i || at?.u!==falling[0]?.u){ falling=at ? [at] : []; redraw(cutView()); }
+      return;
+    }
+    if(e.pointerId!==stroke.id) return;
+    const [x,y]=stroke.pts.at(-1);
+    if(Math.hypot(e.clientX-x,e.clientY-y)<(stroke.moved ? 4 : 6)) return;
+    stroke.moved=true;
+    stroke.pts.push([e.clientX,e.clientY]);
+    if(!frame_) frame_=requestAnimationFrame(()=>{ frame_=0; if(stroke){ falling=woodAcross(stroke.pts); redraw(cutView()); } });
+  }
+  function cutUp(e){
+    if(!stroke || e.pointerId!==stroke.id) return;
+    const s=stroke; stroke=null;
+    if(e.type!=='pointerup'){ falling=[]; redraw(); return; }
+    if(s.moved){ s.pts.push([e.clientX,e.clientY]); return cutNow(woodAcross(s.pts)); }
+    const h=handleAt(e);
+    if(h){ putCuts(cutsHere().filter(c=>cutPlace(c)!==cutPlace(h.cut))); preview(); commit('切った枝を戻しました'); return; }
+    const at=woodAt(e);
+    cutNow(at ? [at] : []);
+  }
+
   /* ---------- つかんで動かす ---------- */
   canvas.addEventListener('pointerdown',e=>{
     if(!open_ || tool==='root' || !live || playback) return;
+    if(tool==='cut') return cutDown(e);
     if(drag){ e.stopImmediatePropagation(); return; }
     if(e.button!==0){ tap=null; return; }
     let h=handleAt(e);
@@ -220,6 +356,7 @@ const modeler=(()=>{
   let frame_=0;
   canvas.addEventListener('pointermove',e=>{
     if(!open_ || tool==='root' || !live) return;
+    if(tool==='cut') return cutMove(e);
     if(!drag){
       if(e.pointerType==='touch' || e.buttons) return;
       const h=handleAt(e), next=h ? null : lineAt(e)?.id ?? null;
@@ -286,6 +423,7 @@ const modeler=(()=>{
     if(facing) $('msg').textContent='ここは正面を向いています。視点を回して、横から引いてください';
   }
   function stopDrag(keep){
+    stroke=null; falling=[];
     const d=drag; drag=null; cancelAnimationFrame(frame_); frame_=0;
     controls.enabled=true; canvas.style.cursor='';
     if(d && canvas.hasPointerCapture(d.id)) canvas.releasePointerCapture(d.id);
@@ -295,6 +433,7 @@ const modeler=(()=>{
     return d;
   }
   function finish(e){
+    if(stroke) return cutUp(e);
     if(tap && e.pointerId===tap.id){
       const t=tap; tap=null;
       if(open_ && e.type==='pointerup' && Math.hypot(e.clientX-t.x,e.clientY-t.y)<5) choose(lineAt(e)?.id ?? null);
@@ -339,8 +478,8 @@ const modeler=(()=>{
     tabs.append(tab[id]);
   }
   const hint=K.el('p',{className:'hint'}), pane={};
-  pane.branch=K.el('div',{className:'tool'}); pane.crown=K.el('div',{className:'tool'}); pane.root=rootEditUI;
-  shapeUI.append(tabs,hint,pane.branch,pane.crown,pane.root);
+  pane.branch=K.el('div',{className:'tool'}); pane.crown=K.el('div',{className:'tool'}); pane.cut=K.el('div',{className:'tool'}); pane.root=rootEditUI;
+  shapeUI.append(tabs,hint,pane.branch,pane.cut,pane.crown,pane.root);
   const state={length:100,thick:100,wide:100,high:0,leaf:100}, carry={value:true}, ease={value:true};
   // スライダーは、動かしている間も形を見せる。離したときに1手として残す
   function live_(parent,key,label,min,max,write,step=5,normal=100){
@@ -350,6 +489,7 @@ const modeler=(()=>{
       onDrag:x=>{ if(x===null){ if(from) treePreview.end(false); from=null; return; } if(live){ put(x); preview(); } },
       onChange:x=>{ put(x); from=null; commit(); }});
   }
+  const ctls=[];
   // 幹・枝
   const STAGES={trunk:'幹',limbs:'主枝',twigs:'その先の枝'}, stageTabs=K.el('div',{className:'tools small',role:'group'}), stageTab={};
   stageTabs.setAttribute('aria-label','表示する枝');
@@ -366,18 +506,18 @@ const modeler=(()=>{
     hover=null; sync();
   }
   const branchName=K.el('p',{className:'target'}); pane.branch.append(stageTabs);
-  K.toggle(pane.branch,look,'bare',{label:'葉を隠して編集',onChange:()=>veil()});
+  ctls.push(K.toggle(pane.branch,look,'bare',{label:'葉を隠して編集',onChange:()=>veil()}));
   pane.branch.append(branchName,$('tcpanel'));
   const limbBox=K.el('div'); pane.branch.append(limbBox);
   const eachLimb=f=>putLimb(f({...(limbEdit(limb) || blank(limb))}));
-  const ctls=[live_(limbBox,'length','長さ（%）',40,180,x=>eachLimb(e=>({...e,length:x/100}))),
-    live_(limbBox,'thick','太さ（%）',40,250,x=>eachLimb(e=>({...e,thick:x/100})))];
+  ctls.push(live_(limbBox,'length','長さ（%）',40,180,x=>eachLimb(e=>({...e,length:x/100}))),
+    live_(limbBox,'thick','太さ（%）',40,250,x=>eachLimb(e=>({...e,thick:x/100}))));
   K.toggle(limbBox,carry,'value',{label:'点より先も一緒に動かす'});
-  const cutTip=K.button(limbBox,'選んだ点から先を切る',()=>{ eachLimb(e=>({...e,cut:LIMB_AT[point]})); commit('枝を切りました。「切った枝を戻す」か ↶ で戻せます'); });
-  const cutAll=K.button(limbBox,'枝ごと切る',()=>{ eachLimb(e=>({...e,cut:0})); commit('枝を付け根から切りました。「切った枝を戻す」か ↶ で戻せます'); });
-  const uncut=K.button(limbBox,'切った枝を戻す',()=>{ eachLimb(e=>({...e,cut:null})); commit(); });
-  K.breakRow(limbBox);
   const limbReset=K.button(limbBox,'この枝を元の形に戻す',()=>{ P.limbEdits=P.limbEdits.filter(e=>!(e.seed===P.seed && e.id===limb)); commit(); });
+  // 切る
+  ctls.push(K.toggle(pane.cut,look,'bare',{label:'葉を隠して編集',onChange:()=>veil()}));
+  const cutCount=K.el('p',{className:'target'}); pane.cut.append(cutCount);
+  const cutReset=K.button(pane.cut,'切った枝をすべて戻す',()=>{ putCuts([]); preview(); commit(); });
   // 樹冠
   const crownName=K.el('p',{className:'target'}); pane.crown.append(crownName);
   const loopBox=K.el('div'); pane.crown.append(loopBox);
@@ -406,9 +546,7 @@ const modeler=(()=>{
     limbBox.hidden=!l; $('tcpanel').hidden=look.stage!=='trunk';
     if(l){
       state.length=Math.round((e?.length??1)*100); state.thick=Math.round((e?.thick??1)*100);
-      const cut=e?.cut!=null;
-      uncut.show(cut); cutTip.show(!cut); cutAll.show(!cut); limbReset.show(!!e);
-      cutTip.el.disabled=point===LIMB_AT.length-1;
+      limbReset.show(!!e);
     }
     const s=shellOn(), many=shells().length, c=s && (crownEdit(s.key) || crownBlank(P.seed,s.key));
     crownName.textContent=!live ? '木を作っています…' : (many>1 ? (s.key ? '離れた枝の葉' : '本体の樹冠')+'：' : '')+
@@ -423,24 +561,34 @@ const modeler=(()=>{
       state.leaf=Math.round(c.leaf*100);
       leafCtl.name((P.species==='サクラ' && P.blossom ? '花の量' : '葉の量')+'（%）');
     }
+    cutCount.textContent=!live ? '木を作っています…' : cutsHere().length ? '切った所：'+cutsHere().length+' か所' : 'まだ切っていません';
+    cutReset.show(cutsHere().length>0);
     allReset.show(P.crownEdits.some(e=>e.seed===P.seed));
     for(const c of ctls) c.update();
   }
 
   /* ---------- 開く・閉じる ---------- */
   // 幹・枝を直す間、葉を隠す（表示だけ。130 の leavesVeiled）
-  function veil(){ const on=open_ && tool==='branch' && look.bare; if(on!==leavesVeiled()) veilLeaves(on); }
+  function veil(){ const on=open_ && (tool==='branch' || tool==='cut') && look.bare; if(on!==leavesVeiled()) veilLeaves(on); }
+  // 「切る」では左ドラッグと1本指を線に使い、視点は右ドラッグと2本指で回す
+  const LEFT=controls.mouseButtons.LEFT, RIGHT=controls.mouseButtons.RIGHT, ONE=controls.touches.ONE;
+  function steer(){
+    const on=open_ && tool==='cut';
+    controls.mouseButtons.LEFT=on ? null : LEFT; controls.mouseButtons.RIGHT=on ? THREE.MOUSE.ROTATE : RIGHT; controls.touches.ONE=on ? null : ONE;
+  }
   function sync(){
     if(!open_) return;
     if(limb!==null && live && !limbNow()) limb=null;   // 樹齢などを変えて、選んでいた枝がなくなった
     if(loop && live && !shells().some(s=>s.key===loop.key)) loop=null;
+    if(limb!==null && live && cutView().gone?.[limbNow().nodes[1]]) limb=null;   // 枝ごと切った
+    steer();
     if(tool==='branch' && look.stage==='trunk' && live) TC.open(); else TC.close();
     if(tool==='root') rootEditor.open(live); else rootEditor.close();
     group.visible=tool!=='root';
     veil(); redraw(); panel();
   }
   function use(id){
-    if(drag) stopDrag(false);
+    stopDrag(false);
     tool=id; hover=null; tap=null;
     sync();
   }
@@ -449,13 +597,13 @@ const modeler=(()=>{
     open_=true; use(tool);
   }
   function close(){
-    if(drag) stopDrag(false);
+    stopDrag(false);
     open_=false; hover=null; tap=null; group.visible=false; canvas.style.cursor='';
-    TC.close(); rootEditor.close(); veil();
+    TC.close(); rootEditor.close(); veil(); steer();
   }
   // 樹種・樹齢・シードが変わるとき。選択を外し、新しい骨格ができるまで表示を消す
   function reset(){
-    if(drag) stopDrag(false);
+    stopDrag(false); canvas.style.cursor='';
     limb=null; loop=null; live=null; hover=null;
     TC.close();
     if(open_) sync(); else rootEditor.close();
@@ -468,5 +616,5 @@ const modeler=(()=>{
     // 試作版や検査から、見せたい枝・線を選んだ状態にする
     select(id){ choose(id); },
     get limbs(){ return limbs(); }, get shown(){ return limbsShown(); }, get shells(){ return shells(); }, get handles(){ return handles; }, get paths(){ return paths; },
-    get base(){ return live?.B; }, get dragging(){ return !!drag || TC.dragging || rootEditor.dragging; } };
+    get base(){ return live?.B; }, get dragging(){ return !!drag || !!stroke || TC.dragging || rootEditor.dragging; } };
 })();

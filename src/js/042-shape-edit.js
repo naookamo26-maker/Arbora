@@ -1,11 +1,12 @@
-/* ---------- 手で直した形：主枝のパスと、樹冠の形 ----------
+/* ---------- 手で直した形：主枝のパス、枝を切る所、樹冠の形 ----------
    生成の仕上げ（040 の generate）の最後に、骨格へ掛ける。成長の計算はやり直さないので、直した所以外は動かない。
    画面（157-modeler.js）のドラッグ中も、本番の生成も、API も、同じ shapeMove を使う。
 
-   P.limbEdits：主枝ごとの編集。{ seed, id, bend, length, thick, cut }
+   P.limbEdits：主枝ごとの編集。{ seed, id, bend, length, thick }
      id     枝の番号。広葉樹とマツは成長計算の節の番号（src）、スギは枝の出た年と順番（030 の limb）
      bend   付け根から先まで4つの点（LIMB_AT）のずれ [x,y,z]。枝の長さに対する比なので、樹齢を変えても合う
-     length 長さの倍率、thick 太さの倍率、cut 残す長さの割合（null は切らない、0 は付け根から落とす）
+     length 長さの倍率、thick 太さの倍率
+   P.branchCuts：枝を切る所。{ seed, cuts }。cuts は [番号, 割合, 道順…] の並び（cutAddress）。どの枝のどこでも切れる
    P.crownEdits：樹冠の形の編集。{ seed, key, rise, swell, leaf }
      key は葉のまとまりの番号（crownShells）、rise は下端・5本の輪・上端の高さのずれ（形の高さに対する比）、
      swell は輪と縦の線の交点ごとの半径の倍率、leaf は葉・花の量の倍率 */
@@ -119,17 +120,17 @@ function strayed(B,M,at,gap){
   });
   return free;
 }
-// 葉のまとまりを、すき間で分ける。編集で離した枝は、枝ごとに1つのまとまりにする。戻り値の own は束ごとのまとまりの番号（大きい順。落とした枝の束は -1）
+// 葉のまとまりを、すき間で分ける。編集で離した枝は、枝ごとに1つのまとまりにする。戻り値の own は束ごとのまとまりの番号（大きい順）
 function sprayGroups(B,M){
   const {of,list}=crownSprays(B), m=list.length;
-  const middle=(S,gone)=>{
+  const middle=S=>{
     const at=list.map(()=>[0,0,0,0]);
-    for(let i=1;i<B.n;i++) if(of[i]>=0 && !gone?.[i]){ const a=at[of[i]]; a[0]+=S.px[i]; a[1]+=S.py[i]; a[2]+=S.pz[i]; a[3]++; }
+    for(let i=1;i<B.n;i++) if(of[i]>=0){ const a=at[of[i]]; a[0]+=S.px[i]; a[1]+=S.py[i]; a[2]+=S.pz[i]; a[3]++; }
     for(const a of at) for(let c=0;c<3;c++) a[c]/=a[3]||1;
     return at;
   };
   // つながりは編集前の位置で調べる。1本の枝を離しても、残りの樹冠は分かれない
-  const at=middle(M,M.gone), home=M===B ? at : middle(B);
+  const at=middle(M), home=M===B ? at : middle(B);
   const gap=Math.max(1.1,.13*B.top), up=Int32Array.from({length:m},(_,k)=>k), cells=new Map(), free=strayed(B,M,at,gap);
   const find=k=>{ while(up[k]!==k) k=up[k]=up[up[k]]; return k; };
   const lead=[];
@@ -158,7 +159,7 @@ function sprayGroups(B,M){
     near.set(r,best);
   }
   // 離した枝のまとまりは、その枝の番号で覚える。枝をさらに動かしても、掛けた形の編集が残る
-  return { own:at.map((a,k)=>!a[3] ? -1 : near.get(find(k)) ?? keep.indexOf(find(k))), keys:keep.map(r=>free[r] ? B.key[M.bent[free[r]-1]] : -1) };
+  return { own:at.map((_,k)=>near.get(find(k)) ?? keep.indexOf(find(k))), keys:keep.map(r=>free[r] ? B.key[M.bent[free[r]-1]] : -1) };
 }
 // 高さの割合 t の、輪の並びの上での位置（0：下端、RINGS+1：上端）
 const ringAt=t=>Math.acos(1-2*Math.min(1,Math.max(0,t)))/Math.PI*(RINGS+1);
@@ -180,7 +181,7 @@ function riseAt(rise,t){
 // 樹冠の形の並び。M は主枝の編集まで済んだ骨格。戻り値の group は節ごとの番号（枝先の束の外は -1）
 function crownShells(B,M=B){
   const {of}=crownSprays(B), {own,keys}=sprayGroups(B,M), group=new Int16Array(B.n).fill(-1), sets=[];
-  for(let i=1;i<B.n;i++) if(of[i]>=0 && !M.gone?.[i] && own[of[i]]>=0){ group[i]=own[of[i]]; (sets[group[i]]??=[]).push(i); }
+  for(let i=1;i<B.n;i++) if(of[i]>=0 && own[of[i]]>=0){ group[i]=own[of[i]]; (sets[group[i]]??=[]).push(i); }
   const pick=(a,q)=>a[Math.min(a.length-1,Math.floor(q*a.length))], used=new Set([0,...keys.filter(k=>k>=0)]);
   const shells=sets.map((nodes,k)=>{
     const ys=Float32Array.from(nodes,i=>M.py[i]).sort(), pad=.03*(pick(ys,.99)-pick(ys,.01))+.05;
@@ -225,13 +226,14 @@ const crownEditsOf=p=>(p.crownEdits||[]).filter(e=>e.seed===p.seed && !crownPlai
 /* ---------- 形を動かす ----------
    B は shapeBase の控え。元の配列は変えず、動かした後の位置・太さと、なくなる節（gone）、葉の量（gain）を返す */
 function shapeMove(B,p){
-  const limbs=limbEditsOf(p), crowns=crownEditsOf(p);
-  if(!limbs.length && !crowns.length) return null;
+  const limbs=limbEditsOf(p), crowns=crownEditsOf(p), cuts=branchCutsOf(p);
+  if(!limbs.length && !crowns.length && !cuts.length) return null;
   const {n,par,rad:r0}=B, smooth=THREE.MathUtils.smoothstep;
   const M={ px:B.px.slice(), py:B.py.slice(), pz:B.pz.slice(), rad:r0.slice(), gone:new Uint8Array(n), gain:new Float32Array(n).fill(1), turn:new Map(), cuts:[] };
   const {px,py,pz,rad,gone}=M;
   if(limbs.length) bendLimbs(B,M,limbs);
   if(crowns.length) warpCrown(B,M,crowns,shellsFor(B,limbs,M));
+  if(cuts.length) cutBranches(B,M,cuts);
   // 伸びた枝は支えられるように太くし、親が子より細くならないように根元へ伝える
   const before=new Float32Array(n), after=new Float32Array(n);
   for(let i=n-1;i>0;i--){
@@ -246,7 +248,8 @@ function shapeMove(B,p){
   for(let i=1;i<n;i++) if(py[i]<.25) py[i]=Math.max(py[i],Math.min(B.py[i],.25));
   return M;
 }
-// 樹冠の形は主枝の編集だけで決まる。樹冠をドラッグしている間は、同じ結果を使い回す
+// 樹冠の形は主枝の編集だけで決まる。枝を切っても、残った枝が動かないように形は変えない。
+// 樹冠をドラッグしている間は、同じ結果を使い回す
 function shellsFor(B,limbs,M){
   const id=JSON.stringify(limbs);
   if(B.shellCache?.id!==id) B.shellCache={id,...crownShells(B,M)};
@@ -256,11 +259,11 @@ function shellsFor(B,limbs,M){
 function crownNow(B,p){
   const limbs=limbEditsOf(p), id=JSON.stringify(limbs);
   if(B.shellCache?.id===id) return B.shellCache;
-  return shellsFor(B,limbs,limbs.length ? shapeMove(B,{...p,crownEdits:[]}) : B);
+  return shellsFor(B,limbs,limbs.length ? shapeMove(B,{...p,crownEdits:[],branchCuts:[]}) : B);
 }
 
 function bendLimbs(B,M,edits){
-  const {n,par}=B, {px,py,pz,rad,gone,turn}=M, V=THREE.Vector3, find=new Map();
+  const {n,par}=B, {px,py,pz,rad,turn}=M, V=THREE.Vector3, find=new Map();
   for(let i=1;i<n;i++) if(B.key[i]>=0) find.set(B.key[i],i);
   const jobs=edits.map(e=>({e,start:find.get(e.id)})).filter(j=>j.start!==undefined).sort((a,b)=>a.start-b.start);
   M.bent=jobs.filter(j=>j.e.bend.some(b=>b.some(Boolean))).map(j=>j.start);
@@ -274,7 +277,6 @@ function bendLimbs(B,M,edits){
     const spot=new Int32Array(n).fill(-1);
     for(let k=1;k<m;k++) spot[nodes[k]]=k;
     const root=spot.slice(), v=new V();
-    let kept=0;
     for(let i=start;i<n;i++){
       const own=root[i]>=0;
       if(!own){ spot[i]=spot[par[i]]; if(spot[i]<0) continue; }
@@ -284,10 +286,59 @@ function bendLimbs(B,M,edits){
       px[i]=v.x; py[i]=v.y; pz[i]=v.z;
       turn.set(i,turn.has(i) ? spin[k].clone().multiply(turn.get(i)) : spin[k]);
       if(e.thick!==1) rad[i]*=1+(e.thick-1)*THREE.MathUtils.smoothstep(B.rad[i],.004,.025);
-      if(e.cut!=null && (gone[par[i]] || (own && at[k]>e.cut+1e-6))) gone[i]=1;
-      else if(own) kept=k;
     }
-    if(e.cut!=null) M.cuts.push({node:nodes[kept],stub:kept>0,from:start});
+  }
+}
+
+/* ---------- 枝を切る ----------
+   切る所は、骨格の節 i（親から i までの1節）と、その中の割合で決まる。節は「番号の分かる節から、続きの枝を何節進み、
+   何番目の横枝へ移り…」という道順で覚える。成長計算の番号がある節なら道順は空で、樹齢を変えても同じ所を指す。
+   番号のない枝（スギの横枝、足した枝）は、樹齢を変えて道順がたどれなくなると、その樹齢では切らない */
+const CUT_MAX=4000;
+const branchCutsOf=p=>(p.branchCuts||[]).find(e=>e.seed===p.seed)?.cuts || [];
+const cutPlace=c=>c[0]+':'+c.slice(2).join('.');
+function branchMap(B){
+  if(B.map) return B.map;
+  const {n,par,cont,key}=B, find=new Map([[0,0]]), side=Array.from({length:n},()=>[]), turn=new Int32Array(n);
+  for(let i=1;i<n;i++){
+    if(key[i]>0) find.set(key[i],i);
+    if(cont[par[i]]!==i) turn[i]=side[par[i]].push(i)-1;
+  }
+  return B.map={find,side,turn};
+}
+// 節 i の中の割合 at を、保存する形にする
+function cutAddress(B,i,at){
+  const {turn}=branchMap(B), way=[];
+  let steps=0;
+  while(i>0 && B.key[i]<=0){
+    if(B.cont[B.par[i]]===i) steps++; else { way.unshift(turn[i],steps); steps=0; }
+    i=B.par[i];
+  }
+  if(steps || way.length) way.unshift(steps);
+  return [i>0 ? B.key[i] : 0,+at.toFixed(3),...way];
+}
+function cutNode(B,[id,,...way]){
+  const {find,side}=branchMap(B);
+  let i=find.get(id) ?? -1;
+  for(let k=0;k<way.length && i>=0;k++){
+    if(k%2) i=side[i][way[k]] ?? -1; else for(let s=way[k];s>0 && i>=0;s--) i=B.cont[i];
+  }
+  return i>0 ? i : -1;
+}
+// 切った先の節を落とし、残った端を切った所まで縮める。M.cuts は残った端の節
+function cutBranches(B,M,cuts){
+  const {n,par,cont}=B, {px,py,pz,rad,gone}=M, where=new Map(), end=new Uint8Array(n);
+  for(const c of cuts){ const i=cutNode(B,c); if(i>0) where.set(i,Math.min(c[1],where.get(i) ?? 1)); }
+  for(let i=1;i<n;i++){
+    const q=par[i], u=where.get(i);
+    if(gone[q] || end[q]){ gone[i]=1; continue; }
+    if(u===undefined) continue;
+    const length=Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]), side=cont[q]!==i;
+    // 付け根の近くで切った枝は、短い切り株を残さずに付け根から落とす
+    if(side ? u*length<rad[q]+rad[i] : u<.15){ gone[i]=1; if(!side) M.cuts.push(q); continue; }
+    px[i]=px[q]+(px[i]-px[q])*u; py[i]=py[q]+(py[i]-py[q])*u; pz[i]=pz[q]+(pz[i]-pz[q])*u;
+    if(!side) rad[i]=rad[q]+(rad[i]-rad[q])*u;
+    end[i]=1; M.cuts.push(i);
   }
 }
 
@@ -295,7 +346,7 @@ function bendLimbs(B,M,edits){
    幹は横へ動かさず、樹冠の下では地面へ向かって効きを消す。離れたまとまりがあるときは、それぞれの葉を自分の形に合わせ、
    間をつなぐ枝は、太く短いほど硬いばねとみなして釣り合いを解く（木の形なので、先からと根元からの2回の計算で厳密に解ける） */
 function warpCrown(B,M,edits,{shells,group}){
-  const {n,par}=B, {px,py,pz,gone,gain}=M, smooth=THREE.MathUtils.smoothstep, at=[px,py,pz];
+  const {n,par}=B, {px,py,pz,gain}=M, smooth=THREE.MathUtils.smoothstep, at=[px,py,pz];
   const edit=shells.map(s=>edits.find(e=>e.key===s.key));
   if(!edit.some(Boolean)) return;
   const trunk=[0];
@@ -323,7 +374,6 @@ function warpCrown(B,M,edits,{shells,group}){
   const held=new Float32Array(n), main=new Float32Array(n);
   for(let i=n-1;i>0;i--){ if(group[i]>=0){ held[i]++; if(!group[i]) main[i]++; } held[par[i]]+=held[i]; main[par[i]]+=main[i]; }
   for(let i=1;i<n;i++){
-    if(gone[i]) continue;
     const k=group[i]>=0 ? group[i] : !held[i] || main[i]>=.5*held[i] ? 0 : -1;
     if(k<0) continue;
     const d=pull(i,k); fixed[i]=1;
@@ -370,7 +420,8 @@ function shapeTree(T,p,rest){
   for(let i=0;i<n;i++){ T.px[i]=M.px[i]; T.py[i]=M.py[i]; T.pz[i]=M.pz[i]; T.rad[i]=M.rad[i]; }
   T.leafGain=M.gain; T.home=Int32Array.from({length:n},(_,i)=>i);
   for(const c of M.cuts){
-    if(c.stub){ if(!T.broken) T.broken=new Map(); T.broken.set(c.node,{year:p.age-1,load:4,cut:true}); }
+    // 細い枝先は、切り口を作っても見えないので、ふつうの枝先として閉じる
+    if(T.rad[c]>.005){ if(!T.broken) T.broken=new Map(); T.broken.set(c,{year:p.age-1,load:4,cut:true}); }
   }
   if(M.gone.some(x=>x)){
     const drop=new Uint8Array(T.n);

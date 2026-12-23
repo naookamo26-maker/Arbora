@@ -178,7 +178,7 @@ function buildBranches(T, p, {barkStages=false}={}){
     const wear=T.deadWear?.get(s);   // 枯れ枝の風化（0：枯れた直後、1：樹皮が落ちた銀灰色の木部）
     const endWear=wear??(wound ? THREE.MathUtils.smoothstep(p.age-wound.year,0,12) : 0);
     const cutRadius=rs[rs.length-1];
-    pts.push(last.clone().addScaledVector(dirEnd, fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
+    pts.push(last.clone().addScaledVector(dirEnd, wound?.cut ? cutRadius*0.05 : fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
     // ルートフレア：樹種の強さ × 樹齢で育つ。根元を細かく刻み、地中へ少し埋めて地面との継ぎ目を隠す
     let FL = null;
     if (parent < 0) {
@@ -653,10 +653,10 @@ function buildBranches(T, p, {barkStages=false}={}){
           const m = new THREE.Vector3(nx, ny, nz).multiplyScalar(1 - k).addScaledVector(tn, k).normalize();
           qx = m.x; qy = m.y; qz = m.z;
         }
-        // 折れ口は短く、幹の軸方向にささくれを残す。
+        // 折れ口は短く、幹の軸方向にささくれを残す。手で切った口（042 の cutBranches）は、のこぎりの跡のように平らにする
         const endFace=fracture && i>=pts.length-2;
         if(endFace && i===pts.length-2){
-          const splinter=cutRadius*(0.18*Math.cos(th*3)+0.23*Math.cos(th));
+          const splinter=(wound?.cut ? .06 : 1)*cutRadius*(0.18*Math.cos(th*3)+0.23*Math.cos(th));
           px+=dirEnd.x*splinter; py+=dirEnd.y*splinter; pz+=dirEnd.z*splinter;
         }
         if(endFace && i===pts.length-1){
@@ -707,6 +707,7 @@ function buildBranches(T, p, {barkStages=false}={}){
         const jp = j === seg ? 1 : j + 1, jm = j === 0 ? seg - 1 : j - 1;
         const dT = P3(i, jp).sub(P3(i, jm)), dV = P3(Math.min(nr-1, i+1), j).sub(P3(Math.max(0, i-1), j));
         const n = dT.cross(dV).normalize(); // j が増える向き×上向き＝外向き（巻き順と合わせて確認）
+        if (n.lengthSq() < .5) continue;   // 先端の1点に集まる輪は、隣から求まらないので元の向きのままにする
         const radial = P3(i, j).sub(pts[i]);
         if(n.dot(radial)<0) n.negate();
         const o = (base + i*S1 + j) * 3; nor[o] = n.x; nor[o+1] = n.y; nor[o+2] = n.z;

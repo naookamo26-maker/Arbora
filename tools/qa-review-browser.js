@@ -114,7 +114,7 @@
   // swell は全体で1つの倍率、または下からの5段それぞれの倍率でも書ける
   function fillShape(edits){
     const out={...edits}, still=()=>LIMB_AT.map(()=>[0,0,0]);
-    if(Array.isArray(out.limbs)) out.limbs=out.limbs.map(e=>({seed:P.seed,bend:still(),length:1,thick:1,cut:null,...e}));
+    if(Array.isArray(out.limbs)) out.limbs=out.limbs.map(e=>({seed:P.seed,bend:still(),length:1,thick:1,...e}));
     if(Array.isArray(out.crown)) out.crown=out.crown.map(e=>{
       const full={...crownBlank(P.seed,e.key ?? 0),...e}, rows=Array.isArray(full.swell)?full.swell:Array(RINGS).fill(full.swell);
       full.swell=rows.map(r=>Array.isArray(r)?r:Array(SIDES).fill(r));
