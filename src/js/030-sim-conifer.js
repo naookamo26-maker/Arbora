@@ -29,31 +29,39 @@ function growConifer(p, R0){
   T.storm=new Map();
   T.scars=[];
   let damage;
-  const grow = (from, dir, len, droop, lift, level) => {
-    let j = from, d = dir.clone(), s = 0, k = 0;
+  const smooth = THREE.MathUtils.smoothstep;
+  // sag：枝の途中で下がる角度、rise：先で起き上がる角度（ラジアン）。スギの枝は自重で弓なりに垂れ、先だけ光へ向いて起きる
+  const grow = (from, dir, len, sag, rise, level) => {
+    let j = from, d = dir.clone(), s = 0, k = 0, az = Math.atan2(dir.z, dir.x);
+    const pitch = Math.asin(THREE.MathUtils.clamp(dir.y / dir.length(), -1, 1));
     const steps = Math.max(1, Math.round(len / seg));
     for (let i = 0; i < steps; i++) {
       const tt = i / steps;
-      d.y += -droop * (1 - tt) * 0.06 + lift * tt * tt * 0.08; // 途中で垂れ、先端は少し持ち上がる
-      d.x += (R()-0.5) * 0.1; d.z += (R()-0.5) * 0.1; d.normalize();
+      const e = Math.min(1.35, pitch - sag * smooth(tt, 0, 0.6) + rise * smooth(tt, 0.45, 1)) + (R()-0.5) * 0.12;
+      az += (R()-0.5) * 0.16;
+      d.set(Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
       j = add(T.px[j] + d.x*seg, T.py[j] + d.y*seg, T.pz[j] + d.z*seg, j, d.x, d.y, d.z);
       if(level===0 && damage && i===2 && steps>=5) T.storm.set(j,damage);
       s += seg;
-      const every = 1;
-      if (level < 2 && i % every === 0 && i < steps - 1) {
+      // 幹に近い側は日陰で小枝が枯れ落ち、葉の塊は枝の外側に集まる
+      if (level < 2 && i < steps - 1 && !(level === 0 && steps > 4 && tt < inner)) {
         // 小枝：水平面内で左右に交互に出し、枝全体が平たい棚になるようにする
         const h = new THREE.Vector3(-d.z, 0, d.x).normalize().multiplyScalar(k++ % 2 ? 1 : -1);
         // スギは小枝が四方に立体的に出て、棚にならず円柱状の房になる（flat が大きいほど立体的）
         if (flat > 0) { const up = new THREE.Vector3().crossVectors(d, h).normalize(); h.addScaledVector(up, (R() - 0.5) * 2 * flat).normalize(); }
         const sd = d.clone().multiplyScalar(0.6).add(h); if (flat <= 0) sd.y *= 0.3; sd.normalize();
         const rem = len - s;
-        const f = level === 0 ? 0.45 : 0.6;
+        const f = level === 0 ? 0.5 : 0.65;
         const l2 = Math.min(len * f, rem * 0.9 + 0.25) * (0.55 + 0.45 * R()) * Math.sqrt(p.density);
-        if (l2 > seg * 0.9) grow(j, sd, l2, droop * 0.5, lift * 0.4, level + 1);
+        // 小枝も付け根から垂れ、先で起きる
+        if (l2 > seg * 0.9) grow(j, sd, l2, 0.25 + 0.5 * sag, 0.35 + 0.5 * rise, level + 1);
       }
     }
   };
+  let inner = 0;
   const span = p.H - p.clear;
+  // 老木は梢の伸びが止まって先が丸くなり、枝が抜けて間隔と長さがふぞろいになる（一般的な知識による。資料は未確認）
+  const old = smooth(p.age, 70, 110);
   // 針葉樹は1年に1段ずつ輪生枝をつくる。t 年目の段は、その年の樹高の位置にできる
   const perYear = C.perYear || 1, pw = C.pw ?? 0.85, nbMin = C.nb ? C.nb[0] : 4, nbVar = C.nb ? C.nb[1] - C.nb[0] : 2;
   const eTop = C.eTop ?? 0.5, eSlope = C.eSlope ?? 0.68, droopK = C.droop ?? 0.35;
@@ -73,12 +81,13 @@ function growConifer(p, R0){
     let recorded=false;
     const ti = Math.min(trunk.length - 1, Math.round(y / seg));
     const rel = (p.H - y) / span;                                  // 1 = 樹冠の下端, 0 = 頂上
-    const L = p.Rb * Math.pow(rel, pw) + 0.15;                     // pw が小さいほど上の方まで太い（円柱寄り・頭が丸い）
+    const L = p.Rb * Math.pow(rel, pw * (1 - 0.3 * old)) * 1.05 * rel / (rel + 0.05 - 0.03 * old) + 0.15;   // pw が小さいほど上の方まで太い（円柱寄り）。頂上の近くだけは細くとがらせる
+    inner = 0.30 * smooth(rel, 0.15, 0.7) * smooth(p.age, 25, 60);
     const elev = eTop - eSlope * rel + p.tropism;                  // 上:斜め上 / 中:水平 / 下:わずかに下向き
     const nb = Math.max(perYear > 1 ? 1 : 3, Math.round((nbMin + R() * nbVar) * Math.sqrt(p.density)));
     const a0 = R() * Math.PI * 2;
     for (let b = 0; b < nb; b++) {
-      if (R() < 0.18 * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
+      if (R() < (0.18 + 0.16 * old) * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
       const az = a0 + b * Math.PI * 2 / nb + (R()-0.5) * 0.7;
       const e = elev + (R()-0.5) * 0.25;
       const dir = new THREE.Vector3(Math.cos(e)*Math.cos(az), Math.sin(e), Math.cos(e)*Math.sin(az));
@@ -95,7 +104,9 @@ function growConifer(p, R0){
         const year=t+7;
         if(year<=p.age && stormYear(p.seed,year) && u===0 && b===0) damage={year,load:32};
       }
-      grow(trunk[ti], dir, L * (0.65 + 0.7 * R() * (0.5 + p.rough)), 0.2 + rel * droopK, 0.6, 0);
+      // 同じ段の枝も付く高さをずらし、樹冠の輪郭が段々にならないようにする
+      const node = b ? THREE.MathUtils.clamp(ti + Math.round((R()-0.5) * 5), 1, trunk.length - 1) : ti;
+      grow(trunk[node], dir, L * (0.72 - 0.17 * old + (0.56 + 0.34 * old) * R() * (0.5 + p.rough)), 0.12 + rel * droopK, 0.30 + 0.65 * rel, 0);
     }
   }
   return T;

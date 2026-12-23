@@ -112,19 +112,21 @@ def main():
     peeled, peer = mine > .765, other > .765                               # 外側の片がはがれた所
     deep, deeper = peeled & (below > .62), beside > .62                    # 下の層もはがれた所
     heal = np.where(peeled, .35 + .65 * dice[..., 0], 1)                   # 古いはがれ跡ほど、縁の段が低い
-    curl = np.where(~peeled & peer, np.exp(-edge / .008), 0)               # 残った片の縁は少し反る
+    curl = np.where(~peeled & peer, np.exp(-edge / .010), 0)               # 残った片の縁は浮いて反り、厚みが見える
     rim = np.where(~peeled & peer, np.exp(-edge / .0018), 0) + np.where(peeled & ~deep & deeper, .5 * np.exp(-seam / .0016), 0)
     crack = np.where(~peeled & ~peer, (1 - step(.0002, .0016, edge)) * step(.0, .5, n(7, 6, 27)), 0)
-    shade = np.where(peeled & ~peer, heal * (1 - step(0, .0030, edge)), 0)  # 片の下の影
+    shade = np.where(peeled & ~peer, heal * np.exp(-edge / .0026), 0)      # 浮いた片の下の影。縁から奥へ薄れる
     shade = np.maximum(shade, np.where(deep & ~deeper, .6 * (1 - step(0, .0024, seam)), 0))
     groove = np.maximum(shade, .6 * crack)
     crust = lichen(u, v, 150, 51) * (1 - groove) * np.where(peeled, .15, 1)
     dots = lenticels(4600, 41) * (1 - groove) * np.where(deep, .15, np.where(peeled, .6, 1))
 
     # 高さ（m）
-    height = np.where(peeled, heal * (-.0036 - .0022 * dice[..., 2]), 0) - .0022 * deep - .0016 * crack
-    height = height + curl * .0026 * (.3 + 1.1 * dice[..., 2]) + .0015 * dots
-    height += np.where(deep, .5, 1) * (.00040 * wrinkle + .00022 * grit) + .0011 * n(24, 24, 28) + .0006 * crust * (1 + .8 * grit)
+    height = np.where(peeled, heal * (-.0050 - .0030 * dice[..., 2]), 0) - .0030 * deep - .0026 * crack
+    height = height + curl * .0052 * (.3 + 1.1 * dice[..., 2]) + .0015 * dots
+    height += np.where(deep, .5, 1) * (.00040 * wrinkle + .00022 * grit) + .0016 * n(24, 20, 28) + .0050 * n(9, 6, 33) + .0006 * crust * (1 + .8 * grit)
+
+    blur = lambda a, metres: gaussian_filter(a, metres / METRES * R, mode='wrap')
 
     # 色（sRGB 0〜1）
     t = np.clip(.50 + .16 * (dice[..., 2] - .5) + .20 * big + .20 * mid + .14 * wrinkle + .12 * grit, 0, 1)[..., None]
@@ -134,21 +136,20 @@ def main():
     warm = .5 + .5 * mid + .2 * grit
     layers = [(fresh, np.stack([.505 + .07 * warm, .360 + .06 * warm, .248 + .05 * warm], -1)),
               (.85 * dots, (.590, .455, .330)), (.62 * crust, (.640, .655, .590)),
-              (.40 * rim * (1 - groove), (.60, .56, .50)), (.50 * groove, (.190, .155, .125)),
+              (.40 * rim * (1 - groove), (.60, .56, .50)), (.46 * groove + .30 * np.clip((blur(height, .012) - height) / .008, 0, 1), (.205, .170, .140)),
               (.10 * step(0, .8, -big - .5 * n(6, 3, 29)), (.17, .17, .15))]
     for amount, tone in layers:
         color = color + (np.asarray(tone, np.float32) - color) * amount[..., None]
 
-    blur = lambda a, metres: gaussian_filter(a, metres / METRES * R, mode='wrap')
     sunk = np.clip((blur(height, .006) - height) / .006, 0, 1) * .6 + np.clip((blur(height, .020) - height) / .012, 0, 1) * .4
-    ao = np.clip(1 - .60 * sunk - .28 * groove, .25, 1)
+    ao = np.clip(1 - .85 * sunk - .30 * groove, .18, 1)
     rough = np.clip(.80 + .05 * grit + .10 * groove - .07 * deep + .05 * dots, 0, 1)
 
     # 法線（OpenGL 形式）。画像の上が +V
     pitch = 2 * METRES / R
     dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) / pitch
     dy = (np.roll(height, 1, 0) - np.roll(height, -1, 0)) / pitch
-    normal = np.stack([-dx, -dy, np.ones_like(dx) * 1.15], -1)
+    normal = np.stack([-dx, -dy, np.ones_like(dx) * .85], -1)
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
     shrink = lambda a: a.reshape(SIZE, SCALE, SIZE, SCALE, -1).mean((1, 3))
     normal = shrink(normal)

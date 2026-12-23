@@ -351,7 +351,10 @@ function cedarSprigGeo(){
         const n=Math.round(3+q.len*24);
         for(let i=0;i<n;i++){ const t=(i+.5)/n; needle(q,t,i*2.5133,.048*(1-.3*t**3),.0088,true); }
         strip(q,0,1,.011,.4+k); if(!q.fine) strip(q,0,1,.011,1.97+k);
-      }else if(L===2){ if(!q.fine){ strip(q,0,k?.70:.45,.029,.5+k); strip(q,k?.42:.3,1.04,.025,1.7+k); } }
+      }else if(L===2){   // 幅の広い帯は笹の葉に見えるので、細いひもと、先へ向く針葉の束にする
+        strip(q,0,1.03,q.fine?.017:.021,.5+k);
+        if(!q.fine) for(let i=0;i<2;i++) needle(q,.30+.34*i,.9+k+3.1*i,.15,.012,true);
+      }
       else if(L===3){ if(!q.fine){ const {o,out}=frame(q,.35),e=out(.6+k).multiplyScalar(.034); S.tri(q.at(0).sub(e),o.add(e),q.at(1.08),[.3,0],[.7,.3],[.5,1]); } }
       else if([0,3,4].includes(k) || q===ropes[7]) strip(q,k?-.1:0,k?1.5:1,.075,.4*k);
       if(L<2 && [1,7,13].includes(k)) cones(q,L);

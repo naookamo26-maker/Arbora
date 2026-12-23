@@ -121,7 +121,7 @@ function leafSpan(T, p){
 
 // 松の、針葉の付かない細い枝を除く。古い細枝の先が針葉を失ったまま、枝棚の下で針金のように交差して見えるため。
 // 先に針葉の付く範囲（leafSpan）を決めて木に残し、配置（060）も同じ範囲を使う。針葉を先端だけに付けた長い小枝は、
-// 針葉のない区間を約6割に縮めて、房を枝へ引き寄せる。太い枝と、折れた枝・剪定の切り口は残す
+// 針葉のない区間を4分の3に縮めて、房を枝へ引き寄せる。太い枝と、折れた枝・剪定の切り口は残す
 const BARE_DROP=.012;
 function dropBareTwigs(T,p){
   if(!T.young) return;
@@ -136,7 +136,7 @@ function dropBareTwigs(T,p){
   T.leafy=leafy; T.leafThin=span.thin;
   const X=T.px.slice(), Y=T.py.slice(), Z=T.pz.slice();
   for(let i=1;i<T.n;i++){
-    const q=T.par[i], k=!leafy[i] && !T.broken?.has(i) ? 1-.4*(1-THREE.MathUtils.smoothstep(T.rad[i],.004,.008)) : 1;
+    const q=T.par[i], k=!leafy[i] && !T.broken?.has(i) ? 1-.25*(1-THREE.MathUtils.smoothstep(T.rad[i],.004,.008)) : 1;
     T.px[i]=T.px[q]+k*(X[i]-X[q]); T.py[i]=T.py[q]+k*(Y[i]-Y[q]); T.pz[i]=T.pz[q]+k*(Z[i]-Z[q]);
   }
   dropNodes(T,drop);

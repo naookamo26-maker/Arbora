@@ -176,11 +176,11 @@ function generate(p, quick = false){
   if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
   if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
     clearPineForks(tree);
-    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age);
-    steerPineLimbs(tree); levelPineLimbs(tree,p.age);   // 交差を避けて回した枝が垂れることがあるので、もう一度寝かせる
+    steerPineLimbs(tree);   // 主枝の交差を先に解く。後に回すと、寝かせた枝を避けて樹頂の枝まで大きく倒れることがある
+    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed);
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
-  if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
+  if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); }   // 広げた分だけ細長くなった横枝を太らせる
   if(p.species==='サクラ' && !p.crown && !p.sim?.tc) poiseCherry(tree,p);
   if(p.species==='マツ') dropBareTwigs(tree,p);
   // 桜は手首より細い枝まで丸める。角ばった折れは、花も付かない小枝にだけ残す。
@@ -189,6 +189,7 @@ function generate(p, quick = false){
   if(p.species==='ケヤキ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.05,.12,false);
   if(p.species==='ケヤキ' && !p.crown){
     combLimbs(tree,THREE.MathUtils.smoothstep(p.age,15,60),!!p.sim?.tc);
+    gatherCrown(tree,THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0);
     curveTwigs(tree,p);
   }
   massTwigs(tree,p,src);
@@ -256,6 +257,17 @@ function shapeYear(p){
       rad[i] = Math.max(floor, R0 * f);
     }
     for (let i = 1; i < n; i++) rad[i] = Math.min(rad[i], rad[par[i]]); }
+  // スギの横枝は幹に比べて細い（長さの約125分の1）。太いままだと付け根のふくらみが並び、幹が根元より太く見える。
+  // 幹は枝のない所でも上へ少しずつ細くなり、樹冠の中の太さへ続く。
+  if(p.conifer){
+    const crown=.13*THREE.MathUtils.smoothstep(p.age,4,20)+.09*THREE.MathUtils.smoothstep(p.age,40,100), axis=new Uint8Array(n);
+    for(let i=0;i>=0;i=cont[i]) axis[i]=1;
+    for(let i=1;i<n;i++){
+      if(axis[i]) rad[i]*=1-crown*Math.min(1,py[i]/Math.max(1,p.clear))*THREE.MathUtils.smoothstep(p.H-py[i],0,.5*p.H);
+      else rad[i]=Math.max(p.twig*.6,Math.min(rad[i],Lm[i]/125+p.twig));
+      rad[i]=Math.min(rad[i],rad[par[i]]);
+    }
+  }
   // 成熟したクロマツは古い軸ほど肥大させる。全体の太さ倍率とは独立し、
   // 母枝から先へ滑らかに減衰させ、先端径を維持する。
   if(p.species==='マツ'){

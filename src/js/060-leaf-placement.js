@@ -83,6 +83,14 @@ function leafMatrices(tree, p){
   }
   const pineTop=pine ? Math.max(1,T.py.reduce((a,b)=>Math.max(a,b),0)) : 1;
   const apex=i=>THREE.MathUtils.smoothstep(T.py[i]/pineTop,0.70,0.94);
+  // 小枝の減った古木は、残った小枝が長く茂る
+  const pineFull=pine ? 1+0.18*THREE.MathUtils.smoothstep(p.age,35,65) : 1;
+  // 房ごとの濃淡。濃く茂る房と、枝の透ける房を混ぜる
+  const denseOf=new Map(), pineDense=i=>{
+    const id=clumpOf[i];
+    if(!denseOf.has(id)) denseOf.set(id,.5+1.1*rng(p.seed*37+id)());
+    return denseOf.get(id);
+  };
   const pineLoad=i=>1/Math.sqrt(1+0.22*(shoots.get(clumpOf[i])-1));
   const rawBase = i => isSpur(i) ? spur * (shellOf ? shellOf(i) : 1) * (1 - 0.5 * Math.min(1, T.young[i] / (spurAge * keep + 1))) : (p.leafPer + (T.kids[i].length ? 0 : 1)) * (T.light ? 0.4 + 0.6 * T.light[i] : 1) * (T.young ? Math.max(0.3, 1 - 0.18 * T.young[i]) : 1) * (shellOf ? shellOf(i) : 1) * (T.tips[i] <= 2 ? tipB : tipO);
   // 満開時は、枝が少ない場所（樹冠から突き出た枝など）ほど1節あたりの花を増やし、混み合った場所の分を回す。
@@ -100,7 +108,7 @@ function leafMatrices(tree, p){
   const mass=blooming ? tree.masses : null;
   const full=i=>mass && i<mass.weight.length ? mass.gap+(1-mass.gap)*mass.weight[i] : 1;
   const bloomWeight=i=>(isSpur(i) ? 2.8 : 1)*(1+0.23*Math.sin(clumpOf[i]*1.73+p.seed));
-  const rawOf=i=>T.sprouts?.has(i) ? 2*p.leafAmount : rawBase(i)*(blooming ? bloomWeight(i)*room(i)*full(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i)) : 1);
+  const rawOf=i=>T.sprouts?.has(i) ? 2*p.leafAmount : rawBase(i)*(blooming ? bloomWeight(i)*room(i)*full(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i))*pineDense(i) : 1);
   let sum = 0, nodes = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) { sum += rawOf(i); nodes += room(i)*full(i); }
   // 小枝の数：細い枝1mあたりの本数（SPECIES の sprigs）を基準にし、枝の少ない老木では樹冠の広さも見て補う
   const SP = SPECIES[p.species], broad = !blooming && !p.needle;
@@ -143,10 +151,11 @@ function leafMatrices(tree, p){
         ax.multiplyScalar(0.28).addScaledVector(t,0.30);
         ax.x+=0.62*Math.cos(th);
         ax.z+=0.62*Math.sin(th);
-        ax.y=Math.abs(ax.y)*0.4+0.30+0.45*rise-0.3*p.leafDroop;
+        ax.y=Math.abs(ax.y)*0.4+0.30+0.45*rise+0.38*Math.abs(Math.sin(th*0.73))-0.3*p.leafDroop;   // 立つ芽と寝る芽を混ぜて、棚に厚みを出す
       }else{
         ax.y -= p.leafDroop * (broad ? 0.5 : 1);
         if(p.needle) ax.y*=0.35;
+        if(p.needle && m===0 && !T.kids[i].length) ax.copy(t).addScaledVector(o,0.3);   // スギの枝先の小枝は枝の延長に付き、起きた先の形を見せる
       }
       ax.normalize();
       if(pine){
@@ -165,7 +174,7 @@ function leafMatrices(tree, p){
       nn.crossVectors(side, ax).normalize();
       }
       // 大きさは実寸のまま。個体差だけを付け、数を減らした分を拡大で補うことはしない
-      const sc = (T.sprouts?.has(i) ? .74 : 1) * (pine ? 0.82+0.16*pineLoad(i)+0.12*apex(i) : 1) * (blooming ? BLOOM_UNIT : p.leafSize) * (blooming ? 0.88 + R() * 0.24 : 0.8 + R() * 0.4);
+      const sc = (T.sprouts?.has(i) ? .74 : 1) * (pine ? (0.82+0.16*pineLoad(i)+0.12*apex(i))*pineFull : 1) * (blooming ? BLOOM_UNIT : p.leafSize) * (blooming ? 0.88 + R() * 0.24 : 0.8 + R() * 0.4);
       const m4 = new THREE.Matrix4().makeBasis(side.clone().multiplyScalar(sc), ax.clone().multiplyScalar(sc), nn.clone().multiplyScalar(sc));
       const f = R();
       if(T.young || T.sprouts?.has(i)){

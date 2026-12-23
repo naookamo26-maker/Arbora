@@ -1,7 +1,7 @@
-const barkMat = jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false));
+const barkMat = scatterPatch(jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false)));
 // 若い枝・若木の樹皮。古い樹皮と同じUVと同じ仕組みで、画像だけが違う（099-young-bark.js）。面の分け方は 085-bark-joint.js
 // 樹皮の材質。先頭が老木、後ろほど若い（085-bark-joint.js の groupBarkStages の段階）
-const BARK_MATS = [barkMat, ...[1, 2, 3].map(() => jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false)))];
+const BARK_MATS = [barkMat, ...[1, 2, 3].map(() => scatterPatch(jointPatch(windPatch(new THREE.MeshStandardMaterial({ color: P.barkColor, roughness: 0.9 }), false))))];
 const leafMat = windPatch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), true, true);
 const MAT = { key: '' };
 // 樹皮は大きい（1024px）ので別スレッド（Worker）で作り、できたら貼り替える。その間も操作は止まらない
@@ -141,12 +141,12 @@ function cedarLeafMap(){
     f.addColorStop(0,mix(tone,'#1d2c18',.45));f.addColorStop(.35,tone);f.addColorStop(.85,mix(tone,'#a3ad62',.12));f.addColorStop(1,'#7c7f45');
     g.fillStyle=f;g.fillRect(k*size/8,0,size/8,size);
   });
-  g.fillStyle=mix(base,'#18240f',.55);g.fillRect(size/4,0,size/2,size);
+  g.fillStyle=mix(base,'#18240f',.34);g.fillRect(size/4,0,size/2,size);
   g.save();g.beginPath();g.rect(size/4,0,size/2,size);g.clip();
   for(let i=0;i<230;i++){   // 根元側から順に重ねる
     const y=size*(1.04-1.1*i/230), side=R()*2-1, x=size*(.5+.13*side), len=26+12*R(), lean=(.75*side+.25*(R()-.5))*len;
     const f=g.createLinearGradient(x,y,x+lean,y-len), tone=mix(mix(base,'#24381f',.25*R()),'#8a9a4c',.30*R());
-    f.addColorStop(0,mix(tone,'#18240f',.45));f.addColorStop(.6,tone);f.addColorStop(1,mix(tone,'#a3ad62',.3));
+    f.addColorStop(0,mix(tone,'#18240f',.28));f.addColorStop(.6,tone);f.addColorStop(1,mix(tone,'#a3ad62',.3));
     g.fillStyle=f;g.beginPath();g.moveTo(x-3.2,y);g.quadraticCurveTo(x+lean*.75-3,y-len*.45,x+lean,y-len);g.quadraticCurveTo(x+lean*.75+4,y-len*.35,x+3.2,y);g.fill();
   }
   g.restore();
@@ -160,6 +160,7 @@ const BARK_NORMAL={matsuImage:1.3};
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
+  U.uScatter.value=P.species==='ケヤキ' ? 1 : 0;
   const photo = !blooming && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim';   // 広葉樹だけが法線・粗さの画像を持つ
   const drawn = P.species==='マツ' ? pineLeafMap : P.species==='スギ' ? cedarLeafMap : null;   // 葉の色から描く画像
   const key = [P.textures, P.species, bark2Name(), blooming, photo, drawn ? P.leafColor : ''].join('|');

@@ -187,3 +187,49 @@ function poiseCherry(T,p){
     px[i]=px[q]+len*e.x; py[i]=py[q]+len*e.y; pz[i]=pz[q]+len*e.z;
   }
 }
+
+// ケヤキの老木で、周りの枝先からぽつんと飛び出した長い枝を、樹冠の輪郭の近くまで縮める。続きの枝が途中で落ち、
+// 1本だけ伸び残ると、葉の少ない枝が扇形から突き出して見える。分かれ目から見た方角ごとに、枝先の届く距離の目安を求め、
+// それを大きく超える分だけを滑らかに詰める。細枝は形を変えず、付け根と一緒に動かす。
+function gatherCrown(T,amount,forkH){
+  if(!amount) return;
+  const {n,px,py,pz,par,dx,dy,dz,kids,rad}=T, smooth=THREE.MathUtils.smoothstep;
+  let fork=0;
+  while(T.cont[fork]>=0 && py[fork]<forkH*.9) fork=T.cont[fork];
+  const ox=px[fork], oy=py[fork], oz=pz[fork], rows=9, cols=24;
+  const sum=new Float64Array(rows*cols), count=new Float64Array(rows*cols);
+  const locate=i=>{
+    const x=px[i]-ox, y=py[i]-oy, z=pz[i]-oz, r=Math.hypot(x,y,z);
+    return [r,(Math.asin(r ? y/r : 1)/Math.PI+.5)*rows,(Math.atan2(z,x)/(2*Math.PI)+1)*cols,x,y,z];
+  };
+  // 枝先を、角度で約30度の範囲に薄く広げて集計する。疎らな方角でも、隣の茂みの距離が目安になる。
+  for(let i=1;i<n;i++){
+    if(kids[i].length) continue;
+    const [r,row,col]=locate(i);
+    for(let a=0;a<rows;a++) for(let k=0;k<cols;k++){
+      const lat=(a+.5-row)*Math.PI/rows, turn=(k+.5-col)*2*Math.PI/cols;
+      const lon=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.cos(((a+.5)/rows-.5)*Math.PI);
+      const w=Math.exp(-(lat*lat+lon*lon)/.28);
+      sum[a*cols+k]+=w*r**4; count[a*cols+k]+=w;
+    }
+  }
+  const reach=sum.map((v,k)=>count[k]>1e-9 ? 1.12*(v/count[k])**.25 : Infinity);
+  const at=(row,col)=>{
+    const a=Math.floor(row-.5), b=Math.floor(col-.5), t=row-.5-a, u=col-.5-b;
+    const get=(i,j)=>reach[Math.min(rows-1,Math.max(0,i))*cols+(j%cols+cols)%cols];
+    return (get(a,b)*(1-u)+get(a,b+1)*u)*(1-t)+(get(a+1,b)*(1-u)+get(a+1,b+1)*u)*t;
+  };
+  const move=new Float64Array(3*n);
+  for(let i=1;i<n;i++){
+    const q=par[i], own=smooth(rad[i],.008,.02);
+    const [r,row,col,x,y,z]=locate(i), limit=at(row,col), s=r/limit;
+    const k=own && s>.85 ? amount*((.85+.22*(1-Math.exp(-(s-.85)/.22)))/s-1) : 0;
+    const pull=[x*k,y*k,z*k];
+    for(let j=0;j<3;j++) move[3*i+j]=move[3*q+j]+own*(pull[j]-move[3*q+j]);
+  }
+  for(let i=1;i<n;i++){ px[i]+=move[3*i]; py[i]+=move[3*i+1]; pz[i]+=move[3*i+2]; }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}

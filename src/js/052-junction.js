@@ -36,6 +36,11 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   // 樹形から縦のUV切れ目を選ぶ。太枝は親との股、細い枝は下面を優先。
   // 同じ列を平行移動フレームに沿って追い、途中で切れ目を飛ばさない。
   function hiddenColumn(g,parent){
+    // スギの幹は、根へ流れる帯を切らないよう、主根の間の一番広い谷に切れ目を置く。
+    if(g.cedarFoot && g.collar){
+      const gap=j=>Math.min(...g.collar.sectors.map(s=>{ const d=Math.abs(j-s.col)%g.seg; return Math.min(d,g.seg-d); }));
+      return Array.from({length:g.seg},(_,j)=>j).reduce((a,j)=>gap(j)>gap(a) ? j : a,0);
+    }
     if(!parent || g.root || g.first>=g.last) return 0;
     const score=new Float64Array(g.seg), radial=new THREE.Vector3();
     const reach=Math.max(g.radius*6,0.3);
@@ -97,6 +102,8 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   for(let j=0;j<trunk.seg;j++)
     trunk.faces.push([bottom,trunk.at(trunk.first,j+1),trunk.at(trunk.first,j)]);
 
+  // スギは細い横枝が幹に多数付く。大きな肩を作ると幹が節ごとにふくらむので、開口も張り出しも小さくする。
+  const slim=trunk.barkName==='sugi';
   // 分岐の出口に近い格子を探す。既存の切り口と重なるときは幅を縮める。
   function opening(g, center, radius, anchor, limb, surface){
     const row=nearest(g,anchor), n=g.seg;
@@ -107,7 +114,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
     }
     const w=Math.min(Math.floor(n/3),Math.max(1,Math.round(n*radius/(Math.PI*Math.max(1e-6,g.rs[row])))));
     // 根の上縁と枝の下縁を幹の縦方向に伸ばし、反対側の股を残す。
-    const lower=limb && g===trunk ? 1.25 : .75;
+    const lower=limb && g===trunk && !slim ? 1.25 : .75;
     const upper=surface ? 2.05 : .9;
     let lo=row, hi=row;
     while(lo>g.first && g.pts[lo].distanceTo(g.pts[row])<radius*lower) lo--;
@@ -191,7 +198,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
           const v=g.at(i,j);
           radial.fromArray(pos,3*v).sub(g.pts[i]).normalize();
           const dot=radial.dot(dir);
-          const load=.22*Math.max(0,dot)**4+.14*split*Math.max(0,-dot)**3;
+          const load=(slim ? .3 : 1)*.22*Math.max(0,dot)**4+.14*split*Math.max(0,-dot)**3;
           if(load>0){
             point(v).addScaledVector(radial,r*gain*load).toArray(pos,3*v);
             blend.add(v);
@@ -926,7 +933,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       for(let pass=0;pass<2;pass++) relax(pos,.3,local);
     }
   }
-  if(trunk.slim) slimStem(grids,pos,idx,start,blend);
+  if(trunk.slim){ slimStem(grids,pos,idx,start,blend); easeFolds(pos,idx,start,blend,2.4*trunk.rs[0]); }
   // 形が確定してから、接続面と元の面の両方から法線を作り直す。
   for(const v of blend) nor.fill(0,3*v,3*v+3);
   const A=new THREE.Vector3(),B=A.clone(),C=A.clone();
@@ -1118,6 +1125,14 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     const blend=THREE.MathUtils.smoothstep(pos[3*v+1],.18,.65);
     cherry.set(v,THREE.MathUtils.lerp(old,cherry.get(v),blend));
   }
+  // 筋とこぶの落差が辺の長さに対して急だと面が折れるので、低い側に合わせて傾きを抑える
+  if(cherry) for(let pass=0;pass<3;pass++) for(const i of active) for(let j=0;j<3;j++){
+    const x=idx[i+j], y=idx[i+(j+1)%3], hx=cherry.get(x)||0, hy=cherry.get(y)||0;
+    const most=.5*A.fromArray(pos,3*x).distanceTo(B.fromArray(pos,3*y));
+    if(Math.abs(hx-hy)<=most) continue;
+    const v=Math.abs(hx)>Math.abs(hy) ? x : y;
+    if(cherry.has(v)) cherry.set(v,v===x ? hy+Math.sign(hx-hy)*most : hx+Math.sign(hy-hx)*most);
+  }
   for(const [v,w] of mask){
     A.fromArray(pos,3*v); B.fromArray(nor,3*v);
     const height=displacements ? displacements.get(v) : THREE.MathUtils.clamp(
@@ -1126,7 +1141,9 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     nor.fill(0,3*v,3*v+3);
   }
   // 樹皮を変位した後に細長い面が折り返す場合だけ、共有辺の両端をならす。
-  if(grids[0].barkName==='sakura') relaxBarkFolds(pos,idx,active,mask);
+  if(trunk.barkName==='sakura') relaxBarkFolds(pos,idx,active,mask);
+  // 枝の間の細い股では、向かい合う面の樹皮どうしがぶつかる。幹の樹皮の段はそのまま残す。
+  if(trunk.slim && forks.length) easeFolds(pos,idx,start,new Set(),Math.min(...forks.map(f=>f.origin.y))-.5*R);
   for(const i of active){
     const a=idx[i],b=idx[i+1],c=idx[i+2];
     A.fromArray(pos,3*a); B.fromArray(pos,3*b); C.fromArray(pos,3*c);
@@ -1191,12 +1208,13 @@ function relaxBarkFolds(pos,idx,active,mask){
   const links=new Map();
   for(const v of region) if(mask.has(v)) links.set(v,[]);
   for(const i of active) for(let j=0;j<3;j++) links.get(idx[i+j])?.push(idx[i+(j+1)%3]);
-  const targets=new Map();
+  // 面の粗い細枝では、ならしで断面ごとつぶれないよう、動く量を2cmまでにする
+  const targets=new Map(), origin=new Map([...links.keys()].map(v=>[v,new THREE.Vector3().fromArray(pos,3*v)]));
   for(let pass=0;pass<14;pass++){
     for(const [v,ring] of links){
       a.set(0,0,0);
       for(const u of ring) a.add(b.fromArray(pos,3*u));
-      targets.set(v,b.fromArray(pos,3*v).lerp(a.divideScalar(ring.length),.72).clone());
+      targets.set(v,b.fromArray(pos,3*v).lerp(a.divideScalar(ring.length),.72).sub(origin.get(v)).clampLength(0,.02).add(origin.get(v)).clone());
     }
     for(const [v,target] of targets) target.toArray(pos,3*v);
   }
@@ -1301,6 +1319,48 @@ function supportForks(grids,pos,idx,start,blend,upper){
     if(best>0){ v.addScaledVector(move,best).toArray(pos,3*id); blend.add(id); }
   }
   return forks;
+}
+
+// 細い枝が何本も同じ所から出る股では、付け根を太さへ戻すときに隣の枝の面とぶつかり、面が折れ込む。
+// 折れた辺の周りの頂点だけを、隣の平均へ寄せて開く。折れていない面には触れない。
+function easeFolds(pos,idx,start,blend,low){
+  const links=new Map(), edges=[], n=pos.length/3, open=new Map();
+  const near=v=>pos[3*v+1]>low;
+  for(let i=start;i<idx.length;i+=3){
+    const t=[idx[i],idx[i+1],idx[i+2]];
+    if(!t.some(near)) continue;
+    for(let j=0;j<3;j++){
+      const a=t[j], b=t[(j+1)%3], c=t[(j+2)%3];
+      let l=links.get(a); if(!l) links.set(a,l=[]);
+      l.push(b);
+      const key=Math.min(a,b)*n+Math.max(a,b), other=open.get(key);
+      if(other===undefined) open.set(key,c); else edges.push([a,b,c,other]);
+    }
+  }
+  const A=new THREE.Vector3(), B=A.clone(), C=A.clone(), N=A.clone();
+  const face=(a,b,c,out)=>{ A.fromArray(pos,3*a); B.fromArray(pos,3*b).sub(A); C.fromArray(pos,3*c).sub(A); return out.crossVectors(B,C); };
+  const M=A.clone();
+  for(let pass=0;pass<40;pass++){
+    const soft=new Map();
+    for(const [a,b,c,d] of edges){
+      face(a,b,c,N); face(b,a,d,M);
+      if(N.dot(M)>.12*N.length()*M.length()) continue;
+      for(const v of [a,b,c,d]){
+        soft.set(v,.6);
+        if(pass>4) for(const u of links.get(v)||[]) if(!soft.has(u)) soft.set(u,.3);
+      }
+    }
+    if(!soft.size) break;
+    const next=[];
+    for(const [v,w] of soft){
+      const ring=links.get(v);
+      if(!ring || pos[3*v+1]<low) continue;
+      const m=[0,0,0];
+      for(const u of ring) for(let k=0;k<3;k++) m[k]+=pos[3*u+k]/ring.length;
+      next.push(v,...m.map((x,k)=>pos[3*v+k]+(x-pos[3*v+k])*w));
+    }
+    for(let i=0;i<next.length;i+=4){ for(let k=0;k<3;k++) pos[3*next[i]+k]=next[i+1+k]; blend.add(next[i]); }
+  }
 }
 
 // 根張りの上から最初の分かれ目まで、幹の太さを全身の釣り合いで整える。枝の付け根・枝襟・荷重の稜は
@@ -1666,7 +1726,7 @@ function barkHeightSampler(name){
     const mean=height.reduce((sum,h)=>sum+h,0)/height.length;
     const sigma=Math.sqrt(height.reduce((sum,h)=>sum+(h-mean)**2,0)/height.length);
     // 皮目中心の低振幅な若木を成木と同じ大きさまで正規化しない。
-    const amplitude={matsu:.0056,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0023,sugi:.0035}[name];
+    const amplitude={matsu:.0056,sakuraLegacy:.002,sakuraYoung:.00045,sakuraMid:.00125,sakura:.002,keyaki:.0023,sugi:.0045}[name];
     const scale=amplitude/Math.max(1e-6,sigma);
     barkHeightCache.set(name,height.map(h=>THREE.MathUtils.clamp((h-mean)*scale,-3*amplitude,3*amplitude)));
   }

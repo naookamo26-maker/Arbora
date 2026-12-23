@@ -1,7 +1,7 @@
 /* Moss assets are shared across generated trees and retained across rebuilds. */
 // 苔の材質。先の4つは樹皮と同じUVで、苔が割れの底から順に広がった樹皮の画像（薄い順）。最後は短い毛
-const MOSS_COVER = [.13,.4,.68,.96];
-const MOSS_MATS = [...MOSS_COVER,0].map(()=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
+const MOSS_COVER = [.2,.45,.7,.96];
+const MOSS_MATS = [...MOSS_COVER,0].map(thick=>(thick?scatterPatch:m=>m)(windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false)));
 for(const m of MOSS_MATS)m.userData.faceOffset=-1;
 const mossBladeMat = MOSS_MATS.at(-1);
 const mossDepth = windPatch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide}),false);
@@ -50,12 +50,13 @@ function mossyBarks(map,normal){
  const sorted=Float32Array.from({length:4096},(_,i)=>field[Math.floor(i*n/4096)]).sort(),soft=(sorted[3480]-sorted[615])*.3;
  const texture=(data,srgb)=>{const c=canvas();c.getContext('2d',{willReadFrequently:true}).putImageData(new ImageData(data,size,size),0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t};
  // 松は割れが深いので、一番厚い所でも板の背を残し、緑を暗めにして割れの陰になじませる
- const pine=P.species==='マツ', tone=pine?[.68,.76,.74]:[.80,.91,.90];
- const list=MOSS_COVER.map(thick=>{
-  const cover=pine?thick*.76:thick;
+ const cherry=P.species==='サクラ', pine=P.species==='マツ', tone=pine?[.68,.76,.74]:[.80,.91,.90];
+ // 桜は、苔の縁が樹皮の割れ目から少しずつ始まるよう、薄い段ほど少なくし、下地の染みも弱める
+ const list=(cherry?[.13,.4,.68,.96]:MOSS_COVER).map(thick=>{
+  const cover=pine?thick*.76:P.species==='スギ'?thick*.72:thick;
   const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
   for(let i=0;i<n;i++){
-   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=.42*cover+.03;   // 苔の手前は、湿った土っぽい茶緑の樹皮
+   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=cherry?.42*cover+.03:.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
    for(let k=0;k<3;k++){
     const damp=bark[4*i+k]+(lum[i]*[.66,.60,.34][k]-bark[4*i+k])*stain;
     const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*tone[k];
@@ -71,7 +72,7 @@ function mossyBarks(map,normal){
 // 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
 const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.95};
 // 苔の付く量の倍率。なめらかなケヤキの樹皮には薄くまばらに付ける
-const MOSS_AMOUNT={keyaki:.74};
+const MOSS_AMOUNT={keyaki:.45};
 const mossHeightCache=new Map();
 function mossBarkField(name,age,assets){
  if(name==='matsu')return assets.height;
