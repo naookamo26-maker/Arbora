@@ -33,7 +33,7 @@ function snapYear(st){
 function simInit(p){
   const R = rng(p.seed);
   const T = { px: [], py: [], pz: [], par: [], dx: [], dy: [], dz: [], kids: [], born: [], dead: [], next: [], lat: [], ord: [], vf: [],
-    bud: [] /* 0:なし 1:頂芽 */, lb: [] /* 側芽: [dx,dy,dz,年齢] or null */, lb2: [] /* 対生のもう一方の側芽 */, lat2: [], phy: [], wx: [], wy: [], wz: [] /* 枝の曲がりの状態（ゆっくり変わる） */ };
+    bud: [] /* 0:なし 1:頂芽 */, lb: [] /* 側芽: [dx,dy,dz,年齢] or null */, phy: [], wx: [], wy: [], wz: [] /* 枝の曲がりの状態（ゆっくり変わる） */ };
   const cs = 0.6, W = 22, HT = 40;
   const NX = Math.ceil(2 * W / cs), NY = Math.ceil(HT / cs), NZ = NX;
   const G = { cs, W, NX, NY, NZ, occ: new Float32Array(NX * NY * NZ), wood: new Float32Array(NX * NY * NZ), S: new Float32Array(NX * NY * NZ), side: new Float32Array(NX * NY * NZ),
@@ -81,7 +81,7 @@ function addNode(st, x, y, z, parent, ux, uy, uz, ord, year){
   const T = st.T, i = T.px.length;
   T.px.push(x); T.py.push(y); T.pz.push(z); T.par.push(parent); T.dx.push(ux); T.dy.push(uy); T.dz.push(uz);
   T.kids.push([]); T.born.push(year); T.dead.push(Infinity); T.next.push(-1); T.lat.push(-1); T.ord.push(ord);
-  T.bud.push(0); T.lb.push(null); T.lb2.push(null); T.lat2.push(-1); T.phy.push(0); T.wx.push(0); T.wy.push(0); T.wz.push(0);
+  T.bud.push(0); T.lb.push(null); T.phy.push(0); T.wx.push(0); T.wy.push(0); T.wz.push(0);
   // 軸ごとの勢いのばらつき（輪郭の乱れ）：軸の始まりで決め、軸の中では受け継ぐ
   T.vf.push(parent >= 0 && T.ord[parent] === ord ? T.vf[parent] : 1);
   if (parent >= 0) T.kids[parent].push(i);
@@ -117,17 +117,17 @@ function simYear(st, p){
   for (let b = leafTop - 1; b >= 0; b--) {
     const up = (b + 1) * layer, cur = b * layer;
     // 上の層の影を 3x3 でぼかして少し薄め、上の層の葉の分を足す。
-    // 太陽が斜めのときは、影は太陽と反対側へずれながら下へ落ちる（太陽側の枝ほど明るく、よく伸びる）。真上（sunX=sunZ=0）なら真下へ均等に落ちる
+    // 太陽は真上に置き、影は真下へ均等に落とす。どの向きに回して置いても偏りのない木に育つ
     // 影は1層下りるごとに1セルずつ広がる
     a0 = Math.max(0, a0 - 1); a1 = Math.min(NX - 1, a1 + 1);
     for (let c = c0; c <= c1; c++) for (let a = a0; a <= a1; a++) {
       const k = c * NX + a;
-      tmp[k] = (0.25 - p.sunX) * S[up + k - (a > 0 ? 1 : 0)] + 0.5 * S[up + k] + (0.25 + p.sunX) * S[up + k + (a < NX - 1 ? 1 : 0)];
+      tmp[k] = 0.25 * S[up + k - (a > 0 ? 1 : 0)] + 0.5 * S[up + k] + 0.25 * S[up + k + (a < NX - 1 ? 1 : 0)];
     }
     c0 = Math.max(0, c0 - 1); c1 = Math.min(NZ - 1, c1 + 1);
     for (let c = c0; c <= c1; c++) for (let a = a0; a <= a1; a++) {
       const k = c * NX + a;
-      const v = (0.25 - p.sunZ) * tmp[k - (c > 0 ? NX : 0)] + 0.5 * tmp[k] + (0.25 + p.sunZ) * tmp[k + (c < NZ - 1 ? NX : 0)];
+      const v = 0.25 * tmp[k - (c > 0 ? NX : 0)] + 0.5 * tmp[k] + 0.25 * tmp[k + (c < NZ - 1 ? NX : 0)];
       S[cur + k] = decay * v + A * Math.min(G.occ[up + k], 6);
     }
   }
@@ -185,19 +185,17 @@ function simYear(st, p){
   const grown = old ? 400 - 250 * old : Infinity;
 
   // --- 2. 芽の日当たりを根元へ足し合わせる ---
-  const Qb = new Float32Array(n), Ql = new Float32Array(n), Ql2 = new Float32Array(n), Qn = new Float32Array(n), nb = new Float32Array(n), cnt = new Int32Array(n),
+  const Qb = new Float32Array(n), Ql = new Float32Array(n), Qn = new Float32Array(n), nb = new Float32Array(n), cnt = new Int32Array(n),
     tipN = new Int32Array(n), depth = new Int32Array(n), kid = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     if (!alive(i)) continue;
     if (T.bud[i]) Qb[i] = light(T.px[i] + T.dx[i] * len, T.py[i] + T.dy[i] * len, T.pz[i] + T.dz[i] * len);
     const lb = T.lb[i];
     if (lb) Ql[i] = light(T.px[i] + lb[0] * len, T.py[i] + lb[1] * len, T.pz[i] + lb[2] * len);
-    const l2 = T.lb2[i];
-    if (l2) Ql2[i] = light(T.px[i] + l2[0] * len, T.py[i] + l2[1] * len, T.pz[i] + l2[2] * len);
   }
   for (let i = n - 1; i >= 0; i--) {
     if (!alive(i)) continue;
-    Qn[i] += Qb[i] + Ql[i] + Ql2[i]; cnt[i] += 1; nb[i] += (T.bud[i] ? 1 : 0) + (T.lb[i] ? 1 : 0) + (T.lb2[i] ? 1 : 0);
+    Qn[i] += Qb[i] + Ql[i]; cnt[i] += 1; nb[i] += (T.bud[i] ? 1 : 0) + (T.lb[i] ? 1 : 0);
     if (!kid[i]) tipN[i] = 1;
     if (i > 0) { const q = T.par[i]; Qn[q] += Qn[i]; nb[q] += nb[i]; cnt[q] += cnt[i]; tipN[q] += tipN[i]; kid[q] = 1; depth[q] = Math.max(depth[q], depth[i] + 1); }
   }
@@ -222,7 +220,7 @@ function simYear(st, p){
     const pr = T.par[i];
     if (T.dead[pr] !== Infinity) { T.dead[i] = y; continue; }
     if (retained.has(i)) continue;
-    if (T.lat[pr] !== i && T.lat2[pr] !== i) continue;   // 側枝の付け根だけを判定
+    if (T.lat[pr] !== i) continue;   // 側枝の付け根だけを判定
     const age = y - T.born[i];
     const shade = nb[i] > 0 ? Qn[i] / nb[i] : 0;
     const sun=pineOpen*THREE.MathUtils.smoothstep(shade,0.18,0.68);
@@ -252,11 +250,7 @@ function simYear(st, p){
     const sc = [], topH = st.topH || 0, onPath = new Uint8Array(n);
     for (let i = 0; i >= 0;) {
       onPath[i] = 1; let best = -1;
-      // 主幹の強い樹種（シラカバ）は、生きている主軸の続きを幹とする（太い側枝のほうを幹とみなすと、主軸の頂が「小さい側枝」として落とされ、
-      // 側枝が幹の代わりに斜めに伸びて、木全体が大きく傾いた）
-      const nx = T.next[i];
-      if (p.keepLeader && nx >= 0 && alive(nx) && T.ord[nx] === 0) best = nx;
-      else for (const k of T.kids[i]) if (alive(k) && (best < 0 || cnt[k] > cnt[best])) best = k;
+      for (const k of T.kids[i]) if (alive(k) && (best < 0 || cnt[k] > cnt[best])) best = k;
       i = best;
     }
     for (let i = 1; i < n; i++) {
@@ -291,12 +285,12 @@ function simYear(st, p){
   Qn.fill(0); nb.fill(0);
   for (let i = n - 1; i >= 0; i--) {
     if (!alive(i)) continue;
-    Qn[i] += Qb[i] + Ql[i] + Ql2[i]; nb[i] += (T.bud[i] ? 1 : 0) + (T.lb[i] ? 1 : 0) + (T.lb2[i] ? 1 : 0);
+    Qn[i] += Qb[i] + Ql[i]; nb[i] += (T.bud[i] ? 1 : 0) + (T.lb[i] ? 1 : 0);
     if (i > 0) { Qn[T.par[i]] += Qn[i]; nb[T.par[i]] += nb[i]; }
   }
 
   // --- 3. 勢いを配る（Borchert-Honda 型の配分） ---
-  const V = new Float32Array(n), vb = new Float32Array(n), vl = new Float32Array(n), vl2 = new Float32Array(n);
+  const V = new Float32Array(n), vb = new Float32Array(n), vl = new Float32Array(n);
   V[0] = Math.min(p.alpha * Qn[0], p.vmax(y));
   // ケヤキの主枝は数年分の受光実績で成長量を分ける。
   // 若い枝の取り分を残し、早く出た枝が全量を独占しないようにする。
@@ -307,7 +301,7 @@ function simYear(st, p){
     // 明るい芽が偏る方向を年ごとに積算。単年の枝落ちでは幹を振らない。
     let x=0,z=0;
     for(let i=0;i<n;i++) if(alive(i)){
-      const w=Qb[i]+Ql[i]+Ql2[i];
+      const w=Qb[i]+Ql[i];
       x+=w*T.px[i]; z+=w*T.pz[i];
     }
     const scale=Math.max(1,Qn[0]*0.65,Math.hypot(x,z));
@@ -320,31 +314,30 @@ function simYear(st, p){
     const mean = Qn[0]/Math.max(1,nb[0]);
     const candidates=[];
     for(const i of stem){
-      for(const j of [T.lat[i],T.lat2[i]]){
-        if(j<0 || !alive(j)) continue;
-        const exposure=Qn[j]/Math.max(1,nb[j]);
-        const advantage=(exposure-mean)/(0.1+exposure+mean);
-        const ageWeight=THREE.MathUtils.smoothstep(y-T.born[j],1,6);
-        const target=1+0.65*advantage*ageWeight;
-        st.vigor[j]=0.72*(st.vigor[j] ?? 1)+0.28*target;
-        let tip=j;
-        while(T.next[tip]>=0 && alive(T.next[tip])) tip=T.next[tip];
-        const height=T.py[tip]/Math.max(1,st.topH);
-        const score=0.45*height+0.25*T.dy[tip]+0.3*exposure;
-        candidates.push({j,tip,ageWeight,score});
-      }
+      const j=T.lat[i];
+      if(j<0 || !alive(j)) continue;
+      const exposure=Qn[j]/Math.max(1,nb[j]);
+      const advantage=(exposure-mean)/(0.1+exposure+mean);
+      const ageWeight=THREE.MathUtils.smoothstep(y-T.born[j],1,6);
+      const target=1+0.65*advantage*ageWeight;
+      st.vigor[j]=0.72*(st.vigor[j] ?? 1)+0.28*target;
+      let tip=j;
+      while(T.next[tip]>=0 && alive(T.next[tip])) tip=T.next[tip];
+      const height=T.py[tip]/Math.max(1,st.topH);
+      const score=0.45*height+0.25*T.dy[tip]+0.3*exposure;
+      candidates.push({j,tip,ageWeight,score});
     }
     weights=competeForLight(st,p,candidates);
     let total = T.bud[stem[stem.length-1]] ? 1 : 0;
     for(let k=stem.length-1;k>=0;k--){
       const i=stem[k];
-      total+=share(T.lat[i])+share(T.lat2[i]);
+      total+=share(T.lat[i]);
       fAbove[i]=total;
     }
   }
   for (let i = 0; i < n; i++) {
     if (!alive(i) || V[i] <= 0) continue;
-    let v = V[i] - 0;                         // この節点に届いた勢い
+    const v = V[i];                         // この節点に届いた勢い
     // 主軸側（続きの枝 or 頂芽）と側枝側（側枝 or 側芽）に分ける
     const nx = T.next[i], la = T.lat[i];
     const qm = nx >= 0 && alive(nx) ? Qn[nx] : Qb[i];
@@ -356,20 +349,17 @@ function simYear(st, p){
       ? 0.3+0.20*pineOpen*THREE.MathUtils.smoothstep(ql/Math.max(1,la>=0?nb[la]:1),0.18,0.68)
       : 1;
     const wm = lam * qm * (nx >= 0 ? T.vf[nx] : T.vf[i]), wl = (1 - lam) * ql * (la >= 0 ? T.vf[la] : 1) * low;
-    const l2 = T.lat2[i], ql2 = l2 >= 0 && alive(l2) ? Qn[l2] : Ql2[i];
-    const wl2 = (1 - lam) * ql2 * (l2 >= 0 ? T.vf[l2] : 1) * low;
     // 上側の枝には残りを渡し、幹全体の配分量を保存する。
     if (p.fountain > 0 && T.ord[i] === 0 && fAbove[i] > 0) {
-      const a1=share(la), a2=share(l2), am=Math.max(0,fAbove[i]-a1-a2);
-      if (a1 + a2 > 0) { const t = am + a1 + a2, vmf = v * am / t, vl1 = v * a1 / t, vl22 = v * a2 / t;
+      const a1=share(la), am=Math.max(0,fAbove[i]-a1);
+      if (a1 > 0) { const t = am + a1, vmf = v * am / t;
         if (nx >= 0 && alive(nx)) V[nx] += vmf; else vb[i] = vmf;
-        if (a1) V[la] += vl1; if (a2) V[l2] += vl22; continue; }
+        V[la] += v * a1 / t; continue; }
     }
-    const s = wm + wl + wl2; if (s <= 0) continue;
-    const vm = v * wm / s, vL = v * wl / s, vL2 = v * wl2 / s;
+    const s = wm + wl; if (s <= 0) continue;
+    const vm = v * wm / s, vL = v * wl / s;
     if (nx >= 0 && alive(nx)) V[nx] += vm; else vb[i] = vm;
     if (la >= 0 && alive(la)) V[la] += vL; else vl[i] = vL;
-    if (l2 >= 0 && alive(l2)) V[l2] += vL2; else vl2[i] = vL2;
   }
 
   // クロマツの樹冠。上部の側芽が芯を追い越すと、次の数年はその延長を優先。
@@ -482,10 +472,10 @@ function simYear(st, p){
       // 分かれ目からの主枝はそのまま出るので、カーブに沿った幹の途中から主枝が分かれる形になる
       if (ord === 0 && p.forkH > 0 && (st.tc ? st.tcK * st.tc.ds >= st.tc.L - 0.5 * len : T.py[j] + uy * len > p.forkH * (p.fountain > 0 ? 2.2 : p.species==='サクラ' ? 1.24 : 1))) { if (s === 0) return false; stop = true; break; }
       const c = addNode(st, T.px[j] + ux * len, T.py[j] + uy * len, T.pz[j] + uz * len, j, ux, uy, uz, ord, y);
-      if (s === 0 && newAxis) { if (newAxis === 2) T.lat2[j] = c; else T.lat[j] = c; T.vf[c] = 1 + (R() - 0.5) * 1.2 * p.rough; T.phy[c] = R() * Math.PI * 2; }
+      if (s === 0 && newAxis) { T.lat[j] = c; T.vf[c] = 1 + (R() - 0.5) * 1.2 * p.rough; T.phy[c] = R() * Math.PI * 2; }
       else { T.next[j] = c; T.phy[c] = T.phy[j]; T.wx[c] = wx_; T.wy[c] = wy_; T.wz[c] = wz_; }
-      // 側芽：互生は137.5°ずつ回る。対生（カエデなど）は同じ節の左右に2つ出し、節ごとに90°回す（十字対生）
-      T.phy[c] += p.opp ? Math.PI / 2 : 2.4;
+      // 側芽は互生。137.5°ずつ回る
+      T.phy[c] += 2.4;
       let ax = 0, ay = 1, az = 0; if (Math.abs(uy) > 0.9) { ax = 1; ay = 0; }
       let px_ = ay * uz - az * uy, py_ = az * ux - ax * uz, pz_ = ax * uy - ay * ux;
       let pl = Math.hypot(px_, py_, pz_); px_ /= pl; py_ /= pl; pz_ /= pl;
@@ -512,11 +502,6 @@ function simYear(st, p){
       // ほうき形（ケヤキ）：分かれ目より下の幹には枝を出さず（街路樹・公園木の枝下）、分かれ目の近くからは主枝がまとめて出る
       const acro = (ord === 0 && p.forkH > 0 && T.py[c] < p.forkH * (p.species==='サクラ' ? 0.61 : 0.8)) ? 0 : (ord === 0 && p.forkH > 0) ? 1 / Math.max(0.01, p.budP) : k <= 2 || ord === 0 ? 1 : 0.35 + 0.65 * Math.pow((s + 1) / k, 1.5);
       if (R() < p.budP * acro) { const d = [cb * ux + sb * ox, cb * uy + sb * oy, cb * uz + sb * oz, 0]; if (!inward(d[0], d[2])) T.lb[c] = d; }
-      // 同一節から対になる枝を出すのは対生樹種のみ。ケヤキは互生を保つ。
-      if (p.opp && R() < p.budP * acro) {
-        const d = [cb * ux - sb * ox, cb * uy - sb * oy, cb * uz - sb * oz, 0];
-        if (!inward(d[0], d[2])) T.lb2[c] = d;
-      }
       j = c;
     }
     T.bud[j] = stop ? 0 : 1;
@@ -532,13 +517,8 @@ function simYear(st, p){
     }
     const lb = T.lb[i];
     if (lb) {
-      if (vl[i] * p.breakV * (T.ord[i] >= 1 ? p.tipBreak : 1) + R() >= 1 && grow(i, lb, vl[i], T.ord[i] + 1, 1)) T.lb[i] = null;
+      if (vl[i] * (T.ord[i] >= 1 ? p.tipBreak : 1) + R() >= 1 && grow(i, lb, vl[i], T.ord[i] + 1, 1)) T.lb[i] = null;
       else if (++lb[3] > p.budLife + (T.ord[i] >= 1 ? 2 : 0)) T.lb[i] = null;   // 休眠芽は数年で消える
-    }
-    const l2 = T.lb2[i];
-    if (l2) {
-      if (vl2[i] * p.breakV * (T.ord[i] >= 1 ? p.tipBreak : 1) + R() >= 1 && grow(i, l2, vl2[i], T.ord[i] + 1, 2)) T.lb2[i] = null;
-      else if (++l2[3] > p.budLife + (T.ord[i] >= 1 ? 2 : 0)) T.lb2[i] = null;
     }
   }
   if(y===p.pruneYear) pruneLowerLimb(T,y);
@@ -599,7 +579,7 @@ function bendYear(st, p, y){
       const d = app(A, i * 9, T.dx[i], T.dy[i], T.dz[i]), l = Math.hypot(d[0], d[1], d[2]) || 1;
       // 向き（頂芽はこの向きに伸びる）と芽の向きも一緒に回す。A は今年の曲げだけを根元から重ねたもの
       T.dx[i] = d[0] / l; T.dy[i] = d[1] / l; T.dz[i] = d[2] / l;
-      for (const b of [T.lb[i], T.lb2[i]]) if (b) { const e = app(A, i * 9, b[0], b[1], b[2]); b[0] = e[0]; b[1] = e[1]; b[2] = e[2]; }
+      const b = T.lb[i]; if (b) { const e = app(A, i * 9, b[0], b[1], b[2]); b[0] = e[0]; b[1] = e[1]; b[2] = e[2]; }
     }
   }
 }

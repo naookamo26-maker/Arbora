@@ -18,7 +18,7 @@ assert.ok(sample(1,{},true).support(-1,0)>0);
 assert.ok(sample(4,{leafAmount:2}).support(1,0)>sample(4,{leafAmount:0}).support(1,0));
 assert.deepEqual(sample(4,{leaves:false}).at(0),long.at(0));
 assert.ok(sample(4,{age:12}).support(1,0)<long.support(1,0));
-assert.equal(sample(4,{growthRelief:0}),null);
+assert.equal(sample(4,{age:5}),null);
 console.log('左右の荷重、張り出し、折損、葉量、表示切替、樹齢 OK');
 
 // 実際の主根と地際の共有断面でも、向きと本数を保ったまま荷重側だけ太くなる。

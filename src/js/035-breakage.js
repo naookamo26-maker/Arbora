@@ -30,13 +30,13 @@ function breakLateral(st,p){
     pending.push(...T.kids[i]);
   }
   T.bud[cut]=0;
-  T.lb[cut]=T.lb2[cut]=null;
+  T.lb[cut]=null;
   T.broken ??= new Map();
   T.broken.set(cut,{year,load:count[cut]});
 }
 
 // スギは段ごとに再生成するので、段ができた年と枝番号から折れた年を復元する。
-function breakCedar(T,p){
+function breakCedar(T){
   const U=newTree(), map=new Int32Array(T.par.length).fill(-1);
   U.broken=new Map();
   if(T.light) U.light=[];

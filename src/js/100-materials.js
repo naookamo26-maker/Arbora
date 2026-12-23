@@ -96,7 +96,7 @@ function setMatColors(){
   syncMossMaterial();
 }
 function barkTint(){
-  return new THREE.Color(barkMat.map ? P.barkTintColor : P.barkColor);
+  return new THREE.Color(barkMat.map ? '#ffffff' : P.barkColor);
 }
 /* 松の枝先の画像。針葉・軸・冬芽は1つの材質なので、1枚に並べて塗り分ける（桜の花の画像と同じ考え方。透過は使わない）。
    左の4分の3が針葉で、色味の違う3列。基部は葉鞘の淡い茶、先はわずかに黄ばむ。右端は下から若い軸の赤茶、枯れた古い針葉の茶、冬芽の白。
@@ -160,7 +160,7 @@ function applyTextures(){
   const key = [P.textures, P.species, bark2Name(), blooming, photo, drawn ? P.leafColor : ''].join('|');
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
-  for (const [mat, kind, rough, ns] of [...BARK_MATS.map(m => [m, 'bark', 0.9, 1]), [leafMat, 'leaf', 0.7, 0.5]]) {
+  for (const [mat, kind, rough] of [...BARK_MATS.map(m => [m, 'bark', 0.9]), [leafMat, 'leaf', 0.7]]) {
     for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!surfaceTextures.has(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
     if(P.textures && kind==='leaf' && blooming){
@@ -244,19 +244,12 @@ function syncInnerBark(geo){
 function displayedWoodMaterial(geo){
   syncInnerBark(geo);
   if(!uvChecker.cells) return geo?.groups?.length ? BARK_MATS : barkMat;
-  // The checker diagnoses the original repeating layout, not the packed export UV.
-  // Allocate the optional attribute only when the diagnostic view is first used.
-  const repeat=geo?.userData.barkAtlas?.repeat;
-  const slot=repeat ? 'atlasMaterial' : 'material';
-  if(repeat && !geo.attributes.uv1) geo.setAttribute('uv1',new THREE.BufferAttribute(repeat,2));
-  if(!uvChecker[slot]){
-    const map=checkerTexture();
-    map.channel=repeat ? 1 : 0;
-    uvChecker[slot]=windPatch(new THREE.MeshStandardMaterial({map,roughness:1}),false);
-    WIRE.set(uvChecker[slot],WIRE.get(barkMat));
+  if(!uvChecker.material){
+    uvChecker.material=windPatch(new THREE.MeshStandardMaterial({map:checkerTexture(),roughness:1}),false);
+    WIRE.set(uvChecker.material,WIRE.get(barkMat));
   }
-  uvChecker[slot].map.repeat.setScalar(uvChecker.cells);
-  return uvChecker[slot];
+  uvChecker.material.map.repeat.setScalar(uvChecker.cells);
+  return uvChecker.material;
 }
 function updateChecker(){
   if(trunk) trunk.material=displayedWoodMaterial(trunk.geometry);

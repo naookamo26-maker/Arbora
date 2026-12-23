@@ -42,39 +42,11 @@ function BARK2_FACTORY(){
     }
     W.f1 = f1; W.f2 = f2; W.id = id; W.cx = cx; W.cy = cy; return W;
   }
-  const palette=Object.create(null);
-  const hex = h => palette[h] || (palette[h]=[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
-  const lerp3 = (o, a, b, t) => { o[0] = mix(a[0], b[0], t); o[1] = mix(a[1], b[1], t); o[2] = mix(a[2], b[2], t); return o; };
-
-  // 樹種ごとの1画素：(u, v) → 高さ h(0〜1)、色 c[3]、ラフネス r
-  // 同じUVで色と立体の縁を決める。大板と小板はどちらもタイル境界を閉じる。
-  // 画像座標では下が +v。下端ほど厚く、割れ目の手前で片側の縁が浮く。
-  function pineScale(u,v,large,broad=large){
-    // 太い下幹の辺は約36mm。大板は幅約29cm、縁には約2辺の遷移を残す。
-    // 細い層は従来の周期を保つ。色にも同じ大板の境界を使う。
-    if(broad){
-      const x=u+.034*fbm(u,v,3,2,2,301), y=v+.058*fbm(u,v,3,3,2,317);
-      const w=wor(x,y,3,2,321,.88);
-      const edge=w.f2-w.f1, across=x*3-w.cx, down=y*2-w.cy;
-      const tilt=ss(-.36,.42,down+.42*(w.id-.5)*across);
-      const face=ss(0,.44,edge);
-      const lip=tilt*(1-ss(.25,.64,edge));
-      return face*(.51+.24*w.id+.19*tilt+.29*lip)-.43;
-    }
-    const nx=large ? 4 : 8, ny=large ? 2 : 4;
-    const x=u+.044*fbm(u,v,4,2,2,301), y=v+.078*fbm(u,v,3,4,2,317);
-    const w=wor(x,y,nx,ny,large ? 321 : 331,.94);
-    const edge=w.f2-w.f1, across=x*nx-w.cx, down=y*ny-w.cy;
-    const tilt=cl(.48+down+.62*(w.id-.5)*across);
-    const face=ss(.015,.30,edge);
-    const lip=ss(.42,.82,tilt)*(1-ss(.18,.5,edge));
-    return face*(.44+.28*w.id+.32*tilt+.27*lip)-.43;
-  }
-
+  // 樹種ごとの高さ：(u, v) → o.h（0〜1）
   const SP = {
     // ケヤキ：灰色〜灰褐色のなめらかな地肌に、小さく盛り上がった橙褐色の皮目（横に少し長い点）が一面に散る。
     //         ところどころ薄い横じわと、緑がかった灰色の地衣類のくすみ（参考写真に合わせた）
-    keyaki: { tile: 0.35, ns: 2.4, f(u, v, o){
+    keyaki: { tile: 0.35, f(u, v, o){
       const m = fbm(u, v, 5, 5, 5, 3), fine = fbm(u, v, 60, 60, 3, 5);
       // 皮目：細かいボロノイの点。横に1.6倍ほど長い楕円で、大きさと出方にむらをつける
       const w = wor(u, v, 24, 40, 21, 0.9);
@@ -84,22 +56,15 @@ function BARK2_FACTORY(){
       const dot = (1 - ss(size * 0.6, size, Math.sqrt(dx * dx + dy * dy))) * (w.id < 0.13 + 0.55 * dens ? 1 : 0);
       const ring = (1 - ss(0.0, 0.04, Math.abs(fbm(u + 0.02 * m, v, 1, 10, 2, 12)))) * ss(0.0, 0.4, fbm(u, v, 3, 2, 2, 14));  // 薄い横じわ
       const moss = ss(0.1, 0.45, fbm(u, v, 6, 6, 4, 31)) * ss(0.2, 0.6, fbm(u, v, 30, 30, 2, 33) + 0.4);
-      lerp3(o.c, hex('#6a675f'), hex('#9b988e'), cl(0.5 + 0.7 * m + 0.15 * fine));
-      lerp3(o.c, o.c, hex('#76766a'), moss * 0.45);
-      lerp3(o.c, o.c, hex('#5a574f'), ring * 0.25);
-      lerp3(o.c, o.c, w.id < 0.5 ? hex('#b08a5e') : hex('#9a7550'), dot * 0.64);
       o.h = 0.5 + 0.04 * m + 0.015 * fine + 0.1 * dot - 0.03 * ring + 0.02 * moss;
       // 薄片の剥離。縁の細い影と露出した黄褐色の内皮を対応させる。
       const patch=fbm(u+0.035*m,v,4,3,5,53)+0.08*fine;
       const skin=ss(0.17,0.22,patch), lip=1-ss(0.01,0.045,Math.abs(patch-0.18));
-      lerp3(o.c,o.c,hex('#b69870'),skin*0.65);
-      lerp3(o.c,o.c,hex('#473c31'),lip*0.28);
       o.h-=0.048*skin+0.035*lip;
-      o.r=0.77+0.1*dot-0.09*skin;
     } },
     // 地際の旧変位を保持するための高さ。上幹と材質は cherrySurface を使用。
-    sakura: { tile: 0.4, ns: 2.2, f(u, v, o){
-      const m = fbm(u, v, 3, 5, 4, 41), fine = fbm(u, v, 50, 50, 2, 6);
+    sakura: { tile: 0.4, f(u, v, o){
+      const m = fbm(u, v, 3, 5, 4, 41);
       // 皮目：横に長い楕円（長さ 1.5〜5cm、高さ 3〜5mm）。行ごとに少しずらして並べる
       const w = wor(u + 0.008 * fbm(u, v, 6, 40, 2, 3), v, 7, 40, 51, 0.6);
       const L = 1.8 + 5.3 * fr(w.id*6.12);                                               // 横の伸び
@@ -108,22 +73,16 @@ function BARK2_FACTORY(){
       const show = w.id < 0.5 + 0.25 * ss(-0.3, 0.3, fbm(u, v, 3, 4, 2, 88)) ? 1 : 0;
       const len = (1 - ss(0.22, 0.3, r)) * show, lrim = (ss(0.16, 0.24, r) - ss(0.24, 0.32, r)) * show;
       const rough = fbm(u, v, 160, 120, 2, 71);                                  // 皮目の中のざらつき
-      lerp3(o.c, hex('#87807d'), hex('#c2bcb8'), cl(0.5 + 0.8 * m + 0.1 * fine)); // 銀灰色の地肌
-      lerp3(o.c, o.c, hex('#8a7470'), ss(0.0, 0.5, fbm(u, v, 2, 3, 3, 15)) * 0.35); // 少し紫がかる
-      lerp3(o.c, o.c, hex('#3a2a20'), lrim * 0.7);
-      lerp3(o.c, o.c, rough > 0 ? hex('#7a5638') : hex('#5a3e2a'), len * 0.95);
       o.h = 0.5 + 0.03 * m + len * (0.1 + 0.05 * rough) - lrim * 0.02;
       const band=fbm(u,v+0.012*m,2,72,2,32);
-      lerp3(o.c,o.c,hex('#533b32'),0.24+0.19*band);
       // 桜の横長の皮目は中央が窪み、その縁に薄い盛り上がりが残る。
       o.h+=0.023*band+0.012*rough-0.14*len+0.085*lrim;
       o.h+=0.028*fbm(u,v,5,43,3,39);
-      o.r=0.43+0.46*len+0.1*band;
     } },
 
     // マツ：縦長で不ぞろいな厚い板が、幅の不ぞろいな深く暗い割れ目で区切られる。板の表面は薄い層が何枚も重なって
     //       ぎざぎざに剥がれ、表は白っぽい灰色〜灰褐色、剥がれ跡に赤褐色がのぞく（参考写真に合わせた）
-    matsu: { tile: 0.86, ns: 5.6, f(u, v, o){
+    matsu: { tile: 0.86, f(u, v, o){
       const wu = u + 0.035 * fbm(u, v, 7, 3, 3, 2), wv = v + 0.1 * fbm(u, v, 3, 5, 3, 5);
       const w = wor(wu, wv, 12, 3, 9, 1.0), e = w.f2 - w.f1, id = w.id;
       const jag = 0.14 * fbm(u, v, 55, 28, 4, 71, 0.6);                          // 板のふちをぎざぎざにする
@@ -137,19 +96,8 @@ function BARK2_FACTORY(){
       const m = fbm(u, v, 14, 10, 4, 7), fine = fbm(u, v, 80, 60, 3, 13, 0.6);
       const lf = (0.5 + 0.5 * fbm(u, v, 12, 8, 4, 19)) * 3 + id2 * 2.5;          // 重なった薄い層の段
       const layer = fr(lf), lvl = Math.floor(lf);
-      const edgeL = 1 - ss(0.0, 0.12, layer);
-      const red = plate * sub2 * ss(0.1, 0.4, fbm(u, v, 5, 4, 3, 29) + 0.15 * id2) * 0.6;
-      const pale = cl(0.5 + 0.8 * m + 0.25 * fine + 0.2 * (id2 - 0.5));
-      lerp3(o.c, hex('#463931'), hex('#93867a'), pale);                          // 板の表：灰褐色〜白っぽい灰色
-      lerp3(o.c, o.c, hex('#a88d72'), ss(0.1, 0.6, fbm(u, v, 6, 5, 3, 41)) * 0.5);   // ところどころ黄褐色
-      lerp3(o.c, o.c, hex('#a3604c'), red);                                      // 剥がれ跡の赤褐色
-      lerp3(o.c, o.c, hex('#b2a292'), edgeL * plate * 0.14);                      // 層の縁が白っぽく光る
-      lerp3(o.c, o.c, hex('#3a2e27'), (1 - sub2) * plate * 0.38);                 // 小板のすき間
-      lerp3(o.c, o.c, hex('#2a201b'), (1 - plate) * 0.9);                        // 割れ目の奥
-      lerp3(o.c, o.c, hex('#251b16'), 1 - ss(0.0, gap, e + jag));
       o.h = 0.08 + 0.5 * Math.pow(plate, 0.5) * (0.75 + 0.25 * sub2) + plate * (0.08 * layer + 0.03 * lvl + 0.05 * fine);
       const chips=plate*ss(0.18,0.44,fine+0.18*m);
-      lerp3(o.c,o.c,hex('#ad6745'),chips*0.23);
       // 松の樹皮の小板に縦方向の繊維を通す。
       const fibres=fbm(wu,wv,68,13,3,86);
       o.h+=0.035*chips-0.065*(1-sub2)*plate+0.046*plate*fibres;
@@ -160,32 +108,12 @@ function BARK2_FACTORY(){
       const loss=rim*ss(0.12,0.42,m+0.32*fine+0.18*(id2-0.5));
       const lip=lift*(1-loss)*sub2;
       o.h+=plate*(0.20*(id-0.5)+0.14*tilt+0.09*(id2-0.5))+0.14*lip-0.23*loss;
-      lerp3(o.c,o.c,hex('#b6a18b'),lip*0.37);
-      lerp3(o.c,o.c,hex('#74432b'),loss*0.65);
-      // 板の重なりは色にだけ薄く焼き込み、微細な高さ・法線に二重加算しない。
-      const scales=.68*pineScale(u,v,true)+.32*pineScale(u,v,false);
-      lerp3(o.c,o.c,hex('#30251f'),.46*(1-ss(-.32,.06,scales)));
-      lerp3(o.c,o.c,hex('#b39e87'),.16*plate*ss(.23,.58,scales));
-      o.r=0.97-0.20*plate+0.08*fine+0.06*fibres+0.09*lip-0.08*loss;
     } },
     // スギ：形だけを CEDAR_HEIGHT から作る。画像は tools/make-cedar-bark.py が同じ高さから描く（1枚0.9m）
     sugi: { tile: 0.9 },
   };
 
-  // 断面を一周する独立した板の層。周方向だけを一周で閉じ、軸方向は23段で一周期。
-  // 下縁を高くして上へ寝かせる。細かい割れや色、法線のタイルには混ぜない。
-  function pinePlateHeight(turn,row,columns){
-    const v=row/23;
-    const x=turn+.29*fbm(turn,v,columns,12,2,201)/columns;
-    const y=v+.38*fbm(turn,v,columns,15,2,207)/23;
-    const w=wor(x,y,columns,23,211,.94);
-    const across=x*columns-w.cx, along=y*23-w.cy;
-    const lift=cl(.5-along+.5*across*(w.id-.5));
-    const edge=ss(.01,.26,w.f2-w.f1);
-    return edge*(.21+.66*lift+.20*w.id)-.37;
-  }
-
-  // 高さから法線（OpenGL 形式）と AO を求める
+  // 周期つきの箱型ぼかし
   function boxBlur(src, R, r, passes=2){
     const a = new Float32Array(src), t = new Float32Array(src.length), w = 2 * r + 1;
     for (let pass = 0; pass < passes; pass++) {
@@ -208,7 +136,7 @@ function BARK2_FACTORY(){
     return {nx,ny,cells};
   }
 
-  // 傾いた板が重なる位置では、手前の板で色と高さの両方を決める。
+  // 傾いた板が重なる位置では、手前の板で高さを決める。
   function pineFace({nx,ny,cells},u,v,noise,fibre,out){
     const x=u*nx,y=v*ny,ix=Math.floor(x),iy=Math.floor(y);
     let best=-1;
@@ -222,17 +150,15 @@ function BARK2_FACTORY(){
       if(h<=best) continue;
       best=h;
       out.h=h; out.id=cell.q; out.plate=mask; out.flow=flow;
-      out.rim=mask*ss(.63,.92,d);
-      out.lip=out.rim*ss(.26,.82,flow);
     }
   }
 
-  // 旧高さから割れ・繊維の残差だけを抽出。旧PBR一式の再生成は不要。
-  function finishPine(H,C,RO,R){
+  // baseHeight の高さに大小の板を重ね、割れ・繊維の細かな差だけを残す。
+  function finishPine(H,R){
     const fine=boxBlur(H,R,Math.max(1,Math.round(9*R/1024)),1);
     const mid=boxBlur(H,R,Math.max(1,Math.round(30*R/1024)),1);
     const big=pineCells(8,4,401),small=pineCells(19,10,647);
-    const a={},b={},o={c:[0,0,0]};
+    const a={},b={};
     for(let y=0,i=0;y<R;y++) for(let x=0;x<R;x++,i++){
       const u=(x+.5)/R,v=(y+.5)/R;
       const wu=u+.043*fbm(u,v,5,3,3,18)+.015*fbm(u,v,19,14,2,21);
@@ -242,33 +168,10 @@ function BARK2_FACTORY(){
       pineFace(big,wu,wv,jag+.035*grit,fibre,a);
       pineFace(small,wu,wv,jag+.035*grit,fibre,b);
       const peel=ss(-.17,.24,macro+.28*(a.id-.5))*.65;
-      const under=ss(.10,.36,a.h);
       const line=(1-ss(.035,.12,fr(a.flow*3.6+.14*fibre+.8*a.id)))*a.plate*ss(.25,.66,a.flow);
-      o.h=.02+a.h*1.32+.29*b.h*peel+.062*line+.032*fibre+.025*grit;
+      const h=.02+a.h*1.32+.29*b.h*peel+.062*line+.032*fibre+.025*grit;
       const d=H[i]-fine[i],m=H[i]-mid[i];
-      H[i]=o.h+.13*d+.045*m;
-      if(!C) continue;
-      const tone=cl(.29+.56*a.id+.47*macro+.18*grit+.11*fibre);
-      lerp3(o.c,hex('#392b22'),hex('#aaa59a'),tone);
-      lerp3(o.c,o.c,hex('#a07250'),(1-under)*.48+a.rim*.16);
-      lerp3(o.c,o.c,hex('#33251f'),(1-a.plate)*.85);
-      lerp3(o.c,o.c,hex('#7b4831'),a.lip*.40);
-      lerp3(o.c,o.c,hex('#c5b8a4'),line*.19+a.lip*.30);
-      lerp3(o.c,o.c,hex('#56463a'),peel*(1-b.plate)*.40);
-      lerp3(o.c,o.c,hex('#a99c8a'),peel*b.plate*b.flow*.22);
-      lerp3(o.c,o.c,hex('#4c3022'),(1-ss(.16,.35,a.flow))*a.plate*.55);
-      lerp3(o.c,o.c,hex('#b78254'),a.rim*(1-a.flow)*.40);
-      lerp3(o.c,o.c,hex('#31251f'),(1-ss(.065,.15,a.h))*.70);
-      lerp3(o.c,o.c,hex('#ad9b86'),ss(.02,.39,grit+.16*fibre)*.16);
-      o.r=cl(.87+.075*grit+.07*(1-a.plate)-.07*a.lip);
-      // 地上高や面の向きは共有UVから復元できないため、周期的な退色だけ焼く。
-      const weather=ss(.19,.44,macro+.24*grit)*.14;
-      lerp3(o.c,o.c,hex('#919681'),weather);
-      RO[i]=.72*o.r+.28*cl(RO[i]);
-      for(let c=0;c<3;c++){
-        const k=4*i+c;
-        C[k]=.85*255*cl(o.c[c])+.15*C[k]+17*d+6*m-3;
-      }
+      H[i]=h+.13*d+.045*m;
     }
   }
 
@@ -284,7 +187,7 @@ function BARK2_FACTORY(){
     let source=full;
     if(!source){
       source=baseHeight('matsu',R);
-      finishPine(source,null,null,R);
+      finishPine(source,R);
     }
     // 0.86m タイルで約47mm幅の箱型フィルタを二度通す。
     return boxBlur(source,R,3);
@@ -364,7 +267,7 @@ function BARK2_FACTORY(){
     return name==='matsu' ? pineRidges(R) : baseHeight(name,R);
   }
   function baseHeight(name,R,surface=SP[name]){
-    const H=new Float32Array(R*R),o={c:[0,0,0]};
+    const H=new Float32Array(R*R),o={};
     for(let y=0,i=0;y<R;y++) for(let x=0;x<R;x++,i++){
       surface.f((x+.5)/R,(y+.5)/R,o);
       H[i]=o.h;
@@ -380,35 +283,26 @@ function BARK2_FACTORY(){
 
   function cherrySkin(u,v,o){
     const m=fbm(u,v,4,5,4,41), fine=fbm(u,v,90,80,3,6);
-    const band=fbm(u+.016*m,v,3,57,4,32), sheen=fbm(u,v,2,14,4,89);
+    const band=fbm(u+.016*m,v,3,57,4,32);
     const wu=u+.018*fbm(u,v,5,12,3,25),wv=v+.006*fbm(u,v,12,10,3,27);
     const w=wor(wu,wv,7,18,151,.99), id=w.id,cx=w.cx,cy=w.cy;
     const dx=(wu*7-cx)/(0.20+.80*fr(id*7.31)),dy=(wv*18-cy-.10*Math.sin(3.7*dx+id*7.0))/(.087+.14*fr(id*12.07));
     const shape=Math.pow(Math.abs(dx),1.8)+dy*dy+.10*fbm(u,v,80,52,2,8);
     const show=id<.83+.16*m?1:0;
     const len=(1-ss(.57,1.0,shape))*show, lip=(ss(.46,.72,shape)-ss(.78,1.24,shape))*show;
-    const broken=ss(-.12,.14,fbm(u,v,90,34,3,87)+.12*id);
-    const tone=cl(.44+.52*m+.12*band+.18*sheen+.06*fine);
-    lerp3(o.c,hex('#4c3c32'),hex('#8d8175'),tone);
-    lerp3(o.c,o.c,hex('#76513b'),ss(.1,.42,band)*.27);
-    lerp3(o.c,o.c,hex('#3a2418'),len*.73);
-    lerp3(o.c,o.c,hex('#b87e4d'),lip*(.68+.31*broken));
-    lerp3(o.c,o.c,hex('#ab7044'),len*broken*.47);
     o.h=.44+.025*m+.055*band+.012*fine-.10*len+.25*lip;
-    o.r=cl(.31+.14*sheen+.05*band+.36*(len+lip));
   }
 
   // 薄い剥離を残す場所を連続的に選び、剥がれていない面には横長の皮目を残す。
   function cherrySurface(stage){
-    if(stage===0) return {tile:SP.sakura.tile,ns:4.3,f:cherrySkin};
+    if(stage===0) return {tile:SP.sakura.tile,f:cherrySkin};
     const cells=[];
     for(let j=0;j<3;j++) for(let i=0;i<7;i++){
       const id=rnd(i,j,401);
       cells.push({id,x:.5+.67*(id-.5),y:.5+.75*(rnd(i,j,412)-.5),
         lean:.28*(rnd(i,j,416)-.5),width:.63+.29*rnd(i,j,422),length:.79+.48*rnd(i,j,425)});
     }
-    const color=[0,0,0];
-    return {tile:SP.sakura.tile,ns:stage===1 ? 4.6 : 5,f(u,v,o){
+    return {tile:SP.sakura.tile,f(u,v,o){
       cherrySkin(u,v,o);
       const macro=fbm(u,v,5,5,4,170), grit=fbm(u,v,78,66,4,135,.6);
       const amount=(stage===1 ? .46 : .86)*ss(-.37,.12,macro+.10*grit);
@@ -417,7 +311,7 @@ function BARK2_FACTORY(){
       const wv=v+.073*fbm(u,v,3,5,3,32)+.02*fbm(u,v,16,15,2,36);
       const fibre=fbm(wu,wv,72,12,4,84,.55),jag=.07*fbm(u,v,47,35,3,166)+.03*grit;
       const x=wu*7,y=wv*3,ix=Math.floor(x),iy=Math.floor(y);
-      let best=-1,id=0,plate=0,flow=0,rim=0;
+      let best=-1,id=0,plate=0,flow=0;
       for(let j=iy-1;j<=iy+1;j++) for(let i=ix-1;i<=ix+1;i++){
         const c=cells[((j+3)%3)*7+(i+7)%7];
         const dy=y-j-c.y,t=dy/c.length,dx=x-i-c.x-c.lean*dy;
@@ -426,81 +320,14 @@ function BARK2_FACTORY(){
         const mask=1-ss(.92,1.02,d),tilt=ss(-.80,.88,t);
         const h=mask*(.15+.40*tilt+.09*c.id+.04*fibre);
         if(h<=best) continue;
-        best=h; id=c.id; plate=mask; flow=tilt; rim=mask*ss(.63,.93,d);
+        best=h; id=c.id; plate=mask; flow=tilt;
       }
-      const lip=rim*ss(.3,.82,flow);
       const line=(1-ss(.03,.13,fr(flow*4.2+.18*fibre+.8*id)))*plate*ss(.20,.65,flow);
-      lerp3(color,hex('#41322a'),hex('#958578'),cl(.34+.55*id+.50*macro+.19*grit+.13*fibre));
-      lerp3(color,color,hex('#8e5435'),(1-ss(.14,.40,best))*.50+rim*(1-flow)*.39);
-      lerp3(color,color,hex('#2c211c'),(1-ss(.02,.15,best))*.64+(1-plate)*.17);
-      lerp3(color,color,hex('#b1a296'),line*.17+lip*.29);
-      // タイルの繰り返しで苔が枝まで現れないよう、風化は退色に限る。
-      lerp3(color,color,hex('#aaa99b'),.22*ss(.27,.55,macro+.18*grit));
-      lerp3(o.c,o.c,color,amount);
       o.h=mix(o.h,.025+best*1.38+.092*line+.072*fibre+.038*grit,amount);
-      o.r=mix(o.r,cl(.87+.07*grit+.08*(1-plate)-.08*lip),amount);
     }};
   }
 
-  // 反復領域を含めて16pxの余白を確保。UV配置と材質Workerで共有する。
-  const atlas={width:2048,height:1024,pad:16,tiles:[
-    {name:'sakuraYoung',left:0,span:512,size:320},
-    {name:'sakuraMid',left:512,span:512,size:320},
-    {name:'sakura',left:1024,span:1024,size:592}
-  ]};
-  // 段階別の素材から標準PBRを事前合成。高さの生成や木の再生成には依存しない。
-  function packCherry(source,{tune=false}={}){
-    const {width,height,pad,tiles}=atlas;
-    const out={R:width,H:height};
-    const means=source.map(({C})=>{
-      const sum=[0,0,0];
-      for(let i=0;i<C.length;i+=4) for(let c=0;c<3;c++) sum[c]+=C[i+c];
-      return sum.map(x=>x/C.length);
-    });
-    for(const ch of ['C','N','O']){
-      const pixels=out[ch]=new Uint8ClampedArray(width*height*4);
-      tiles.forEach(({left,span,size},k)=>{
-        const block=source[k], data=block[ch], R=block.R;
-        const tone=means[k].map((x,c)=>tune && ch==='C' && x ? Math.sqrt(means[2][c]/x) : 1);
-        // 2倍解像度の素材を4点平均。上下反転するCanvasTextureの原点は左下。
-        const tile=new Uint8ClampedArray(size*size*4);
-        for(let y=0;y<size;y++) for(let x=0;x<size;x++){
-          const at=(x,t)=>Math.floor((x+t)*R/size);
-          const a=at(x,.25), b=at(x,.75), l=at(y,.25)*R, h=at(y,.75)*R;
-          for(let c=0;c<3;c++) tile[(y*size+x)*4+c]=tone[c]*.25*
-            (data[(l+a)*4+c]+data[(l+b)*4+c]+data[(h+a)*4+c]+data[(h+b)*4+c]);
-          // Keep young bark satin rather than wet-looking, and soften the stage boundary.
-          if(tune && ch==='O' && k<2) tile[(y*size+x)*4+1]=Math.min(255,tile[(y*size+x)*4+1]+(k===0 ? 23 : 9));
-          tile[(y*size+x)*4+3]=255;
-        }
-        const dst=new Uint32Array(pixels.buffer), src=new Uint32Array(tile.buffer);
-        for(let y=0;y<height;y++){
-          const row=((y+pad-height)%size+size)%size;
-          for(let x=0;x<span;x++) dst[y*width+left+x]=src[row*size+(x+size-pad)%size];
-        }
-      });
-    }
-    return out;
-  }
-  // 同一解像度のRGBA8画像を樹皮用に変換。単独マップは赤を使用。
-  // 標準ORMの青は金属度なので無視し、内部の青には高さだけを格納する。
-  function adaptMaps({baseColor,normal,ao,roughness,height,orm},R){
-    const size=4*R*R;
-    if(!Number.isInteger(R)||R<1||!baseColor||[baseColor,normal,ao,roughness,height,orm]
-      .some(a=>a!=null && (!(a instanceof Uint8ClampedArray || a instanceof Uint8Array)||a.length!==size)))
-      throw new RangeError('樹皮マップには同じサイズの正方形RGBA8画像が必要です');
-    const O=new Uint8ClampedArray(size), N=normal || new Uint8ClampedArray(size);
-    for(let i=0;i<size;i+=4){
-      if(!normal){ N[i]=N[i+1]=128; N[i+2]=N[i+3]=255; }
-      O[i]=ao?.[i] ?? orm?.[i] ?? 255;
-      O[i+1]=roughness?.[i] ?? orm?.[i+1] ?? 230;
-      O[i+2]=height?.[i] ?? 128;
-      O[i+3]=255;
-    }
-    return {C:baseColor,N,O,R};
-  }
-  const toCanvas = (d, R, H=R) => { const c = document.createElement('canvas'); c.width=R; c.height=H; c.getContext('2d').putImageData(new ImageData(d, R, H), 0, 0); return c; };
-  return { atlas, packCherry, materialName, meshHeight, adaptMaps, toCanvas, pineFissure, pineScale, pinePlateHeight, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
+  return { materialName, meshHeight, pineFissure, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };

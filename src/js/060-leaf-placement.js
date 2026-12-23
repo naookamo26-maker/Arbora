@@ -4,7 +4,6 @@
 const BLOOM_UNIT = 0.1;    // 花の小枝の座標の単位（m）
 const SPRIG_MAX = 48000;   // 置く小枝の数の上限（針葉樹は 58000）
 const PINE_SPRIG_MAX = 36000;   // 松の上限。全景で描く三角形を約140万までに収める
-const BLOOM_GAP = .06;     // 花の塊の外に残す花の割合
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
 function leafMatrices(tree, p){

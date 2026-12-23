@@ -1,7 +1,6 @@
 /* Opaque moss mesh generation. The source timber geometry is read-only.
    Distribution is computed once in wood space; no material blend at runtime. */
 function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
- const started=performance.now();
  const R=Math.sqrt(hh.length/4),maxHeight=options.height??4.5,density=options.density??1,dryRidge=options.dryRidge??0;
  if(!sourceWood.index || !sourceWood.attributes.uv || !Number.isInteger(R)) throw Error('Invalid moss source');
  const maturity=THREE.MathUtils.smoothstep(age,15,options.fullAge??60);
@@ -109,7 +108,6 @@ function addPile(count){
  counts.push(addPile(ind.length));
  const shell=new THREE.BufferGeometry();shell.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));shell.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));shell.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));shell.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));shell.setIndex(ind);shell.computeBoundingSphere();setBindings(shell,bindings);
  counts.reduce((start,n,k)=>{if(n)shell.addGroup(start,n,k);return start+n},0);
- shell.userData.mossBuildMs=performance.now()-started;
  return shell;
 }
 const mossHeightCache=new Map();

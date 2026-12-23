@@ -2,7 +2,7 @@
 // 実際の応力計算ではなく、断面と根張りに共通の方向性を与える造形モデル。
 function growthProfile(T,p){
   const R=T.rad[0], point=i=>new THREE.Vector3(T.px[i],T.py[i],T.pz[i]);
-  const strength=(p.growthRelief??1)*THREE.MathUtils.smoothstep(p.age,4,42)**0.55;
+  const strength=THREE.MathUtils.smoothstep(p.age,4,42)**0.55;
   const parts=[], bias=new THREE.Vector3();
   if(p.species!=='ケヤキ'||!strength||!(R>0)) return null;
   const count=new Uint32Array(T.n), sx=new Float64Array(T.n), sz=new Float64Array(T.n);
@@ -63,7 +63,7 @@ function growthFns(g){
     }
     const fall=Math.exp(-Math.max(0,arc)/(8*R)), twist=0.4*Math.sin(arc/(R*3)+seed);
     return (nx,nz)=>{
-      let ridge=0, rib=0;
+      let ridge=0;
       for(const [x,z,k] of active) ridge+=k*(Math.max(0,x*nx+z*nz)**12-0.075);
       const a=Math.atan2(nz,nx)+twist;
       const th=Math.atan2(nz,nx)-axis;
@@ -315,7 +315,7 @@ function cedarFootCuts(trunk,grids){
 // 葉の表示・非表示や描画用の間引きでは幹を変えない。
 function crownLoad(T,p){
   const {n,px,py,pz,rad,par,kids,cont}=T, R=rad[0], smooth=THREE.MathUtils.smoothstep;
-  const maturity=smooth(p.age,5,44)*Math.min(1,p.growthRelief??1)*(T.growth?.strength ? .5 : 1);
+  const maturity=smooth(p.age,5,44)*(T.growth?.strength ? .5 : 1);
   if(!maturity || !(R>0)) return null;
   const mass=new Float64Array(n), mx=new Float64Array(n), mz=new Float64Array(n);
   const length=i=>Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]);

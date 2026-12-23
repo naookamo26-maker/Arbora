@@ -10,8 +10,8 @@ const {rootSurface,growRoots,BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,gen
 const woodRenderUV=new Function('THREE',read('085-bark-joint.js')+'\nreturn woodRenderUV')(require('three'));
 const cases=Object.keys(SPECIES).map(species=>({species,age:25}));
 cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:0.54})),
-  {species:'ケヤキ',age:25,seed:12,growthRelief:0},
-  {species:'ケヤキ',age:28,seed:17,growthRelief:1.6,rootSurface:'rock'});
+  {species:'ケヤキ',age:25,seed:12},
+  {species:'ケヤキ',age:28,seed:17,rootSurface:'rock'});
 cases.push(...Object.keys(SPECIES).map(species=>({species,age:species==='マツ'?60:36,breakage:true})));
 cases.push({species:'サクラ',age:50},{species:'マツ',age:60});
 cases.push(...[12,17].map(seed=>({species:'マツ',age:60,seed,breakage:true})));
@@ -85,7 +85,7 @@ for (const options of samples) {
       console.log(species,'落枝痕',g.userData.scarCount);
     }
   }
-  assert.equal(!!tree.growth,species==='ケヤキ' && p.growthRelief>0);
+  assert.equal(!!tree.growth,species==='ケヤキ');
   assert.equal(g.index.count%3,0);
   assert.ok(g.index.array.every(i=>i<count));
   assert.equal(new Set(g.index.array).size,count);

@@ -25,15 +25,10 @@ function woodSubset(geo, keep){
 // 遠景用の木部。幹と枝の節をつないだ角柱で、太いほど面を増やす。葉に隠れる細い枝先は省く。
 // UVは面ごとに樹皮の実寸の幅で切り出し、上（+V）を枝の先へそろえる
 function farWood(T, species, age){
-  const grades = barkNodeGrades(T, { species, age }), stages = [0, 1, 2, 3].map(() => ({ pos: [], nor: [], uv: [] })), name = BARK2_OF[species], tileW = BARK2.tile(name), atlas = species === 'サクラ' ? BARK2.atlas : null, R = rng(97);
+  const grades = barkNodeGrades(T, { species, age }), stages = [0, 1, 2, 3].map(() => ({ pos: [], nor: [], uv: [] })), name = BARK2_OF[species], tileW = barkImageTile(name), R = rng(97);
   const at = i => new THREE.Vector3(T.px[i], T.py[i], T.pz[i]);
   const radius = i => T.rad[i] * (1 + 1.1 * Math.exp(-Math.max(0, T.py[i]) / (2.2 * T.rad[0])) * (T.rad[i] > T.rad[0] * 0.6 ? 1 : 0));
-  const patch = (w, h, r) => {   // 幅 w・高さ h（m）の面に貼る UV の範囲
-    if (!atlas) { const u = R(), v = R(); return [u, v, u + w / tileW, v + h / tileW]; }
-    const { left, span, size } = atlas.tiles[r > 0.12 ? 2 : r > 0.04 ? 1 : 0], W = span - 2 * atlas.pad, H = atlas.height - 2 * atlas.pad;
-    const pw = Math.min(W, w / tileW * size), ph = Math.min(H, h / tileW * size), x = left + atlas.pad + R() * (W - pw), y = atlas.pad + R() * (H - ph);
-    return [x / atlas.width, y / atlas.height, (x + pw) / atlas.width, (y + ph) / atlas.height];
-  };
+  const patch = (w, h) => { const u = R(), v = R(); return [u, v, u + w / tileW, v + h / tileW]; };   // 幅 w・高さ h（m）の面に貼る UV の範囲
   for (let s = 0; s < T.n; s++) {
     const q = T.par[s];
     if (s && T.cont[q] === s || T.rad[s] < 0.018) continue;   // 枝の始まりだけから、続きの節をたどる
@@ -61,7 +56,7 @@ function farWood(T, species, age){
     for (let i = 1; i < rings.length; i++) for (let k = 0; k < sides; k++) {
       const a = rings[i - 1][k], b = rings[i - 1][k + 1], c = rings[i][k + 1], e = rings[i][k];
       const { pos, nor, uv } = stages[barkStage(path[i][2])];   // 樹皮の段階
-      const [u0, v0, u1, v1] = patch(a.p.distanceTo(b.p), a.p.distanceTo(e.p), path[i][1]);
+      const [u0, v0, u1, v1] = patch(a.p.distanceTo(b.p), a.p.distanceTo(e.p));
       for (const [o, u, v] of [[a, u0, v0], [b, u1, v0], [c, u1, v1], [a, u0, v0], [c, u1, v1], [e, u0, v1]]) { pos.push(...o.p); nor.push(...o.n); uv.push(u, v); }
     }
   }

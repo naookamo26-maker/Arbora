@@ -18,7 +18,7 @@ function spreadZelkova(T,p){
     slopes.push(Math.hypot(px[i],pz[i])/Math.max(1,py[i]-p.sim.forkH));
   slopes.sort((a,b)=>a-b);
   const gap=smooth(slopes[Math.floor(slopes.length*0.1)] ?? 0,0.30,0.58);
-  const opening=maturity*(0.45+0.75*p.open)*(1.4-0.8*p.upright);
+  const opening=maturity*(0.45+0.75*p.open);
   const tilt=Array.from({length:n},()=>new THREE.Vector3());
   const edge=new THREE.Vector3(), axis=new THREE.Vector3();
   for(let i=1;i<n;i++){
@@ -357,7 +357,7 @@ function domeZelkova(T,p){
   for(let i=1;i<n;i++) if(!kids[i].length && py[i]>oy) ends.push(i);
   if(ends.length<40) return;
   const top=ends.map(i=>py[i]).sort((a,b)=>a-b)[Math.floor(.985*ends.length)], high=top-oy;
-  const spread=(.96+.18*smooth(p.age,40,110))*(1+.35*((p.open??.5)-.5)-.35*((p.upright??.5)-.5));
+  const spread=(.96+.18*smooth(p.age,40,110))*(1+.35*((p.open??.5)-.5));
   const wide=.5*top*spread;
   const outline=ZELKOVA_OUTLINE.map(([t,w])=>[Math.atan2(t*high,w*wide),Math.hypot(t*high,w*wide)]);
   const edge=a=>{

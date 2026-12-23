@@ -76,7 +76,7 @@ function shapeHabit(T,p){
         const transition=smooth(run[i],0,level===1?2.3:0.9);
         const strength=open*(level===1?0.64:0.56)*old*transition;
         edge.y+=0.22*old*(1-transition)*age;
-        edge.y+=(0.12+0.2*p.upright-low*(0.24+0.24*p.bend)-edge.y)*strength;
+        edge.y+=(0.22-low*(0.24+0.24*p.bend)-edge.y)*strength;
         // 老枝の先で、短い側枝ほど葉の棚を作り、新梢だけが上を向く。
         if(level>=2) edge.y*=1-0.38*open*smooth(young[i],1,4);
         edge.y+=0.38*(1-old)*age;
@@ -149,7 +149,7 @@ function shapeHabit(T,p){
         edge.x-=turn*edge.z;
         edge.z+=turn*x;
       }
-      edge.y+=(1-old)*(0.12+0.24*p.upright);
+      edge.y+=(1-old)*0.24;
       scale=1-age*((level===1?0.12:0.21)+0.12*exposed);
     }
     if(pine){

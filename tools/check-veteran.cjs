@@ -4,12 +4,9 @@ const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]|^110-leaf/.test(f))
   .map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {P,treeProject,derive,generate,speciesDefaults,woundState,ageWood,pruningProfile,leafMatrices,buildBranches,windRigOf,woodRenderUV,growthFns}=
   new Function('THREE',src+'\nreturn {P,treeProject,derive,generate,speciesDefaults,woundState,ageWood,pruningProfile,leafMatrices,buildBranches,windRigOf,woodRenderUV,growthFns}')(THREE);
-const old=JSON.parse(treeProject.save());
-delete old.base.veteran; delete old.base.pruneYear;
 P.veteran=true; P.pruneYear=30;
 const saved=treeProject.save();
-treeProject.restore(JSON.stringify(old));
-assert.equal(P.veteran,false); assert.equal(P.pruneYear,0);
+P.veteran=false; P.pruneYear=0;
 treeProject.restore(saved);
 assert.equal(P.veteran,true); assert.equal(P.pruneYear,30);
 const state=(life,age)=>woundState({year:20,life},{species:'サクラ',age});
