@@ -1,0 +1,170 @@
+/* Dev-only API; injected into the dedicated QA HTML, not the normal application.
+ * Calls the same rebuild, materials and renderer as the actual app. */
+(() => {
+  const defaults = JSON.parse(JSON.stringify(P));
+  const vec = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  const valid = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+  const tri = g => g ? (g.index?.count ?? g.attributes.position.count) / 3 : 0;
+  const round = n => Number.isFinite(n) ? Math.round(n * 1e6) / 1e6 : null;
+  let current = null, lastReport = null, running = false;
+  const flags = ['breakage','veteran','blossom','roots','leaves','mossEnabled','hdriBg','shadows'];
+  const ranges = {groundRelief:[0,1],rootExpose:[0,3],rootThick:[.2,3],
+    mossHeight:[.2,4],mossDensity:[0,150],trunkForm:[0,1],pruneYear:[0,150],envLight:[0,2]};
+  function normalize(spec){
+    if (!spec || !Object.hasOwn(SPECIES,spec.species)) throw Error('Unknown species');
+    const opts = spec.params ?? {};
+    if (!opts || Array.isArray(opts) || typeof opts !== 'object') throw Error('Invalid params');
+    for (const [k,v] of Object.entries(opts)) {
+      if (flags.includes(k) && typeof v === 'boolean') continue;
+      if(k==='hdri' && typeof v==='string' && Object.hasOwn(HDRIS,v))continue;
+      if (Object.hasOwn(ranges,k) && valid(v,...ranges[k]) &&
+          (!['pruneYear','trunkForm'].includes(k) || Number.isInteger(v))) continue;
+      throw Error('Unsupported parameter or value: '+k);
+    }
+    const species = spec.species, preset = speciesDefaults(species),
+      seed = spec.seed ?? preset.seed, age = spec.age ?? preset.age;
+    if (!Number.isInteger(seed)||!valid(seed,1,9999)||!Number.isInteger(age)||!valid(age,1,150))
+      throw Error('Seed or age out of range');
+    return {species,seed,age,params:{...opts}};
+  }
+  function geometryStats(g){
+    if (!g) return null;
+    const p=g.attributes.position, n=g.attributes.normal, uv=g.attributes.uv, ix=g.index;
+    let nonFinite=0, invalidIndices=0, degenerate=0, uvZero=0, uvNegative=0;
+    for (const a of [p,n,uv]) if(a) for(const v of a.array) if(!Number.isFinite(v)) nonFinite++;
+    const areas=[];
+    for (let i=0; i<(ix?.count??p.count); i+=3) {
+      const a=ix?ix.getX(i):i,b=ix?ix.getX(i+1):i+1,c=ix?ix.getX(i+2):i+2;
+      if(a>=p.count||b>=p.count||c>=p.count||a<0||b<0||c<0){invalidIndices++;continue;}
+      const x=p.getX(b)-p.getX(a),y=p.getY(b)-p.getY(a),z=p.getZ(b)-p.getZ(a);
+      const X=p.getX(c)-p.getX(a),Y=p.getY(c)-p.getY(a),Z=p.getZ(c)-p.getZ(a);
+      const area=.5*Math.hypot(y*Z-z*Y,z*X-x*Z,x*Y-y*X);
+      if(!Number.isFinite(area)) continue;
+      if(area<=1e-12) degenerate++; else areas.push(area);
+      if(uv){
+        const d=(uv.getX(b)-uv.getX(a))*(uv.getY(c)-uv.getY(a))-(uv.getY(b)-uv.getY(a))*(uv.getX(c)-uv.getX(a));
+        if(Math.abs(d)<=1e-12)uvZero++; else if(d<0)uvNegative++;
+      }
+    }
+    areas.sort((a,b)=>a-b);
+    // Scientific notation is retained for tiny faces.
+    const q=f=>areas.length?areas[Math.floor(f*(areas.length-1))]:null;
+    return {vertices:p.count,triangles:tri(g),nonFinite,invalidIndices,degenerate,uvZero,uvNegative,
+      faceAreaM2:{p10:q(.1),median:q(.5),p90:q(.9)}};
+  }
+  function rootStats(){
+    const s=rootSurface(derive(P));
+    // A terrain height field exists for ground only. Do not interpret rock SDF as metres.
+    if(P.rootSurface!=='ground')return {available:false,reason:'not ground'};
+    const roots=(tree.mainRoots??[]).map(r=>{
+      const points=r.pts.map((v,i)=>{
+        const h=s.height?s.height(v.x,v.z):0, delta=v.y-h;
+        return {position:[v.x,v.y,v.z].map(round),centerAboveM:delta,radiusM:r.rs[i],
+          upperEstimateM:delta+r.rs[i]};
+      });
+      const start=Math.max(0,Math.floor((points.length-1)*.75)), tail=points.slice(start);
+      const end=tail.at(-1); let low=tail[0].centerAboveM, maxRise=0;
+      let lastVisible=null, reEmergenceCount=0, seenVisible=false, buriedAfterVisible=false, maxVisiblePitchDeg=0;
+      for(let i=1;i<points.length;i++){
+        const a=points[i-1],p=points[i];
+        if(Math.hypot(p.position[0],p.position[2]) < 1.5*tree.rad[0]) continue;
+        const visible=p.upperEstimateM>0;
+        if(visible){
+          lastVisible=p.position;
+          if(buriedAfterVisible){reEmergenceCount++;buriedAfterVisible=false;}
+          seenVisible=true;
+          const step=Math.hypot(p.position[0]-a.position[0],p.position[2]-a.position[2]);
+          if(step>1e-4)maxVisiblePitchDeg=Math.max(maxVisiblePitchDeg,Math.atan2(p.centerAboveM-a.centerAboveM,step)*180/Math.PI);
+        }else if(seenVisible)buriedAfterVisible=true;
+      }
+      for(const p of tail){maxRise=Math.max(maxRise,p.centerAboveM-low);low=Math.min(low,p.centerAboveM);}
+      return {id:r.id,pointCount:points.length,tip:end.position,tipCenterAboveM:round(end.centerAboveM),
+        tipRadiusM:round(end.radiusM),tipUpperEstimateM:round(end.upperEstimateM),
+        tailRiseM:round(maxRise),tailMaxUpperEstimateM:round(Math.max(...tail.map(p=>p.upperEstimateM))),
+        lastVisibleEstimate:lastVisible,reEmergenceCount,maxVisiblePitchDeg:round(maxVisiblePitchDeg)};
+    });
+    return {available:true,method:'main-root centerline vs terrain, upper estimate = center + radius; not mesh contact',
+      roots:roots.sort((a,b)=>b.maxVisiblePitchDeg-a.maxVisiblePitchDeg)};
+  }
+  function report(){
+    if(!current)throw Error('Generate first');
+    let top=0,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+    for(let i=0;i<tree.n;i++){top=Math.max(top,tree.py[i]);minX=Math.min(minX,tree.px[i]);maxX=Math.max(maxX,tree.px[i]);minZ=Math.min(minZ,tree.pz[i]);maxZ=Math.max(maxZ,tree.pz[i]);}
+    const wood=geometryStats(trunk.geometry), moss=geometryStats(mossMesh?.geometry);
+    const gl=renderer.getContext(), ext=gl.getExtension('WEBGL_debug_renderer_info');
+    const canopy=leaves?leaves.geometry.userData.lods.map(l=>l.count/3*leaves.count):[];
+    return {schema:1,case:{species:current.species,seed:current.seed,age:current.age,params:current.params},
+      effectiveParams:JSON.parse(JSON.stringify(P)),metrics:{heightM:round(top),widthM:round(Math.max(maxX-minX,maxZ-minZ)),
+      baseDiameterM:round(tree.rad[0]*2),nodes:tree.n,wood,moss,sprigs:leaves?.count??0,canopyTrianglesByLod:canopy,
+      worker:meshWorkerInfo.status,renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),
+      generationMs:current.elapsedMs},mainRoots:rootStats(),material:{barkFallback:imageBarkFallback.has(bark2Name()),
+      barkMaps:BARK_MATS.map(m=>({base:!!m.map,normal:!!m.normalMap,ao:!!m.aoMap})),
+      surfaceImages:surfaceTextures.size}};
+  }
+  async function generateCase(spec){
+    if(running)throw Error('QA operation already running');
+    const c=normalize(spec); running=true; current=null;lastReport=null;
+    try{
+      // Set species first (P's edit-state getters depend on it). Reset all values.
+      const {species:unused,...base}=JSON.parse(JSON.stringify(defaults));
+      P.species=c.species; Object.assign(P,base);
+      Object.assign(P,speciesDefaults(c.species),c.params,{species:c.species,seed:c.seed,age:c.age,
+        windOn:false,petals:false,person:false,textures:true,wire:false});
+      person.visible=false; U.uTime.value=0; U.uWind.value=0;
+      envProbe.intensity=P.envLight; applyShading(); await setHDRI(P.hdri);
+      const t=performance.now(); const result=await rebuild();
+      if(result===null)throw Error('Build cancelled');
+      await Promise.all([...imageBarkPending.values()]);
+      const images=await Promise.all([...surfaceTextures].map(t=>t.userData.ready));
+      if(images.some(v=>v===false))throw Error('Surface image unavailable');
+      if(imageBarkFallback.has(bark2Name()))throw Error('Bark image fallback');
+      if(mossMesh){await readyMoss(mossMesh.userData.barkStage);syncMossMaterial();}
+      busy(false); current={...c,elapsedMs:Math.round(performance.now()-t)};
+      lastReport=report();return lastReport;
+    }finally{running=false;}
+  }
+  function poseFor(view,angle){
+    const h=tree.py.reduce((m,y)=>Math.max(m,y),0), r=tree.rad[0], full=view==='full'||view==='wood';
+    const wide=view==='root-wide'||view==='clay-wide';
+    let extent=0;
+    if(wide){
+      const surface=rootSurface(derive(P)), pos=trunk.geometry.attributes.position;
+      for(let i=0;i<pos.count;i++){
+        const x=pos.getX(i),z=pos.getZ(i), y=pos.getY(i)-(surface.height?surface.height(x,z):surface.groundY??0);
+        if(y>=0&&y<=Math.max(.8,r*1.5))extent=Math.max(extent,Math.hypot(x,z));
+      }
+    }
+    const d=full?Math.max(h*1.8,tree.width*1.5):wide?Math.max(4,extent*2.9):Math.max(3,r*8.5);
+    return {position:[Math.cos(angle)*d,full?h*.44:wide?Math.max(1.5,extent*.65):Math.max(.9,r*2.5),Math.sin(angle)*d],
+      target:[0,full?h*.49:wide?Math.max(.5,r):Math.max(.55,r*1.2),0],fov:40};
+  }
+  async function capture(spec={}){
+    if(!current||running)throw Error('Generate first; wait for completion');
+    running=true;
+    try{
+      const view=spec.view??'root',angle=spec.angle??.57,width=spec.width??960,height=spec.height??800;
+      if(!['full','wood','root','clay','wire','root-wide','clay-wide'].includes(view)||!Number.isFinite(angle)||
+        !Number.isInteger(width)||!Number.isInteger(height)||!valid(width,256,2048)||!valid(height,256,2048))
+        throw Error('Invalid view');
+      const pose=spec.pose??poseFor(view,angle);
+      if(!vec(pose.position)||!vec(pose.target)||!valid(pose.fov,15,100)||
+        new THREE.Vector3(...pose.position).distanceTo(new THREE.Vector3(...pose.target))<.01)throw Error('Invalid camera pose');
+      const plain=view==='clay'||view==='clay-wide'||view==='wire';
+      P.textures=!plain; applyTextures();
+      if(!plain) { await Promise.all([...imageBarkPending.values()]); if(mossMesh){await readyMoss(mossMesh.userData.barkStage);syncMossMaterial();} }
+      const foliage=view==='full' && (current.params.leaves??true);
+      for(const m of leafChunks)m.visible=foliage;
+      if(mossMesh)mossMesh.visible=!plain;
+      renderer.setPixelRatio(1); renderer.setSize(width,height,false);
+      camera.aspect=width/height; camera.fov=pose.fov;camera.updateProjectionMatrix();
+      controls.target.set(...pose.target);camera.position.set(...pose.position);camera.lookAt(controls.target);
+      camera.updateMatrixWorld(); leafView.level=3;updateLeafLod();U.uTime.value=0;windUpdate(0);
+      P.wire=view==='wire';setFaceOffset(P.wire);
+      renderer.shadowMap.needsUpdate=true;renderer.render(scene,camera);if(P.wire)drawWireframe();
+      return {view,pose,width,height,png:canvas.toDataURL('image/png')};
+    }finally{running=false;}
+  }
+  // QA pages are disposable, noninteractive and never read/write saved projects.
+  renderer.setAnimationLoop(null);
+  window.arboraQA=Object.freeze({version:1,generate:generateCase,report:()=>{if(!lastReport)throw Error('Generate first');return JSON.parse(JSON.stringify(lastReport));},capture});
+})();
