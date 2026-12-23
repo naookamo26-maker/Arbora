@@ -541,7 +541,6 @@ function simYear(st, p){
       else if (++l2[3] > p.budLife + (T.ord[i] >= 1 ? 2 : 0)) T.lb2[i] = null;
     }
   }
-  if(y===p.pruneYear) pruneLowerLimb(T,y);
   if(p.breakage) breakLateral(st,p);
   if (p.bendK > 0) bendYear(st, p, y);
   let top = 0; for (let i = 0; i < T.px.length; i++) if (alive(i) && T.py[i] > top) top = T.py[i];
@@ -620,7 +619,7 @@ function viewAt(st, year){
     const q=T.par[i];
     if(q>=0 && map[q]>=0 && T.dead[i]<=year && T.ord[i]>T.ord[q] && T.ord[q]<=1){
       const life=T.dead[i]-T.born[i];
-      if(life>=4) U2.scars.push({node:map[q],id:i,pruned:T.pruned===i,life,year:T.dead[i],x:T.dx[i],y:T.dy[i],z:T.dz[i]});
+      if(life>=4) U2.scars.push({node:map[q],id:i,life,year:T.dead[i],x:T.dx[i],y:T.dy[i],z:T.dz[i]});
     }
     if (T.born[i] > year || T.dead[i] <= year) continue;
     if (i && map[T.par[i]] < 0) continue;

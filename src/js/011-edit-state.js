@@ -13,17 +13,15 @@ const treeProject = (() => {
 
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
-    pruneYear:[0,150], seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
+    seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
     widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
     trunkThick:[.3,3], trunkBend:[0,3], trunkLean:[0,40], trunkLeanDir:[0,360], trunkForm:[0,1], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
     rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.02,.6]
   };
   const mossDefaults={mossEnabled:true,mossHeight:1.8,mossDensity:100};
   Object.assign(limits,{mossHeight:[.2,4],mossDensity:[0,150]});
-  // 古木の表現（036-veteran.js）。'age' は樹齢に連動。true / false は以前の「古木」のオン・オフで、当時の見た目のまま開く
-  const veteranModes=['age',true,false];
   const flags = ['breakage','blossom','roots','leaves','mossEnabled'];
-  const keys = ['species','veteran',...Object.keys(limits),...flags];
+  const keys = ['species',...Object.keys(limits),...flags];
   // null は「自動（シードにまかせる）」
   const autoKeys=['trunkLean','trunkLeanDir'];
   // trunkForm のない以前のデータは、傾きの大きさが固定だった頃の形で開く（039-trunk-lean.js）
@@ -71,7 +69,7 @@ const treeProject = (() => {
       check('trunkCurve' in d || 'crown' in d);
       const species=d.species??P.species;
       check(layers.has(species));
-      base={...P,...mossDefaults,veteran:false,pruneYear:0,groundRelief:0,...(species===P.species?{}:speciesDefaults(species)),...oldTrunk,...d};
+      base={...P,...mossDefaults,groundRelief:0,...(species===P.species?{}:speciesDefaults(species)),...oldTrunk,...d};
       edit={...empty()};
       for(const k of Object.keys(edit)) if(k in d) edit[k]=d[k];
     } else {
@@ -85,13 +83,10 @@ const treeProject = (() => {
     check(base && layers.has(base.species));
     if("leafSize" in d || d.base) realLeafSize(d,base);
     if(!("barkRelief" in base)) base.barkRelief=1;
-    if(!("veteran" in base)) base.veteran=false;
-    if(!("pruneYear" in base)) base.pruneYear=0;
     if(!("groundRelief" in base)) base.groundRelief=0;
     for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
-    check(Number.isInteger(base.seed) && Number.isInteger(base.age) && Number.isInteger(base.pruneYear) && Number.isInteger(base.trunkForm));
+    check(Number.isInteger(base.seed) && Number.isInteger(base.age) && Number.isInteger(base.trunkForm));
     for(const k of flags) check(typeof base[k]==='boolean');
-    check(veteranModes.includes(base.veteran));
     check(typeof edit.useCrown==='boolean' && typeof edit.useTrunkCurve==='boolean');
     check(['bend','guide'].includes(edit.trunkCurveMode));
     const points=curve(edit.trunkCurve), rest=curve(edit.trunkCurveRest);
@@ -129,8 +124,6 @@ const treeProject = (() => {
     const d=JSON.parse(text);
     check(d && d.base && layers.has(d.base.species) && d.layers);
     realLeafSize(d,d.base);
-    if(!("veteran" in d.base)) d.base.veteran=false;
-    if(!("pruneYear" in d.base)) d.base.pruneYear=0;
     if(!("groundRelief" in d.base)) d.base.groundRelief=0;
     for(const [k,v] of Object.entries(d.layers)) if(layers.has(k)) layers.set(k,{...empty(),...v});
     // 保存していない値（根の本数・葉と樹皮の色など）は樹種の標準で決まる。前の樹種の値を残さない

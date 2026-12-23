@@ -74,16 +74,13 @@ function growConifer(p, R0){
     R = rng(p.seed * 7919 + t * 104729 + u * 7307);           // 段ごとに乱数を分け、樹齢を変えても同じ段は同じ形を保つ
     // 輪生がはっきりした種（モミ）は1年1段。スギは1年に数か所から不規則に枝を出すので段が目立たない
     const y = perYear > 1 ? p.Hc(t - 1 + (u + 0.3 + 0.4 * R()) / perYear) : p.Hc(t);
-    if(y>p.H-.2 || (!p.veteran && y<p.clear)) continue;
+    if(y>p.H-.2) continue;
     // 樹冠下端がこの段を越えた年を求める。方位には段の最初の側枝を使う。
     let lost=Infinity;
     if(y<p.clear){
       lost=t+1;
       while(lost<=p.age && y>=p.Hc(lost)*(.12+.25*(1-Math.exp(-lost/45))**2)) lost++;
     }
-    const prune=p.veteran && !u && p.pruneYear>=10 && p.age>=p.pruneYear &&
-      t===p.pruneYear-6 && p.pruneYear<=lost;
-    let recorded=false;
     const ti = Math.min(trunk.length - 1, Math.round(y / seg));
     const rel = (p.H - y) / span;                                  // 1 = 樹冠の下端, 0 = 頂上
     const L = p.Rb * wide * Math.pow(rel, (pw + 0.62 * (wide - 1)) * (1 - 0.12 * old)) * 1.05 * rel / (rel + 0.05 - 0.03 * old) + 0.15
@@ -93,20 +90,16 @@ function growConifer(p, R0){
     const nb = Math.max(perYear > 1 ? 1 : 3, Math.round((nbMin + R() * nbVar) * Math.sqrt(p.density)));
     const a0 = R() * Math.PI * 2;
     for (let b = 0; b < nb; b++) {
-      // 落ちた枝の跡は、樹齢が進んでも同じ方位に残す（以前の保存データは当時の選び方のまま）
-      const gap = p.veteran==='age' && lost<=p.age ? 0.18 : 0.18 + (0.16 + 0.16 * smooth(rel, 0.45, 1)) * old;
+      // 落ちた枝の跡は、樹齢が進んでも同じ方位に残す
+      const gap = lost<=p.age ? 0.18 : 0.18 + (0.16 + 0.16 * smooth(rel, 0.45, 1)) * old;
       if (R() < gap * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
       const az = a0 + b * Math.PI * 2 / nb + (R()-0.5) * 0.7;
       const swell = lumpy * lobe(az, y);
       const e = elev + (R()-0.5) * 0.25;
       const dir = new THREE.Vector3(Math.cos(e)*Math.cos(az), Math.sin(e), Math.cos(e)*Math.sin(az));
-      if((prune || lost<=p.age) && !recorded){
-        recorded=true;
-        const year=prune?p.pruneYear:lost;
-        if(year-t>=4) T.scars.push({node:trunk[ti],id:t*100+u,year,life:year-t,
-          pruned:prune,x:Math.cos(az),y:0,z:Math.sin(az)});
-        if(lost<=p.age) break;
-        continue;
+      if(lost<=p.age){   // 枯れ上がった段は、落ちた跡だけを1つ残す
+        if(lost-t>=4) T.scars.push({node:trunk[ti],id:t*100+u,year:lost,life:lost-t,x:Math.cos(az),y:0,z:Math.sin(az)});
+        break;
       }
       damage=null;
       if(p.breakage){

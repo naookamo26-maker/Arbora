@@ -102,16 +102,6 @@ generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
 slider(generateUI,'density',0.5,1.6,'枝の密度',re);
 K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:re});
 const blossomCtl=K.toggle(generateUI,P,'blossom',{label:'満開にする（サクラ）',onChange:()=>{syncOptions();re();}});
-// 以前の保存データは、当時の「古木」のオン・オフと剪定跡のまま開く。新しい木では要らないので、そのときだけ見せる
-const veteranUI=K.section(generateUI,'以前の設定');
-const agedHint=K.el('p',{className:'hint'});
-veteranUI.append(agedHint);
-const agedButton=K.button(veteranUI,'樹齢に合わせて変化させる',()=>{
-  if(!P.veteran) P.pruneYear=0;   // オフの木では使われていなかった剪定の年を、急に効かせない
-  P.veteran='age';
-  refresh(); re();
-},{main:true});
-const pruneButton=K.button(veteranUI,'剪定跡をなくす',()=>{ P.pruneYear=0; refresh(); re(); });
 const sizeUI=K.section(generateUI,'大きさ');
 slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
 slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
@@ -214,11 +204,6 @@ function syncOptions(){
   petalCtl.show(bloom && P.leaves);
   amountCtl.name(bloom?'花の量':'葉の量').show(P.leaves);
   sizeCtl.name(conifer?'小枝の長さ（m）':P.species==='マツ'?'針葉の長さ（m）':'葉の大きさ（m）').show(P.leaves && !bloom);
-  const linked=P.veteran==='age', pruned=!!P.veteran && P.pruneYear>0;
-  veteranUI.hidden=linked && !pruned;
-  agedHint.textContent=[linked ? '' : '古木の表現は、保存したときの設定（'+(P.veteran?'オン':'オフ')+'）のままです。',
-    pruned ? P.pruneYear+'年目に下枝を1本剪定した木です。' : ''].join('');
-  agedButton.show(!linked); pruneButton.show(pruned);
   for(const c of rootCtls) c.show(P.roots);
   rootEditUI.hidden=!P.roots;
   outlineUI.hidden=conifer;

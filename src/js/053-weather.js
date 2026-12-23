@@ -21,7 +21,7 @@ function weatherWood(g,T,p,age){
   if(!amount || R<0.07) return;
   const point=new THREE.Vector3(), delta=point.clone();
   const cherry=p.species==='サクラ' || p.species==='ケヤキ';
-  const scars=[], deep=new Map((p.veteran==='age' && T.wounds || []).map(a=>[a.id,a.pruned ? 1 : a.show]));
+  const scars=[], deep=new Map((T.wounds || []).map(a=>[a.id,a.show]));
   for(const a of T.scars){
     const i=a.node,r=T.rad[i];
     if(r<0.24*R || T.py[i]<1.15*R) continue;
@@ -88,68 +88,10 @@ function weatherWood(g,T,p,age){
   }
 }
 
-// [枝軸方向の位置、半径]。単位は剪定時の枝半径。最後の二段が露出した木口。
-function pruningProfile(w){
-  const roll=THREE.MathUtils.smoothstep(w.elapsed,0,9);
-  const lip=.04+.26*roll, opening=.93*w.opening;
-  return [[0,1],[lip*.58,1+.09*roll],[lip,.97-.28*w.close],
-    [lip*.78,opening+.025],[.02,opening],[.02,0]];
-}
-
 // 傷の周囲は共有頂点を残したまま巻き込み、奥に木部の残る袋状の空洞にする。
 function veteranSurface(g,T){
-  const {position,normal,aUV2}=g.attributes;
-  const smooth=THREE.MathUtils.smoothstep;
-  const views=g.userData.woundViews=[];
-  const changed=new Set(), v=new THREE.Vector3(), d=v.clone();
-  for(const w of T.wounds){
-    if(w.pruned){
-      const point=i=>new THREE.Vector3(T.px[i],T.py[i],T.pz[i]);
-      const center=point(w.tip), outward=center.clone().sub(point(w.node)).normalize();
-      views.push({id:w.id,year:w.year,pruned:true,center,outward,size:T.rad[w.tip],depth:0});
-      continue;
-    }
-    if(w.pick){ agedScar(g,w,views,changed); continue; }
-    const {size:r,elapsed,close,decay,opening,dry}=w;
-    // Worker へ渡した Vector3 はプレーンオブジェクトになる。
-    const center=v.clone().copy(w.center), axis=v.clone().copy(w.axis), out=v.clone().copy(w.out);
-    const side=axis.clone().cross(out);
-    const grown=smooth(elapsed,0,7);
-    const aperture=.76*opening;
-    const view={id:w.id,year:w.year,pruned:false,center,outward:out,size:r,depth:0};
-    let nearest=Infinity;
-    for(let i=0;i<position.count;i++){
-      if(Math.abs(position.getY(i)-center.y)>2.5*r) continue;
-      v.fromBufferAttribute(position,i);
-      d.subVectors(v,center);
-      const z=d.dot(out)/r;
-      if(Math.abs(z)>1) continue;
-      const x=d.dot(side)/r, y=d.dot(axis)/(r*(1.37+.28*decay));
-      if(Math.abs(x)>1.65 || Math.abs(y)>1.65) continue;
-      const t=Math.hypot(x+.095*grown*Math.sin(4*y+w.id),y)*
-        (1+(.035+.07*decay)*Math.sin(x*6+y*3+w.id));
-      if(t>1.55) continue;
-      const facing=d.fromBufferAttribute(normal,i).dot(out);
-      const mask=(1-smooth(Math.abs(z),.55,1))*smooth(facing,.05,.55);
-      if(mask<=0) continue;
-      const rim=.91-.29*close+.17*decay;
-      const lip=Math.exp(-((t-rim)**2)/(.035+.065*grown));
-      const inner=(1-smooth(t,.27*aperture,aperture+.055))*smooth(opening,.04,.18);
-      const roll=(.055+.17*grown)*lip*(1+.13*Math.sin(6*y+w.id))*(1-.55*close*(1-decay));
-      // 腐朽が進んでも傷の半径の半分程度に抑え、狭い開口で深い壁を作らない。
-      const depth=dry?0:inner*Math.min(.12*(1-close)+.5*decay,.68*opening);
-      v.addScaledVector(out,r*mask*(roll-depth));
-      position.setXYZ(i,v.x,v.y,v.z);
-      changed.add(i);
-      // 木口と腐朽面にそれぞれ局所UVを与える。第3成分は面の種類。
-      if(mask>.5 && t<aperture+.55 && !dry && opening>.10){
-        if(decay>.18) aUV2.setXYZ(i,(x+.095*grown*Math.sin(4*y+w.id))/aperture,y/aperture,1);
-      }
-      if(mask>.5) nearest=Math.min(nearest,t);
-      view.depth=Math.max(view.depth,r*mask*depth);
-    }
-    if(nearest<.85) views.push(view);
-  }
+  const {position,normal}=g.attributes, views=g.userData.woundViews=[], changed=new Set();
+  for(const w of T.wounds) agedScar(g,w,views,changed);
   if(!changed.size) return;
   const saved=normal.array.slice();
   g.computeVertexNormals();
@@ -183,7 +125,7 @@ function agedScar(g,w,views,changed){
   // 樹皮の凹凸や幹の太りで、面は骨格から求めた位置とずれる。実際の面を基準にして、傷の片側だけが欠けるのを防ぐ
   const level=sum/count, aperture=.70*opening;
   center.addScaledVector(out,level*r);
-  const view={id:w.id,year:w.year,pruned:false,center,outward:out,size:r,depth:0};
+  const view={id:w.id,year:w.year,center,outward:out,size:r,depth:0};
   let nearest=Infinity;
   const inside=smooth(rot,.10,.35);
   for(const {i,x,y,z,facing} of near){

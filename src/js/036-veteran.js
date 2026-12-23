@@ -1,26 +1,3 @@
-// その年の下枝を一つ剪定。主軸・大きな二股は残し、翌年から光と成長に反映する。
-function pruneLowerLimb(T,year){
-  const count=new Uint32Array(T.par.length);
-  for(let i=count.length-1;i>0;i--) if(T.dead[i]===Infinity) count[T.par[i]]+=++count[i];
-  let best=0,cut;
-  for(let i=1;i<count.length;i++){
-    const q=T.par[i];
-    if(T.ord[i]!==T.ord[q]+1 || T.ord[i]>2 || year-T.born[i]<4 ||
-       count[i]<3 || count[i]>.12*count[0] || T.py[q]<.75 || T.broken?.has(q)) continue;
-    const score=Math.sqrt(count[i])/(1+T.py[q])**2;
-    if(score>best){best=score;cut=i;}
-  }
-  if(!cut) return;
-  T.pruned=cut;
-  const stack=[cut];
-  while(stack.length){
-    const i=stack.pop();
-    if(T.dead[i]!==Infinity) continue;
-    T.dead[i]=year;
-    stack.push(...T.kids[i]);
-  }
-}
-
 function remapScars(T,map){
   return (T.scars||[]).filter(a=>map[a.node]>=0).map(a=>({...a,node:map[a.node]}));
 }
@@ -30,7 +7,7 @@ function woundState(a,p){
   const elapsed=p.age-a.year, smooth=THREE.MathUtils.smoothstep;
   const strength=smooth(a.life,4,21);
   const close=smooth(elapsed,0,9+35*strength);
-  const decay=(a.pruned ? .3 : 1)*smooth(a.life,10,20)*smooth(elapsed,9,33)*
+  const decay=smooth(a.life,10,20)*smooth(elapsed,9,33)*
     (p.species==='サクラ'?1:p.species==='ケヤキ' ? .8 : .5);
   const opening=1-close*(.96-.66*decay);
   return {elapsed,strength,close,decay,opening};
@@ -72,85 +49,7 @@ function extendWood(T,deadWood){
       Object.assign(T.masses,{weight:w,id:k});
     }
   }
-  return {add,finish,radiusOf:j=>radii[j-live]};
-}
-
-// 以前の「古木」をオンにした保存データ用。形を変えないこと。樹齢に連動する表現は下の agedWood。
-function ageWood(T,p){
-  const V=i=>new THREE.Vector3(T.px[i],T.py[i],T.pz[i]);
-  const sites=[], deadWood=new Map(), sprouts=new Set();
-  T.liveNodeCount=T.n; T.wounds=sites; T.deadWood=deadWood; T.sprouts=sprouts;
-  T.pruneTips=new Map();
-  const cuts=T.scars.slice().sort((a,b)=>Number(b.pruned)-Number(a.pruned) ||
-    T.rad[b.node]*b.life-T.rad[a.node]*a.life);
-  for(const a of cuts){
-    const i=a.node,r=T.rad[i];
-    if(T.par[i]<0 || T.cont[i]<0 || r<(a.pruned ? .03 : .065) || T.py[i]<Math.max(.55,1.7*r)) continue;
-    const axis=V(T.cont[i]).sub(V(T.par[i])).normalize();
-    const out=new THREE.Vector3(a.x,a.y,a.z);
-    out.addScaledVector(axis,-out.dot(axis));
-    if(out.lengthSq()<.03) continue;
-    out.normalize();
-    const state=woundState(a,p);
-    const size=Math.min(r*(.28+.36*state.strength),.028+.009*a.life);
-    const center=V(i).addScaledVector(out,r);
-    if(sites.some(w=>center.distanceTo(w.center)<1.65*(size+w.size))) continue;
-    if(!a.pruned && T.kids[i].some(k=>k!==T.cont[i] && V(k).sub(V(i)).normalize().dot(out)>.78)) continue;
-    sites.push({...a,...state,center,out,axis,size});
-    if(sites.length===10) break;
-  }
-  const {add,finish,radiusOf}=extendWood(T,deadWood);
-  let dry=0,buds=0;
-  for(const w of sites){
-    const {node:i,out,axis,center,size,elapsed}=w;
-    const side=axis.clone().cross(out), R=rng(p.seed*113+w.id*2927);
-    const sign=R()<.5?-1:1;
-    if(w.pruned){
-      // 枝の角度を残し、急な枝でも木口の下端が親の中に埋まらないようにする。
-      const tilt=THREE.MathUtils.clamp(new THREE.Vector3(w.x,w.y,w.z).dot(axis),-.55,.65);
-      const direction=out.clone().multiplyScalar(Math.sqrt(1-tilt*tilt)).addScaledVector(axis,tilt);
-      const radius=Math.min(.44*T.rad[i],.78*size);
-      const clearance=radius*(1.92-.52*w.close+.55*Math.abs(tilt));
-      const cut=V(i).addScaledVector(direction,(T.rad[i]+clearance)/direction.dot(out));
-      w.tip=add(i,cut,radius,false,false);
-      T.pruneTips.set(w.tip,w);
-    }
-    if(!w.pruned && dry<2 && w.life>=6 && elapsed<18+R()*9){
-      // 脱落前の枯れ枝は短い側枝を残し、時間とともに短くなる。
-      w.dry=true; dry++;
-      let q=i;
-      const length=Math.min(1.35,size*9)*(1-.024*elapsed);
-      for(let k=1;k<=4;k++){
-        const t=k/4;
-        const pt=center.clone().addScaledVector(out,length*t)
-          .addScaledVector(side,sign*length*(.15*t+.085*Math.sin(5*t)));
-        pt.y+=length*(.26*t-.42*t*t);
-        q=add(q,pt,size*(.44-.35*t),w,k>1);
-        if(k===2){
-          const tip=pt.clone().addScaledVector(side,-sign*.26*length).addScaledVector(out,.19*length);
-          tip.y+=.13*length;
-          add(q,tip,size*.105,w,false);
-        }
-      }
-      continue;
-    }
-    if(p.needle || buds>=2 || elapsed<1 || elapsed>32 || (!w.pruned && w.life<9)) continue;
-    w.bud=true; buds++;
-    const length=(.16+.68*THREE.MathUtils.smoothstep(elapsed,0,9))*(.7+.5*R());
-    // 剪定後の芽は残った枝の襟から立ち上がる。
-    const base=w.pruned ? V(i).lerp(V(w.tip),.82) : center;
-    const width=w.pruned ? radiusOf(w.tip) : size;
-    let q=i;
-    for(let k=0;k<=4;k++){
-      const t=k/4;
-      const pt=base.clone().addScaledVector(side,sign*(width*.93+length*.25*t))
-        .addScaledVector(out,length*(.55*t-.22*t*t)+width*.12);
-      pt.y+=length*(.28*t+.61*t*t)+width*.32;
-      q=add(q,pt,.003+length*.014*(1-t),false,k>0);
-      if(k>=2) sprouts.add(q);
-    }
-  }
-  finish();
+  return {add,finish};
 }
 
 /* ---------- 樹齢に連動する古木の表現 ----------
@@ -233,9 +132,9 @@ function agedWood(T,p){
   delete T.src;
   const deadWood=T.deadWood??=new Map(), deadWear=T.deadWear??=new Map();
   const sites=T.wounds=[], sprouts=T.sprouts=new Set();
-  T.liveNodeCount=T.n; T.pruneTips=new Map();
+  T.liveNodeCount=T.n;
   if(!rates) return;
-  const cuts=T.scars.slice().sort((a,b)=>Number(b.pruned)-Number(a.pruned) || a.year-b.year || a.id-b.id);
+  const cuts=T.scars.slice().sort((a,b)=>a.year-b.year || a.id-b.id);
   for(const a of cuts){
     const i=a.node,r=T.rad[i];
     if(T.par[i]<0 || T.cont[i]<0 || T.py[i]<Math.max(.55,1.7*r)) continue;
@@ -249,18 +148,17 @@ function agedWood(T,p){
     const w={...a,...woundState(a,p),out,axis,pick};
     w.size=Math.min(r*(.28+.36*w.strength),.028+.009*a.life,rates.scar);
     // 小さな傷は腐る前にふさがる
-    if(!a.pruned) w.decay*=level*(pick.cavity<rates.cavity ? 1 : .12)*smooth(w.size,.05,.10);
+    w.decay*=level*(pick.cavity<rates.cavity ? 1 : .12)*smooth(w.size,.05,.10);
     w.opening=1-w.close*(.96-.66*w.decay);
     w.center=V(i).addScaledVector(out,r);
     let room=1;
     for(const k of sites) room*=smooth(w.center.distanceTo(k.center)/(w.size+k.size),1.5,2.1);
-    if(!a.pruned && T.kids[i].some(k=>k!==T.cont[i] && V(k).sub(V(i)).normalize().dot(out)>.78)) room=0;
-    if(!room || (a.pruned && r<.03)) continue;
-    w.show=a.pruned ? 1 : level*room*smooth(r,.08,.14)*smooth(a.life,5,10);   // 細い枝の小さな跡は、年ごとの太さの変化で点滅して見えるので出さない
-    const stub=!a.pruned && a.life>=6 && r>.05 && pick.stub<rates.stub*veteranLevel(p.species,a.year);
+    if(T.kids[i].some(k=>k!==T.cont[i] && V(k).sub(V(i)).normalize().dot(out)>.78)) room=0;
+    if(!room) continue;
+    w.show=level*room*smooth(r,.08,.14)*smooth(a.life,5,10);   // 細い枝の小さな跡は、年ごとの太さの変化で点滅して見えるので出さない
+    const stub=a.life>=6 && r>.05 && pick.stub<rates.stub*veteranLevel(p.species,a.year);
     w.dry=stub && w.elapsed<pick.limit;
     w.hold=stub ? smooth(w.elapsed,pick.limit,pick.limit+8) : 1;   // 枯れ枝が落ちてから、跡がゆっくりくぼむ
-    w.wear=smooth(w.elapsed,0,12);
     if(w.show>=.03 || w.dry) sites.push(w);
   }
   const {add,finish}=extendWood(T,deadWood);
@@ -270,21 +168,12 @@ function agedWood(T,p){
     // 元の枝の角度を残し、急な枝でも付け根が親の中に埋まらないようにする。
     const tilt=clamp(new THREE.Vector3(w.x,w.y,w.z).dot(axis),-.55,.65);
     const direction=out.clone().multiplyScalar(Math.sqrt(1-tilt*tilt)).addScaledVector(axis,tilt);
-    let from=w.center, width=w.size;
-    if(w.pruned){
-      const radius=Math.min(.44*r,.78*w.size);
-      const clearance=radius*(1.92-.52*w.close+.55*Math.abs(tilt));
-      const cut=V(i).addScaledVector(direction,(r+clearance)/direction.dot(out));
-      w.tip=add(i,cut,radius,false,false);
-      T.pruneTips.set(w.tip,w);
-      from=V(i).lerp(cut,.82); width=radius;
-    }
     if(w.dry){ dryBranch(w,direction,side,r,R); continue; }
-    if(!rates.sprout || !(w.pruned || w.life>=9)) continue;
-    const start=w.pruned ? w.year : Math.max(w.year,veteranYear(p.species,w.pick.sprout/rates.sprout));
+    if(!rates.sprout || w.life<9) continue;
+    const start=Math.max(w.year,veteranYear(p.species,w.pick.sprout/rates.sprout));
     // 萌芽は30年あまりで枯れ、同じ所から出直す
     const years=Math.max(0,p.age-start)%38, vigour=smooth(years,0,9)*(1-smooth(years,22,34));
-    if(years>=1 && vigour>.04) sproutCluster(w,from,width,side,vigour,R);
+    if(years>=1 && vigour>.04) sproutCluster(w,side,vigour,R);
   }
   finish();
 
@@ -314,15 +203,15 @@ function agedWood(T,p){
     }
   }
 
-  // 傷の縁や切り口の襟から出る萌芽。長さの違う数本が、開いてから上へ立ち上がる。
-  function sproutCluster(w,from,width,side,vigour,R){
+  // 傷の縁から出る萌芽。長さの違う数本が、開いてから上へ立ち上がる。
+  function sproutCluster(w,side,vigour,R){
     const count=2+Math.floor(3*R());
     w.bud=count;
     for(let s=0;s<count;s++){
       const turn=(s%2?-1:1)*(.55+.75*R()), length=(s ? .3+.45*R() : .75+.35*R())*vigour, sway=.5*(R()-.5);
       if(length<.05) continue;
       const root=side.clone().multiplyScalar(Math.sin(turn)).addScaledVector(w.axis,(w.axis.y<0?-1:1)*Math.cos(turn)*.8);
-      const pt=from.clone().addScaledVector(root,.95*width).addScaledVector(w.out,.02*width);
+      const pt=w.center.clone().addScaledVector(root,.95*w.size).addScaledVector(w.out,.02*w.size);
       const d=root.multiplyScalar(.55).addScaledVector(w.out,.75).normalize();
       let q=w.node;
       for(let k=0;k<=4;k++){
