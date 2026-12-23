@@ -89,6 +89,7 @@ async function rebuild(){
   if (stale()) return null;
 
   tree = next;
+  for (const c of leanCtls) c.update();   // 自動のときに見せる傾きの値
   treePreview.clear();
   shadowDirty = true;
   TC.contacts(tree.contacts);

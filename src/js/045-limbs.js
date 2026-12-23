@@ -124,8 +124,9 @@ function angularGrowthOffsets({n,par,cont,rad},p,V,shift){
     if(cont[start]<0 || cont[cont[start]]<0) continue;
     const trunk=start===0;
     if(trunk && (p.tc || p.sim?.tc || p.crown)) continue;
-    const strength=trunk ? .235*Math.min(1.35,p.trunkBend??1) : .19;
-    if(!strength) continue;
+    const strength=trunk ? .235*Math.min(1.35,swayOf(p)) : .19;
+    const arched=trunk ? Math.min(1.35,leanOf(p)) : 0;   // 傾いた側への張り出し
+    if(!strength && !arched) continue;
     const nodes=[start], distance=[0];
     for(let i=cont[start];i>=0;i=cont[i]){
       nodes.push(i);
@@ -154,7 +155,7 @@ function angularGrowthOffsets({n,par,cont,rad},p,V,shift){
       arch.copy(V(nodes[Math.ceil(last*.32)])).sub(base);
       arch.y=0;
       if(arch.length()<.05) arch.set(Math.cos(phase),0,Math.sin(phase));
-      arch.setLength(Math.min(total*.085,1.15)*strength/.235);
+      arch.setLength(Math.min(total*.085,1.15)*arched);
     }else{
       const horizontal=Math.hypot(reach.x,reach.z)/total;
       arch.y=-Math.min(.105*total,.85,.33*Math.max(0,base.y))*(p.species==="マツ" ? .35*THREE.MathUtils.smoothstep(base.y,4,7) : 1)

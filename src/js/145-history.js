@@ -133,12 +133,12 @@ const editHistory = (() => {
   async function changeSeed(x){
     if (x === P.seed) return;
     if (!await seedLeaving()) return;
-    P.seed = x;
+    P.seed = x; P.trunkForm = 1;   // 以前のデータの傾き方は、そのシードの木だけに使う
     applyTreeChange();
   }
   // シードのスライダーを動かしたあと。やめたら元のシードへ戻す
   async function seedSlid(){
-    if (await seedLeaving()) { applyTreeChange(); return; }
+    if (await seedLeaving()) { P.trunkForm = 1; applyTreeChange(); return; }
     P.seed = lastSeed; refresh();
   }
 

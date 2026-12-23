@@ -75,7 +75,7 @@ const S0 = p => SPECIES[p.species];
    どの樹齢でも1年目から順に積み上げた結果なので、成長を再生しても、直接その樹齢を作っても同じ木になる。 */
 // 形の仕上げに使う値のうち、シミュレーションのキーに入っていないもの。変わったら履歴を作り直す
 const simKeyOf = p => JSON.stringify(p.sim, (k, v) => typeof v === 'function' ? String(v) : v) + p.upright + p.leader + p.density;
-const woodKeyOf = p => simKeyOf(p) + JSON.stringify([p.trunkBend, p.trunkThick, p.twig]);
+const woodKeyOf = p => simKeyOf(p) + JSON.stringify([p.tilt.lean, p.tilt.sway, p.trunkThick, p.twig]);
 // 枝齢 young 年の節が、1年でその年の形へ近づく割合。当年〜1年目の枝は1（その年の形のまま）
 const woodFollow = young => young <= 1 ? 1 : 0.12 + 0.88 * Math.exp(-(young - 1) / 2);
 // 履歴 W.e：シミュレーションの節ごとの「親から見た向き」(単位ベクトル x,y,z) と長さ。まだ一度も形を持っていない節は NaN
@@ -170,6 +170,7 @@ function generate(p, quick = false){
       simCache.wood = W;
     }
   }
+  settleLean(tree, p);
   const src=tree.src;
   delete tree.src; delete tree.supportLimit;
   if (!p.conifer) tree.axisLength = axisLength(simCache.st, p.age);
@@ -193,11 +194,15 @@ function generate(p, quick = false){
   if(p.species==='ケヤキ' && !p.crown) easeThickTurns(tree,!!p.sim?.tc,.05,.12,false);
   if(p.species==='ケヤキ' && !p.crown){
     combLimbs(tree,THREE.MathUtils.smoothstep(p.age,15,60),!!p.sim?.tc);
-    gatherCrown(tree,THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0);
+    gatherCrown(tree,THREE.MathUtils.smoothstep(p.age,50,80),p.sim?.forkH||0,.6);
+    if(!p.sim?.tc) unhookLimbs(tree);
+    domeZelkova(tree,p);
+    if(!p.sim?.tc) unhookLimbs(tree);
     curveTwigs(tree,p);
   }
   massTwigs(tree,p,src);
   sculptTree(tree,p);
+  tree.lean=measureLean(tree,p.species);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
     (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));
   const before=monitor && {px:tree.px.slice(),py:tree.py.slice(),pz:tree.pz.slice()};
@@ -338,7 +343,7 @@ function shapeYear(p){
 // 樹種名から決まる数（0〜996）
 const speciesHash = k => { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997; return h; };
 function trunkBow(T, p){
-  const S = SPECIES[p.species] || {}, amt = (S.bow ?? 1) * (p.trunkBend ?? 1);
+  const S = SPECIES[p.species] || {}, amt = (S.bow ?? 1) * swayOf(p);
   if (amt <= 0.001 || T.n < 3) return;
   if (p.tc || (p.sim && p.sim.tc)) return;   // 幹のカーブを指定しているときは、そのカーブの形をそのまま使う（ゆるい曲がりを重ねない）
   const { n, px, py, pz, par, dx, dy, dz, cont } = T;
