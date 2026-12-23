@@ -1436,7 +1436,7 @@ function slimStem(grids,pos,idx,start,blend){
   const trunk=grids[0], R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep;
   const limbs=grids.filter(g=>g!==trunk && !g.root && !g.parentLimb && g.origin && g.radius>=.26*R).map(g=>g.origin.y);
   if(!limbs.length) return;
-  const fork=Math.min(...limbs), low=2.4*R, high=fork+.8*R;
+  const fork=Math.min(...limbs), low=2.4*R, high=fork+1.7*R;
   const axis=trunk.pts.filter(q=>q.y>=0 && q.y<=fork+1e-6);
   if(axis.length<2 || fork<low+2*R) return;
   const center=y=>{

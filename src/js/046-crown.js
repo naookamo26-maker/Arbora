@@ -301,6 +301,110 @@ function fitCherry(T,p){
   for(let i=0;i<n;i++) rad[i]*=1+(girth-1)*smooth(rad[i]/R,.04,.4);
 }
 
+// 太い枝が途中で折れ返り、かぎ形や輪になった所を、付け根と先端を結ぶ一つの弧へ寄せる。実物の主枝はほぼまっすぐ立ち上がる。
+// 直線距離に対する道のりが長い枝ほど強く効かせ、もともと素直な枝は動かさない。側枝は付け根と同じだけ動かす。
+function unhookLimbs(T){
+  const {n,px,py,pz,par,dx,dy,dz,cont,rad}=T, smooth=THREE.MathUtils.smoothstep, axes=[px,py,pz];
+  const moved=new Float64Array(3*n);
+  for(let start=1;start<n;start++){
+    if(cont[par[start]]===start || rad[start]<.015) continue;
+    const nodes=[par[start]];
+    for(let i=start;i>=0 && rad[i]>.006;i=cont[i]) nodes.push(i);
+    const last=nodes.length-1;
+    if(last<3) continue;
+    const X=nodes.map(i=>axes.map(a=>a[i])), arc=[0];
+    for(let k=1;k<=last;k++) arc.push(arc[k-1]+Math.hypot(...X[k].map((v,j)=>v-X[k-1][j])));
+    const chord=Math.hypot(...X[last].map((v,j)=>v-X[0][j])), w=smooth(arc[last]/Math.max(.1,chord),1.03,1.16)*smooth(rad[start],.015,.03);
+    if(!w) continue;
+    // 両端を通る二次曲線のうち、元の節に最も近いもの
+    let den=0; const bow=[0,0,0];
+    const base=k=>{ const u=arc[k]/arc[last]; return X[0].map((v,j)=>v+(X[last][j]-v)*u); };
+    for(let k=1;k<last;k++){
+      const u=arc[k]/arc[last], q=u*(1-u), b=base(k);
+      den+=q*q; for(let j=0;j<3;j++) bow[j]+=q*(X[k][j]-b[j]);
+    }
+    const size=Math.hypot(...bow)/den, cap=Math.min(1,.9*chord/Math.max(1e-6,size));
+    for(let k=1;k<last;k++){
+      // 付け根では、親の太さに応じた長さだけ元の向きを残し、股の形を保つ
+      const u=arc[k]/arc[last], b=base(k), own=w*smooth(arc[k]/rad[nodes[0]],5,20);
+      for(let j=0;j<3;j++) moved[3*nodes[k]+j]=own*(b[j]+u*(1-u)*bow[j]/den*cap-X[k][j]);
+    }
+  }
+  const carry=new Float64Array(3*n);
+  for(let i=1;i<n;i++){
+    const q=par[i], chain=cont[q]===i;
+    for(let j=0;j<3;j++) carry[3*i+j]=carry[3*q+j]+(chain ? 0 : moved[3*q+j]);
+  }
+  for(let i=1;i<n;i++) for(let j=0;j<3;j++) axes[j][i]+=carry[3*i+j]+moved[3*i+j];
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
+// ケヤキの成木の樹冠を、実物の輪郭（分かれ目から扇形に開き、高さの6割で最も広く、上が丸い）へ寄せる。
+// 枝張りは、孤立した成木の写真と測定値から樹高の約1倍、老木で1.1倍余りとする。分かれ目から見た向きごとに、
+// 枝先の届く距離を輪郭までの距離と比べ、空間全体を滑らかに伸び縮みさせる。枝のつながりと凹凸の一部は残る。
+// 分かれ目からの高さの割合と、最大の半径に対する広さ
+const ZELKOVA_OUTLINE=[[.05,.34],[.12,.58],[.25,.82],[.4,.96],[.55,1],[.7,.94],[.82,.78],[.92,.53],[1,.02]];
+function domeZelkova(T,p){
+  const smooth=THREE.MathUtils.smoothstep, amount=.9*smooth(p.age,16,36), forkH=p.sim?.forkH||0;
+  if(!amount || p.crown || p.sim?.tc) return;
+  const {n,px,py,pz,par,dx,dy,dz,kids}=T;
+  let fork=0;
+  while(T.cont[fork]>=0 && py[fork]<forkH*.9) fork=T.cont[fork];
+  const ox=px[fork], oy=py[fork], oz=pz[fork], ends=[];
+  for(let i=1;i<n;i++) if(!kids[i].length && py[i]>oy) ends.push(i);
+  if(ends.length<40) return;
+  const top=ends.map(i=>py[i]).sort((a,b)=>a-b)[Math.floor(.985*ends.length)], high=top-oy;
+  const spread=(.96+.18*smooth(p.age,40,110))*(1+.35*((p.open??.5)-.5)-.35*((p.upright??.5)-.5));
+  const wide=.5*top*spread;
+  const outline=ZELKOVA_OUTLINE.map(([t,w])=>[Math.atan2(t*high,w*wide),Math.hypot(t*high,w*wide)]);
+  const edge=a=>{
+    if(a<=outline[0][0]) return outline[0][1];
+    for(let k=1;k<outline.length;k++) if(a<=outline[k][0]){
+      const [a0,r0]=outline[k-1],[a1,r1]=outline[k];
+      return r0+(r1-r0)*(a-a0)/(a1-a0);
+    }
+    return high;
+  };
+  const rows=12, cols=24, sum=new Float64Array(rows*cols), count=new Float64Array(rows*cols);
+  const polar=i=>{ const x=px[i]-ox,y=py[i]-oy,z=pz[i]-oz,h=Math.hypot(x,z); return [Math.hypot(h,y),Math.atan2(y,h),Math.atan2(z,x),x,y,z,h]; };
+  for(const i of ends){
+    const [r,a,b]=polar(i);
+    for(let j=0;j<rows;j++) for(let k=0;k<cols;k++){
+      const lat=(j+.5)*Math.PI/2/rows, turn=(k+.5)*2*Math.PI/cols-b;
+      const lon=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.cos(lat);
+      const w=Math.exp(-((lat-a)**2+lon*lon)/.07);
+      sum[j*cols+k]+=w*r**6; count[j*cols+k]+=w;
+    }
+  }
+  const scale=sum.map((v,k)=>{
+    const a=(Math.floor(k/cols)+.5)*Math.PI/2/rows;
+    // 枝先の6乗平均は、輪郭のおよそ9割の所にある
+    return count[k]>.05 ? THREE.MathUtils.clamp(.92*edge(a)/(v/count[k])**(1/6),.62,1.45) : 1;
+  });
+  const at=(a,b)=>{
+    const row=a/(Math.PI/2)*rows-.5, col=((b/(2*Math.PI)+1)*cols)-.5, j=Math.floor(row), k=Math.floor(col), t=row-j, u=col-k;
+    const get=(q,c)=>scale[Math.min(rows-1,Math.max(0,q))*cols+(c%cols+cols)%cols];
+    return (get(j,k)*(1-u)+get(j,k+1)*u)*(1-t)+(get(j+1,k)*(1-u)+get(j+1,k+1)*u)*t;
+  };
+  const low=.2, X=px.slice(), Y=py.slice(), Z=pz.slice();
+  for(let i=1;i<n;i++){
+    const [r,a,b,x,y,z,h]=polar(i);
+    const w=amount*smooth(r,.8,.45*high)*smooth(y,-.5,1);
+    if(!w || h<1e-6) continue;
+    // 水平に近い枝は、扇の下の縁まで持ち上げる
+    const lift=a+w*.09*Math.log(1+Math.exp((low-a)/.09)), k=1+w*(at(a,b)-1), R=r*k;
+    X[i]=ox+x/h*R*Math.cos(lift); Z[i]=oz+z/h*R*Math.cos(lift); Y[i]=oy+R*Math.sin(lift);
+  }
+  for(let i=1;i<n;i++){ px[i]=X[i]; py[i]=Y[i]; pz[i]=Z[i]; }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+
 // 桜の樹冠で折れて終わる太い枝。同じ太さのまま長く伸びてぶつ切りに見えるので、葉のない区間を短くし、折れ口へ向けて細らせる。
 function fadeStubs(T){
   const {par,kids,px,py,pz,rad,broken}=T;
