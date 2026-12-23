@@ -262,8 +262,11 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
           const rbase = Math.min(rb * 1.55, Ri * 0.8);
           // 桜では、親が節で折れている分だけ付け根を深く沈める。前後の節の平均の軸に沿わせるので、折れが大きいと付け根の輪が親の面の外へ出て枝が浮く
           const bent = p.species==='サクラ' && nx !== parent && pv !== parent ? V(parent).sub(V(pv)).angleTo(V(nx).sub(V(parent))) : 0;
-          const sink = Math.min(Ri * .45, 1.4 * rbase * Math.tan(Math.min(1.2, bent) / 2)), Re = Ri - sink;
-          const t0 = Re / Math.sqrt(A), L01 = pts[0].distanceTo(pts[1]);
+          const L01 = pts[0].distanceTo(pts[1]);
+          // 親の面からわずかに出るだけの折れた短枝も、親がならされて細くなると浮くので、深く沈める
+          const stub = p.species==='サクラ' && L01 < 1.5 * Rt ? .2 * Ri : 0;
+          const sink = Math.min(Ri * .45, stub + 1.4 * rbase * Math.tan(Math.min(1.2, bent) / 2)), Re = Ri - sink;
+          const t0 = Re / Math.sqrt(A);
           // 親の実際の太さは節の上下で変わる（分かれ目の上では急に細い）。付け根の輪は、その高さでの親の太さの円柱に沿わせる
           const kc = Math.cos(Math.PI / PF.seg) * 0.985, Rn = (FRM[nx] && nx !== parent ? FRM[nx].r : PF.r), Rp = (FRM[pv] && pv !== parent ? FRM[pv].r : PF.r);
           const Ln = Math.max(1e-3, V(nx).distanceTo(pts[0])), Lp = Math.max(1e-3, V(pv).distanceTo(pts[0]));
