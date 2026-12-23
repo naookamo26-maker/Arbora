@@ -176,7 +176,6 @@ function buildBranches(T, p, {barkStages=false}={}){
     const dry=T.deadWood?.has(s);
     const fracture=wound || (dry && !T.kids[nodeOf.get(last)].length ? {year:T.deadWood.get(s)} : null);
     const wear=T.deadWear?.get(s);   // 枯れ枝の風化（0：枯れた直後、1：樹皮が落ちた銀灰色の木部）
-    const fresh=T.sprouts?.has(nodeOf.get(last));   // 萌芽（aUV2 の第1成分を -9 にして、苔を付けない印にする）
     const endWear=wear??(wound ? THREE.MathUtils.smoothstep(p.age-wound.year,0,12) : 0);
     const cutRadius=rs[rs.length-1];
     pts.push(last.clone().addScaledVector(dirEnd, fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
@@ -235,8 +234,10 @@ function buildBranches(T, p, {barkStages=false}={}){
     const ca = Math.cos(phi), sa = Math.sin(phi);
     const PA = [], PB = [];
     let along = 0;
+    // 幹の途中に残る枯れ枝は、樹皮から出た長さだけで揺れ幅を決める。幹の芯から数えると、太い幹では付け根ごと数cm滑って見える
+    const buried = s >= (T.liveNodeCount ?? T.n) ? 1 : 0;
     for (let i = 0; i < pts.length; i++) {
-      if (i) along += pts[i].distanceTo(pts[i-1]);
+      if (i > buried) along += pts[i].distanceTo(pts[i-1]);
       const w = flex * 0.05 * along;
       PA.push([A0[0] + w*ca*dv[0], A0[1] + w*ca*dv[1], A0[2] + w*ca*dv[2]]);
       PB.push([B0[0] + w*sa*dv[0], B0[1] + w*sa*dv[1], B0[2] + w*sa*dv[2]]);
@@ -680,7 +681,6 @@ function buildBranches(T, p, {barkStages=false}={}){
             nor[o] = mx / ml; nor[o+1] = my / ml; nor[o+2] = mz / ml;
           }
         } else if(wear!==undefined) uv2.push(i<2 ? 0 : 9,wear,0);
-        else if(fresh) uv2.push(-9,0,0);
         else uv2.push(0, 0, 0);
         skI.push(sk[0], sk[1], 0, 0); skW.push(1 - sk[2], sk[2], 0, 0);
       }

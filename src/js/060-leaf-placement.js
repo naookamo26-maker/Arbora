@@ -39,8 +39,7 @@ function leafMatrices(tree, p){
   // spur：短枝1か所あたりの葉の量（房の数）。spurAge：短枝が葉をつけ続ける枝の年数。spurTips：その先の枝先の数がこれ以下の枝だけ
   const SPx = SPECIES[p.species] || {}, spur = T.young && !p.needle ? (SPx.spur ?? 1) : 0, spurAge = SPx.spurAge ?? 10, spurTips = SPx.spurTips ?? 24;
   const isSpur = i => spur > 0 && !isLeafNode0(i) && (allThin && T.rad[i] < 0.035 + 0.03 * (tree.masses?.old || 0) || T.young[i] <= spurAge * keep && T.tips[i] <= spurTips * keep);
-  const liveCount=T.liveNodeCount??T.n;
-  const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && !T.deadWood?.has(i) && (T.leafy ? T.leafy[i] === 1 : isLeafNode0(i) || isSpur(i));
+  const isLeafNode = i => !T.broken?.has(i) && !T.deadWood?.has(i) && (T.leafy ? T.leafy[i] === 1 : isLeafNode0(i) || isSpur(i));
   if (T.young) {
     const need = (p.needle ? 0.2 : 0.6) * thin;
     for (; keep < 8; keep *= 1.25) { let l = 0; for (let i = 1; i < T.n; i++) if (T.rad[i] < 0.03 && isLeafNode(i)) l += len[i]; if (l >= need) break; }
@@ -109,7 +108,7 @@ function leafMatrices(tree, p){
   const puffs=blooming ? bloomPuffs(T,p.seed,isLeafNode) : null;
   const full=i=>(mass && i<mass.weight.length ? mass.gap+(1-mass.gap)*mass.weight[i] : 1)*(puffs ? puffs.weight[i] : 1);
   const bloomWeight=i=>(isSpur(i) ? 2.8 : 1)*(1+0.23*Math.sin(clumpOf[i]*1.73+p.seed));
-  const rawOf=i=>T.sprouts?.has(i) ? 2*p.leafAmount : rawBase(i)*(blooming ? bloomWeight(i)*room(i)*full(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i))*pineDense(i) : 1);
+  const rawOf=i=>rawBase(i)*(blooming ? bloomWeight(i)*room(i)*full(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i))*pineDense(i) : 1);
   let sum = 0, nodes = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) { sum += rawOf(i); nodes += room(i)*full(i); }
   // 小枝の数：細い枝1mあたりの本数（SPECIES の sprigs）を基準にし、枝の少ない老木では樹冠の広さも見て補う
   const SP = SPECIES[p.species], broad = !blooming && !p.needle;
@@ -127,14 +126,12 @@ function leafMatrices(tree, p){
   let k = 0;
   for (let i = 1; i < T.n; i++) {
     if (!isLeafNode(i)) continue;
-    if (!T.sprouts?.has(i) && floorL > 0 && T.py[i] < floorL * 0.95 && R() > (T.py[i] - floorL * 0.6) / (floorL * 0.35)) continue;   // 広葉樹はここ数年に伸びた細い枝に葉をつける（古い枝の短枝にも葉が出る）
+    if (floorL > 0 && T.py[i] < floorL * 0.95 && R() > (T.py[i] - floorL * 0.6) / (floorL * 0.35)) continue;   // 広葉樹はここ数年に伸びた細い枝に葉をつける（古い枝の短枝にも葉が出る）
     t.set(T.dx[i], T.dy[i], T.dz[i]).normalize();
     n.set(0,1,0); if (Math.abs(t.y) > 0.9) n.set(1,0,0);
     n.crossVectors(n, t).normalize(); b.crossVectors(t, n);
-    // 樹冠全体の枚数制限で萌芽が裸にならないよう、先端に最低一房を残す。
-    const tip=T.sprouts?.has(i) && !T.kids[i].length;
     const lone=mass && !T.kids[i].length && T.rad[i]<.02;   // 塊の外に残した枝先にも花束を1つ付ける
-    const raw=Math.max(tip||lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i));
+    const raw=Math.max(lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i));
     const per = Math.floor(raw) + (R() < raw % 1 ? 1 : 0);
     for (let m = 0; m < per; m++, k++) {
       const th = k * GOLDEN;
@@ -177,10 +174,10 @@ function leafMatrices(tree, p){
       nn.crossVectors(side, ax).normalize();
       }
       // 大きさは実寸のまま。個体差だけを付け、数を減らした分を拡大で補うことはしない
-      const sc = (T.sprouts?.has(i) ? .74 : 1) * (pine ? (0.82+0.16*pineLoad(i)+0.12*apex(i))*pineFull : 1) * (blooming ? BLOOM_UNIT : p.leafSize) * (blooming ? 0.88 + R() * 0.24 : 0.8 + R() * 0.4);
+      const sc = (pine ? (0.82+0.16*pineLoad(i)+0.12*apex(i))*pineFull : 1) * (blooming ? BLOOM_UNIT : p.leafSize) * (blooming ? 0.88 + R() * 0.24 : 0.8 + R() * 0.4);
       const m4 = new THREE.Matrix4().makeBasis(side.clone().multiplyScalar(sc), ax.clone().multiplyScalar(sc), nn.clone().multiplyScalar(sc));
       const f = R();
-      if(T.young || T.sprouts?.has(i)){
+      if(T.young){
         const q=T.par[i], u=pine ? 0.96*f : f;
         m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);
       }else m4.setPosition(T.px[i] - T.dx[i]*p.seg*f, T.py[i] - T.dy[i]*p.seg*f, T.pz[i] - T.dz[i]*p.seg*f);
