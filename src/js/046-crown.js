@@ -186,8 +186,8 @@ function poiseCherry(T,p){
       const hang=thin*mature*smooth(-e.y,.4,.9);
       if(hang){ e.x+=ox*hang*.9; e.z+=oz*hang*.9; e.y+=hang*.55; e.normalize(); }
       // 腕より太い枝は下へ垂らさない。垂れるのは先の細い枝だけにする
-      const firm=weight*smooth(rad[i],.035,.085);
-      if(firm && e.y<.05){ e.y+=(.05-e.y)*firm; e.normalize(); }
+      const firm=weight*smooth(rad[i],.04,.13);
+      if(firm && e.y<-.12){ e.y+=(-.12-e.y)*firm; e.normalize(); }
       // 節ごとの向きが枝全体の流れから大きく外れたときだけ戻す
       if(cont[q]===i && hx[q]*hx[q]+hy[q]*hy[q]+hz[q]*hz[q]>1e-6){
         heading.set(hx[q],hy[q],hz[q]).normalize();
