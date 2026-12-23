@@ -21,7 +21,6 @@ for(const [sp,seed,age] of [['サクラ',7784,50],['サクラ',17,25],['マツ',
  const A=load(),B=load();
  const gen=(Z,actual)=>{Object.assign(Z.P,Z.speciesDefaults(sp),{species:sp,seed,age});const Q=Z.derive(Z.P),T=Z.generate(Q);T.rig=Z.windRigOf(T);return actual?Z.woodMaterialGeometry(T,Q):Z.woodRenderUV(Z.buildBranches(T,Q));};
  const a=gen(A,false),b=gen(B,true);
- assert.ok(!b.userData.barkAtlas && !b.userData.barkScore);
  // 樹皮を古さの4段階に分けるため面の順番は変わるが、面の中身・数・向きは変わらない
  const faces=g=>{const x=g.index.array,out=new Array(x.length/3);for(let i=0;i<out.length;i++)out[i]=x[3*i]+','+x[3*i+1]+','+x[3*i+2];return out.sort();};
  assert.deepEqual(faces(a),faces(b));

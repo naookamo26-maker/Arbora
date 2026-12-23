@@ -3,8 +3,7 @@
    P.trunkLean（角度°）と P.trunkLeanDir（向き°。0 が +X、90 が +Z）は、数値なら固定、null ならシードにまかせる。片方だけ固定してもよい。
    木全体の値なので、シードを変えても残る。枝や根の番号には結び付けない。
    決まる順番：シードの値 → 固定した値 → 幹のカーブの編集。後の段は前の段の結果に重ね、どの段も単独で外せる。
-   画面上で幹をつかんで傾ける操作を作るときも、この2つの値を書き換えるだけでよい。
-   P.trunkForm が 0 の木は、傾きの大きさが固定だった頃の保存データ。シードによる差を付けず、当時の形のまま開く。 */
+   画面上で幹をつかんで傾ける操作を作るときも、この2つの値を書き換えるだけでよい。 */
 // 出やすさの累積と、その区間の角度（°）
 const LEAN_RANGE={
   'サクラ':[[.5,2,10],[.85,10,20],[1,20,32]],
@@ -14,7 +13,7 @@ const LEAN_RANGE={
 const LEAN_BASE={'サクラ':31,'マツ':33};
 const leanHeight=(species,top)=>Math.min(species==='サクラ' ? 1.5 : 2,top*.3);   // 桜は最初の分かれ目の下で測る
 function trunkTilt(p){
-  const bend=p.trunkBend??1, range=p.trunkForm===0 ? null : LEAN_RANGE[p.species];
+  const bend=p.trunkBend??1, range=LEAN_RANGE[p.species];
   const R=rng(p.seed*613+29), roll=R(), strength=.55+.8*R();
   let deg=p.trunkLean??null;
   const fixed=deg!==null;

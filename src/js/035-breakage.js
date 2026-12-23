@@ -30,13 +30,13 @@ function breakLateral(st,p){
     pending.push(...T.kids[i]);
   }
   T.bud[cut]=0;
-  T.lb[cut]=T.lb2[cut]=null;
+  T.lb[cut]=null;
   T.broken ??= new Map();
   T.broken.set(cut,{year,load:count[cut]});
 }
 
 // スギは段ごとに再生成するので、段ができた年と枝番号から折れた年を復元する。
-function breakCedar(T,p){
+function breakCedar(T){
   const U=newTree(), map=new Int32Array(T.par.length).fill(-1);
   U.broken=new Map();
   if(T.light) U.light=[];
@@ -58,7 +58,7 @@ function retainSnags(tree,T,p){
   const chosen=[];
   for(const a of tree.scars){
     const i=a.node, age=p.age-a.year;
-    if(a.pruned || a.life<8 || age>18 || rad[i]<0.065 || py[i]<0.8 || cont[i]<0 || par[i]<0) continue;
+    if(a.life<8 || age>18 || rad[i]<0.065 || py[i]<0.8 || cont[i]<0 || par[i]<0) continue;
     const v=j=>new THREE.Vector3(px[j],py[j],pz[j]);
     const axis=v(cont[i]).sub(v(par[i])).normalize();
     const d=new THREE.Vector3(a.x,a.y,a.z).normalize();

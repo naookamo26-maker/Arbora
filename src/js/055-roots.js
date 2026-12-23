@@ -57,7 +57,7 @@ function rootLook(p, R0){
   const SP = SPECIES[p.species] || {}, old = p.species==='サクラ' && p.rootSurface==='ground' ? .62*THREE.MathUtils.smoothstep(R0,.2,.42) : 1;
   const mix = low => low + (1 - low) * old;
   return { expose:(SP.rootExpose ?? 1)*(p.rootExpose ?? 1)*mix(.12), rise:(SP.rootRise ?? 1)*(p.rootRise ?? 1)*mix(.5),
-    lift:(SP.rootLift ?? 1)*(p.rootLift ?? 1)*mix(.25), thick:(p.rootThick ?? 1)*mix(.72) };
+    lift:(SP.rootLift ?? 1)*mix(.25), thick:(p.rootThick ?? 1)*mix(.72) };
 }
 let surfCache = null;
 const rootSurface = p => {
@@ -195,8 +195,8 @@ function growRoots(T, p, FL){
   const Lexp = expose * (0.3 + 8 * R0);
   // 地中の根：深さの上限（m）と、地表から潜ったあとに伸ばす長さ（m）。幹が細い若木では浅く短い
   const ageK = Math.min(1, 0.25 + R0 / 0.3);
-  const Dmax = Math.max(0.05, (SP.rootDepth ?? 1) * (p.rootDepth ?? 1) * ageK);
-  const Lund = (p.rootUnder ?? 1) * (Lexp * 0.8 + Dmax * 2.5);
+  const Dmax = Math.max(0.05, (SP.rootDepth ?? 1) * ageK);
+  const Lund = Lexp * 0.8 + Dmax * 2.5;
   const roots = [];
   // 根どうしの距離を調べる格子（点と太さを登録して近くを探す）
   const cs = 0.5, grid = new Map(), key = (x, z) => Math.floor(x / cs) + ',' + Math.floor(z / cs);
@@ -208,7 +208,7 @@ function growRoots(T, p, FL){
   const rMin = Math.max(0.006, p.twig * 1.2);
   const queue = [];
   // 主根：本数は「根の本数」。方角はほぼ等間隔に少しずらし、太さも根ごとに変える
-  const N = Math.max(0, Math.round(p.rootCount ?? SP.rootN ?? 6)), ph = R() * Math.PI * 2, thick = look.thick;   // thick：根の太さの倍率
+  const N = SP.rootN, ph = R() * Math.PI * 2, thick = look.thick;   // thick：根の太さの倍率
   for (let k = 0; k < N; k++) {
     const angle = ph + (k + (R() - 0.5) * 0.55) / N * Math.PI * 2, m = 0.6 + 0.6 * R();
     let {angle:a,scale}=T.growth?.root(angle) ?? {angle,scale:1};
@@ -260,7 +260,7 @@ function growRoots(T, p, FL){
   }
   // 下へ向かう根（沈下根・直根）：幹の真下から斜め下へ。幹は横へ這う主根とこれらへ枝分かれして終わる（ユーザーの参考図）。
   // 地表には出ないので、地表への引き戻しはせず、ゆらぎと重力で地中を進む。本数は主根の rootDown 倍（深根性ほど多い）
-  const ND = Math.round(N * (SP.rootDown ?? 0.5) * (p.rootDownMul ?? 1));
+  const ND = Math.round(N * (SP.rootDown ?? 0.5));
   for (let k = 0; k < ND; k++) {
     const a = ph + (k + 0.5 + (R() - 0.5) * 0.5) / ND * Math.PI * 2, tilt = 1.1 + 0.45 * R();   // 下向きの角度（水平から 63〜89°。直根に近いものはほぼ真下）
     const r0 = R0 * (0.2 + 0.14 * R()) * Math.min(1.25, Math.sqrt(6 / Math.max(3, N + ND))) * thick;
@@ -409,7 +409,7 @@ function growRoots(T, p, FL){
       // 枝分かれ（2段まで）。地表では少なく、地中で増える
       // 沈下根：地中に入った横に這う根から、ほぼ真下へ伸びる根を出す（根の深い樹種ほど多い）
       if (!q.deep && under > 0 && q.depth < 2 && s > nextSink && r > rMin * 3 && S.f(v.x, v.y, v.z) < 0) {   // 地中に入ってから（幹を降りている間に出すと、細い棒が地面へ落ちて見えた）
-        nextSink = s + (0.8 + 1.2 * R()) * Math.max(0.5, Lund * 0.25) / Math.max(0.2, (SP.rootDown ?? 0.5) * (p.rootDownMul ?? 1) * 2);
+        nextSink = s + (0.8 + 1.2 * R()) * Math.max(0.5, Lund * 0.25) / Math.max(0.2, (SP.rootDown ?? 0.5) * 2);
         const rc = r * (0.35 + 0.25 * R()), cd = new THREE.Vector3((R() - 0.5) * 0.3, -1, (R() - 0.5) * 0.3).addScaledVector(d, 0.2).normalize();
         queue.push({ p: v.clone(), d: cd, r: rc, depth: q.depth + 1, s0: sAll, sSoil: Lexp, par: me, grace: (r + rc) * 4, free: 0, deep: true });
       }
@@ -913,10 +913,6 @@ function appendRoots(T, p, FL, A, sk){
         A.skI.push(sk[0], sk[1], 0, 0); A.skW.push(1 - sk[2], sk[2], 0, 0);
       }
       // 根の発生年は未記録。木の年齢と局所径で近似し、共有輪は幹の値を残す。
-      if(A.barkScore){
-        const age=p.age*(.55+.45*THREE.MathUtils.smoothstep(rs[i],.025,.165));
-        for(let j=0;j<=seg;j++) A.barkScore.push(age);
-      }
       if(A.barkGrade){
         // 桜の皮目は枝だけのもの。根は細くても荒れた樹皮なので、枝より細い所まで古く数える。
         const thick=p.species==='サクラ' ? 8*rs[i] : rs[i];

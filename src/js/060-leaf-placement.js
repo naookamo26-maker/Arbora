@@ -5,7 +5,6 @@ const BLOOM_UNIT = 0.1;    // 花の小枝の座標の単位（m）
 const SPRIG_MAX = 48000;   // 置く小枝の数の上限（針葉樹は 58000）
 const PINE_SPRIG_MAX = 36000;   // 松の上限。全景で描く三角形を約140万までに収める
 const BLOOM_PUFF = .7;    // 花の玉の中心どうしの間隔（m）
-const BLOOM_GAP = .06;     // 花の塊の外に残す花の割合
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
 function leafMatrices(tree, p){
@@ -41,7 +40,7 @@ function leafMatrices(tree, p){
   const SPx = SPECIES[p.species] || {}, spur = T.young && !p.needle ? (SPx.spur ?? 1) : 0, spurAge = SPx.spurAge ?? 10, spurTips = SPx.spurTips ?? 24;
   const isSpur = i => spur > 0 && !isLeafNode0(i) && (allThin && T.rad[i] < 0.035 + 0.03 * (tree.masses?.old || 0) || T.young[i] <= spurAge * keep && T.tips[i] <= spurTips * keep);
   const liveCount=T.liveNodeCount??T.n;
-  const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && (T.leafy ? T.leafy[i] === 1 : isLeafNode0(i) || isSpur(i));
+  const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && !T.deadWood?.has(i) && (T.leafy ? T.leafy[i] === 1 : isLeafNode0(i) || isSpur(i));
   if (T.young) {
     const need = (p.needle ? 0.2 : 0.6) * thin;
     for (; keep < 8; keep *= 1.25) { let l = 0; for (let i = 1; i < T.n; i++) if (T.rad[i] < 0.03 && isLeafNode(i)) l += len[i]; if (l >= need) break; }

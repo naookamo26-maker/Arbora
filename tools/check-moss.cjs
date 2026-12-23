@@ -17,7 +17,9 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
  const off=build(source,hh,60,7,4,{height:1.8,density:0});
  assert.ok(low.index.count>0&&low.index.count<a.index.count,'density and height restrict moss');
  low.computeBoundingBox();assert.ok(low.boundingBox.max.y<=.707,'maximum height');
- assert.equal(off.index.count,0,'zero density');low.dispose();off.dispose();
+ assert.equal(off.index.count,0,'zero density');
+ // 枯れ枝（aUV2 の x=9）、萌芽（x=-9）、空洞の内側（z=1）には付けない
+ for(const v of [[9,1,0],[-9,0,0],[0,0,1]]){const g=source.clone();g.setAttribute('aUV2',new THREE.Float32BufferAttribute(Array.from({length:count*3},(_,i)=>v[i%3]),3));assert.equal(build(g,hh,60,7).index.count,0,'苔を付けない部分 '+v);}low.dispose();off.dispose();
  assert.deepEqual(a.index.array,b.index.array);assert.equal(before,Buffer.from(source.attributes.position.array.buffer).toString('base64'));
  for(const i of a.index.array)assert.ok(i<a.attributes.position.count);
  // 濃さの4段階と毛。段階は面を1回ずつ覆い、薄い苔ほど上まで届き、UVは樹皮と同じ範囲に収まる

@@ -92,150 +92,18 @@ function groupBarkStages(g){
 }
 
 // 元の反復UVで形状・高さ・接合を確定してから、表示とFBX用にだけ配置する。
-// The single repeating image material uses the ordinary UVs; retain the atlas helper for explicit atlas experiments.
+// 樹皮の画像1枚が覆う幅（m）。桜とケヤキは、形の凹凸のタイルより大きい画像を貼る。画面・遠景の木部・FBXで共通
+const BARK_IMAGE_TILE={sakura:.8,keyaki:.8};
+const barkImageTile=name=>BARK_IMAGE_TILE[name]??BARK2.tile(name);
 function woodMaterialGeometry(t,p){
-  const g=groupBarkStages(woodRenderUV(buildBranches(t,p,{barkAtlas:false,barkStages:true})));
-  // Geometry-independent display UV scaling after the shape/height pipeline. Cherry uses
-  // 0.8m rather than the original 0.4m material tile; FBX sees the same coordinates.
-  const tileScale={sakura:.5,keyaki:.35/.8}[BARK2_OF[p.species]];
-  if(tileScale){
+  const g=groupBarkStages(woodRenderUV(buildBranches(t,p,{barkStages:true})));
+  // 形と凹凸を作り終えたあとで、UVを画像の幅へ合わせる
+  const name=BARK2_OF[p.species], scale=BARK2.tile(name)/barkImageTile(name);
+  if(scale!==1){
     const uv=g.attributes.uv;
-    for(let i=0;i<uv.array.length;i++) uv.array[i]*=tileScale;
+    for(let i=0;i<uv.array.length;i++) uv.array[i]*=scale;
     uv.needsUpdate=true;
   }
-  return g;
-}
-
-function woodDisplayGeometry(g){
-  woodRenderUV(g);
-  const score=g.userData.barkScore;
-  if(!score || !BARK2.atlas) return g;
-  delete g.userData.barkScore;
-  const {width,height,pad,tiles}=BARK2.atlas;
-  const info=g.userData.junctions??={}, uv=g.attributes.uv;
-  let controls=info.controlPoints??uv.count, ids=g.index.array;
-  const original=controls, extra=[], counts=[0,0,0];
-  const point=i=>i<original ? i : i<uv.count ? info.seamSources[i-original] : extra[i-uv.count].point;
-  const u=i=>i<uv.count ? uv.getX(i) : extra[i-uv.count].u;
-  const v=i=>i<uv.count ? uv.getY(i) : extra[i-uv.count].v;
-  const age=i=>i<uv.count ? score[point(i)] : extra[i-uv.count].age;
-  // 3頂点の平均が24年・38年相当を越える位置で段階を切り替える。
-  const stage=(a,b,c)=>{
-    const t=age(a)+age(b)+age(c);
-    return t>=114 ? 2 : t>=72 ? 1 : 0;
-  };
-  // 例外的に長い辺はUVを圧縮せず分割。継ぎ目の反対側も同じ制御点を使う。
-  // 1周で各面の1辺だけを選ぶため、選択辺は端点を共有させない。
-  const edge=(a,b)=>Math.min(a,b)*0x4000000+Math.max(a,b);
-  for(;;){
-    const cuts=new Map(), busy=new Set();
-    for(let i=0;i<ids.length;i+=3){
-      const a=ids[i],b=ids[i+1],c=ids[i+2], {size,span}=tiles[stage(a,b,c)];
-      const x=Math.min(u(a),u(b),u(c)), y=Math.min(v(a),v(b),v(c));
-      const dx=(Math.max(u(a),u(b),u(c))-Math.floor(x))*size/(span-2*pad);
-      const dy=(Math.max(v(a),v(b),v(c))-Math.floor(y))*size/(height-2*pad);
-      if(Math.max(dx,dy)<=1) continue;
-      const read=dx>dy ? u : v;
-      const tri=[a,b,c].sort((j,k)=>read(j)-read(k));
-      const l=point(tri[0]),r=point(tri[2]);
-      if(busy.has(l)||busy.has(r)) continue;
-      busy.add(l); busy.add(r); cuts.set(edge(l,r),controls++);
-    }
-    if(!cuts.size) break;
-    const split=[], mid=new Map();
-    let start=info.start;
-    for(let i=0;i<ids.length;i+=3){
-      if(i===info.start) start=split.length;
-      let j=0;
-      for(;j<3;j++){
-        const a=ids[i+j],b=ids[i+(j+1)%3],c=ids[i+(j+2)%3];
-        if(!busy.has(point(a))) continue;
-        const cp=cuts.get(edge(point(a),point(b)));
-        if(cp===undefined) continue;
-        const key=edge(a,b);
-        if(!mid.has(key)){
-          mid.set(key,uv.count+extra.length);
-          extra.push({a,b,point:cp,u:(u(a)+u(b))/2,v:(v(a)+v(b))/2,age:(age(a)+age(b))/2});
-        }
-        const m=mid.get(key);
-        split.push(a,m,c,m,b,c);
-        break;
-      }
-      if(j===3) split.push(ids[i],ids[i+1],ids[i+2]);
-    }
-    info.start=start;
-    ids=split;
-  }
-
-  // 各頂点の候補を連結して調べ、隣接面と最も多く共有できる整数移動を選ぶ。
-  const head=new Int32Array(uv.count+extra.length).fill(-1);
-  const next=[], group=[], source=[], seams=[], coords=[], index=new Uint32Array(ids.length);
-  const lookup=(j,key)=>{
-    for(let n=head[j];n>=0;n=next[n]) if(group[n]===key) return n;
-    return -1;
-  };
-  for(let i=0;i<ids.length;i+=3){
-    const a=ids[i],b=ids[i+1],c=ids[i+2],k=stage(a,b,c);
-    const {size,span,left}=tiles[k];
-    counts[k]++;
-    const x=Math.floor(Math.min(u(a),u(b),u(c))), y=Math.floor(Math.min(v(a),v(b),v(c)));
-    const x0=Math.ceil(Math.max(u(a),u(b),u(c))-(span-2*pad)/size);
-    const y0=Math.ceil(Math.max(v(a),v(b),v(c))-(height-2*pad)/size);
-    let best=-1,key,du,dv;
-    for(let h=x;h>=x0;h--) for(let l=y;l>=y0;l--){
-      const id=(h*0x100000+l)*3+k;
-      const hits=(lookup(a,id)>=0)+(lookup(b,id)>=0)+(lookup(c,id)>=0);
-      if(hits>best){best=hits;key=id;du=h;dv=l;}
-    }
-    for(let j=i;j<i+3;j++){
-      const s=ids[j];
-      let n=lookup(s,key);
-      if(n<0){
-        const cp=point(s);
-        n=source[cp]===undefined ? cp : controls+seams.push(cp)-1;
-        next[n]=head[s]; head[s]=n; source[n]=s; group[n]=key;
-        coords[2*n]=(left+pad+(u(s)-du)*size)/width;
-        coords[2*n+1]=(pad+(v(s)-dv)*size)/height;
-      }
-      index[j]=n;
-    }
-  }
-  // 中点の全属性を補間し、骨は同じ番号を合算して上位4本を正規化する。
-  const attrs=g.attributes, repeat=new Float32Array(2*source.length);
-  for(const [name,attr] of Object.entries(attrs)){
-    const {array,itemSize:n}=attr, data=new array.constructor(n*source.length);
-    const temp=[];
-    const read=(s,j)=>s<uv.count ? array[n*s+j] : temp[n*(s-uv.count)+j];
-    for(const m of extra){
-      if(name==='skinIndex'||name==='skinWeight'){
-        if(!m.bones){
-          const weights=new Map();
-          for(const s of [m.a,m.b]) for(let j=0;j<4;j++){
-            const [id,w]=s<uv.count ? [attrs.skinIndex.array[4*s+j],attrs.skinWeight.array[4*s+j]] : extra[s-uv.count].bones[j];
-            weights.set(id,(weights.get(id)||0)+w);
-          }
-          const pairs=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4);
-          const sum=pairs.reduce((a,b)=>a+b[1],0)||1;
-          m.bones=Array.from({length:4},(_,j)=>pairs[j]?[pairs[j][0],pairs[j][1]/sum]:[0,0]);
-        }
-        for(const pair of m.bones) temp.push(pair[name==='skinIndex'?0:1]);
-      }else{
-        for(let j=0;j<n;j++) temp.push((read(m.a,j)+read(m.b,j))*.5);
-        if(name==='normal'){
-          const i=temp.length-3, len=Math.hypot(temp[i],temp[i+1],temp[i+2])||1;
-          for(let j=i;j<i+3;j++) temp[j]/=len;
-        }
-      }
-    }
-    for(let i=0;i<source.length;i++) for(let j=0;j<n;j++)
-      data[n*i+j]=read(source[i]??i,j);
-    if(name==='uv'){repeat.set(data); data.set(coords);}
-    g.setAttribute(name,new THREE.BufferAttribute(data,n,attr.normalized));
-  }
-  info.controlPoints=controls;
-  info.seamSources=Uint32Array.from(seams);
-  g.userData.barkAtlas={repeat,counts,splits:controls-original,previous:uv.count};
-  g.setIndex(new THREE.BufferAttribute(index,1));
   return g;
 }
 
@@ -250,23 +118,39 @@ function jointPatch(mat){
     sh.fragmentShader=vary+sh.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       #ifdef USE_MAP
-        if(fracture.z< -0.6 && length(fracture.xy)<1.0){
+        if(fracture.z< -9.5 && length(fracture.xy)<1.05){
+          // 木口。z=-10（CUT_FACE）は切ったばかり、-11 に近づくほど風化して灰色になり、放射状に割れる
           vec2 q=fracture.xy;
+          float worn=clamp(-fracture.z-10.0,0.0,1.0);
           float r=length(q+vec2(0.08,0.04));
           float grain=sin(41.0*r+1.2*sin(q.y*9.0)+0.5*sin(q.x*27.0));
           float fibres=sin(98.0*q.x+7.0*q.y)*sin(51.0*q.x);
-          diffuseColor.rgb=vec3(0.49,0.36,0.25)*(0.89+0.12*grain+0.09*fibres);
+          float ray=abs(sin(2.5*atan(q.y+0.04,q.x+0.08)+0.9*sin(r*5.0)));
+          float check=worn*(1.0-smoothstep(0.02,0.11,ray))*smoothstep(0.08,0.35,r)*(1.0-smoothstep(0.7,0.98,r));
+          vec3 tone=mix(vec3(0.49,0.36,0.25),vec3(0.19,0.165,0.14),worn);
+          diffuseColor.rgb=tone*(0.89+0.12*grain+0.09*fibres)*(1.0-0.75*check);
         }else if(fracture.z>0.8){
+          // 腐朽した空洞。奥は暗く、縁は灰色に風化した木部。縁の線は木目に沿ってゆがむ
           vec2 q=fracture.xy;
-          float grain=sin(q.x*42.0+2.0*sin(q.y*5.0)+sin(q.x*12.0));
-          float r=length(q)+0.035*grain+0.055*sin(6.0*q.y+3.0*q.x);
-          float fibre=0.85+0.11*grain+0.04*sin(127.0*q.x+18.0*q.y);
-          vec3 wood=mix(vec3(.008,.004,.002),vec3(.14,.071,.032),smoothstep(.2,1.0,r));
-          diffuseColor.rgb=mix(wood*fibre,diffuseColor.rgb,smoothstep(.78,1.13,r));
+          float a=atan(q.y,q.x);
+          float r=length(q)+0.05*sin(3.0*a+0.7)+0.03*sin(7.0*a+1.3);
+          float grain=sin(a*23.0+2.0*sin(a*5.0))*smoothstep(0.25,0.6,r);
+          vec3 wood=mix(vec3(.005,.0035,.0025),vec3(.05,.033,.021),smoothstep(.25,.80,r));
+          wood=mix(wood,vec3(.15,.118,.088),smoothstep(.80,.98,r))*(0.86+0.14*grain);
+          diffuseColor.rgb=mix(wood,diffuseColor.rgb*mix(0.62,1.0,smoothstep(1.0,1.35,r)),smoothstep(.96,1.04,r));
+        }else if(fracture.z< -7.5){
+          // 折れた先。樹皮がはがれて裂けた木部
+          float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.17,0.145,0.115)*(0.55+2.6*tone),smoothstep(7.5,9.0,-fracture.z));
+        }else if(fracture.x>2.0){
+          // 枯れ枝。樹皮の割れやむらに沿って灰色の木部が出る。暗い所には樹皮を残す
+          float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));
+          float bare=smoothstep(2.0,8.0,fracture.x)*fracture.y*(0.45+0.5*smoothstep(0.03,0.14,tone));
+          diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.0,0.8,fracture.y),vec3(0.185,0.168,0.148)*(0.45+3.2*min(tone,0.25)),bare);
         }
       #endif`);
   };
-  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-wood-uv';
+  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-wood-uv2';
   return mat;
 }
 
