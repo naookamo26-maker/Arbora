@@ -1,6 +1,6 @@
 
-// 生成は「骨格（このスレッド）→ 枝と苔のメッシュ（Worker、131-mesh-worker.js）→ 葉・影（このスレッド）」の順。
-// メッシュを待つ間も画面は動く。待っている間に次の生成が始まったら、古い結果は捨てて null を返す。
+// 生成は「骨格と葉の配置 → 枝と苔のメッシュ（どちらも Worker、131-mesh-worker.js）→ 葉・遮蔽（このスレッド。breathe で少しずつ）」の順。
+// どの段階でも画面は動く。待っている間に次の生成が始まったら、古い結果は捨てて null を返す。
 // それまでは前の木を表示したままにし、tree も完成してから入れ替える。
 let buildRun = 0;
 // 人型は最初の視点から見て右側の、いちばん外まで伸びた枝先の真下（樹冠の端）に立たせる。幹を隠さず、枝張りと比べやすい。
@@ -20,13 +20,16 @@ async function rebuild(){
   // 候補の一覧（165）から選んだ木は、候補の絵を作ったときの骨格をそのまま使う。待つ間も画面は動く
   const ready = typeof candidates !== 'undefined' && !playback ? await candidates.skeleton() : null;
   if (run !== buildRun) return null;
-  const next = ready || generate(Q);
+  const grown = ready ? { tree: ready, ...skeletonMatrices(ready, Q), pack: P.leaves ? packLeaves(leafMatrices(ready, Q)) : null } : await growTree(Q);
+  if (run !== buildRun) return null;
+  const next = grown.tree;
   next.rig = windRigOf(next);   // 風の骨（幹と主枝）
   const t1 = performance.now();
   busy(true, '枝のメッシュを作成中…');
+  if (mossSpec.enabled) mossTextures().catch(() => {});   // 苔の画像は、枝を待つ間に読んでおく
   // 成長の再生中は前の年の木を残したまま次へ進む（毎年骨格に切り替わるとちらつく）
   if (!playback) {
-    treePreview.show(next, undefined, Q);
+    treePreview.show(grown);
     placePerson(next);
     // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
     if (wantFrame) {
@@ -39,58 +42,66 @@ async function rebuild(){
     if (run !== buildRun) return null;
   }
   const geo = await meshBuilder.build(next, Q, mossSpec.enabled);
-  if (run !== buildRun) { geo.dispose(); return null; }
-  let mossGeometry=null;
-  if(mossSpec.enabled){try{const a=await mossTextures();if(run!==buildRun){geo.dispose();return null}const {name,age,seed,height,density}=mossSpec;const field=mossBarkField(name,age,a);mossGeometry=await meshBuilder.moss(geo,field,age,seed,4*height/1.8,{height,density:density*(MOSS_AMOUNT[name]??1),fullAge:name==="matsu"?60:50,dryRidge:MOSS_DRY_RIDGE[name],cover:name==='sakura'?[.15,.33,.51,.68]:undefined});}catch(e){console.warn("Moss generation skipped",e)}}
-  if(run!==buildRun){geo.dispose();mossGeometry?.dispose();return null;}
+  // ここから先は、新しい木をすべて裏で作ってから一度に入れ替える。途中で次の生成が始まったら捨てる
+  let mossGeometry = null, made = null, withLeaves = false;
+  const stale = () => {
+    if (run === buildRun) return false;
+    geo.dispose(); mossGeometry?.dispose(); if (made) for (const m of [made.leaves, ...made.chunks, made.near]) { m.geometry.dispose(); m.dispose(); }
+    return true;
+  };
+  if (stale()) return null;
+  if (mossSpec.enabled) {
+    try {
+      const { height: heights } = await mossTextures(); if (stale()) return null;
+      const { name, age, seed, height, density } = mossSpec, bark = { name, age, height: name === 'matsu' ? heights : null };
+      mossGeometry = await meshBuilder.moss(geo, bark, age, seed, 4*height/1.8, { height, density: density*(MOSS_AMOUNT[name] ?? 1), fullAge: name === 'matsu' ? 60 : 50, dryRidge: MOSS_DRY_RIDGE[name], cover: name === 'sakura' ? [.15,.33,.51,.68] : undefined });
+      if (mossGeometry.index?.count) await readyMoss(lowBarkStage(geo));
+    } catch (e) { console.warn('Moss generation skipped', e); }
+  }
+  if (stale()) return null;
   const t2 = performance.now();
+  const wood = new THREE.SkinnedMesh(geo, displayedWoodMaterial(geo));
+  wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = depthMat(false);
+  // 描く範囲の判定用。決めておかないと、three.js が最初のコマで全頂点を骨で動かして求める（数百ミリ秒止まる）。余裕は風で動く分
+  geo.computeBoundingSphere(); wood.boundingSphere = geo.boundingSphere.clone(); wood.boundingSphere.radius += 0.6;
+  // 葉と自己遮蔽
+  {
+    withLeaves = P.leaves;
+    const pack = withLeaves ? grown.pack ?? packLeaves(leafMatrices(next, Q)) : null;   // 途中で葉の表示をオンにしたときは、ここで配置を作る
+    let twigs = null, ranges = null;
+    if (pack?.count) {
+      let across = 0; for (let i = 0; i < next.n; i++) across = Math.max(across, Math.abs(next.px[i]), Math.abs(next.pz[i]));
+      const g = groupLeaves(pack, across * 2);
+      ranges = g.ranges; twigs = await makeLeaves(next, pack, g.order);
+    }
+    const aoAt = await bakeAO(next, pack, twigs ? geoArea(sprigLod(twigs.geometry, 2)) : 0);
+    await bakeVertexAO(geo, aoAt);
+    if (mossGeometry?.index?.count) await bakeVertexAO(mossGeometry, aoAt);
+    if (twigs) {
+      const a = twigs.geometry.attributes.aAO, M = twigs.instanceMatrix.array;
+      for (let i = 0; i < twigs.count; i++) { a.setX(i, aoAt(M[i*16+12], M[i*16+13], M[i*16+14])); if (i % 4096 === 4095) await breathe(); }
+      await colorLeaves(twigs);
+      made = await buildLeafChunks(twigs, ranges);
+    }
+  }
+  if (stale()) return null;
+  await prepareShaders(wood, mossGeometry, made);
+  if (stale()) return null;
+
   tree = next;
   treePreview.clear();
   shadowDirty = true;
   TC.contacts(tree.contacts);
-  if(ground.material.userData.soilRadius) ground.material.userData.soilRadius.value=Math.max(0.35,tree.rad[0]*5.2);
+  ground.material.userData.soilRadius.value = Math.max(0.35, tree.rad[0]*5.2);
   clearMoss();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
-  clearLeafChunks();
-  if (leaves) { leaves.geometry.dispose(); leaves.dispose(); leaves = null; }
-  trunk = new THREE.SkinnedMesh(geo, displayedWoodMaterial(geo));
+  trunk = wood; trunk.material = displayedWoodMaterial(geo);   // 準備の間に樹皮の画像が届いていれば反映する
   rootEditor.sync();
   windAttach(trunk, tree.rig);
-  trunk.castShadow = trunk.receiveShadow = true; trunk.customDepthMaterial = depthMat(false);
   scene.add(trunk);
-  attachMoss(mossGeometry,trunk);
-  let lc = 0;
-  if (P.leaves) {
-    const ms = leafMatrices(tree, Q);
-    let across = 0; for (let i = 0; i < tree.n; i++) across = Math.max(across, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
-    const ranges = groupLeaves(ms, across * 2);
-    lc = ms.length;
-    if (lc) {
-      const lg = speciesLeafGeo().clone(), LA = new Float32Array(lc * 3), LB = new Float32Array(lc * 3), LP = new Float32Array(lc * 2), PR = rng(P.seed * 7 + 1);
-      const CN = new Float32Array(lc * 3), CID = new Int32Array(lc);
-      ms.forEach((m, i) => { for (let c = 0; c < 3; c++) { LA[i*3+c] = tree.swA[m.node*3+c]; LB[i*3+c] = tree.swB[m.node*3+c]; CN[i*3+c] = m.cn[c]; } LP[i*2] = tree.rig.leafBone(m.node); LP[i*2+1] = PR() * Math.PI * 2; CID[i] = m.cid; });
-      { const AC = new Float32Array(lc * 4); for (let i = 0; i < lc; i++) { AC[i*4] = 1; AC[i*4+1] = CN[i*3]; AC[i*4+2] = CN[i*3+1]; AC[i*4+3] = CN[i*3+2]; }
-        lg.setAttribute('aAO', new THREE.InstancedBufferAttribute(AC, 4)); }   // x: 自己遮蔽（あとで焼き込む）、yzw: 房の法線
-      lg.setAttribute('aA', new THREE.InstancedBufferAttribute(LA, 3)); lg.setAttribute('aB', new THREE.InstancedBufferAttribute(LB, 3)); lg.setAttribute('aSk', new THREE.InstancedBufferAttribute(LP, 2));   // x: 骨の番号、y: そよぎの位相
-      leaves = new THREE.InstancedMesh(lg, leafMat, lc); leaves.userData.cid = CID; leaves.userData.unit = P.species === 'サクラ' && P.blossom ? BLOOM_UNIT : P.leafSize;
-      ms.forEach((m, i) => leaves.setMatrixAt(i, m));
-      leaves.castShadow = leaves.receiveShadow = true; leaves.customDepthMaterial = depthMat(true);
-      colorLeaves();
-      buildLeafChunks(ranges);
-    }
-  }
-  // 自己遮蔽を焼き込む
-  {
-    const ms = [];
-    if (leaves) for (let i = 0; i < leaves.count; i++) { const m = new THREE.Matrix4(); leaves.getMatrixAt(i, m); ms.push(m); }
-    const aoAt = bakeAO(tree, ms, leaves ? geoArea(sprigLod(leaves.geometry, 2)) : 0);
-    const tp = trunk.geometry.attributes.position, ta = new Float32Array(tp.count);
-    const tn = trunk.geometry.attributes.normal;
-    for (let i = 0; i < tp.count; i++) ta[i] = aoAt(tp.getX(i) + tn.getX(i) * 0.15, tp.getY(i) + tn.getY(i) * 0.15, tp.getZ(i) + tn.getZ(i) * 0.15);
-    trunk.geometry.setAttribute('aAO', new THREE.Float32BufferAttribute(ta, 1));
-    if(mossMesh){const g=mossMesh.geometry,p=g.attributes.position,n=g.attributes.normal,a=new Float32Array(p.count);for(let i=0;i<p.count;i++)a[i]=aoAt(p.getX(i)+n.getX(i)*.15,p.getY(i)+n.getY(i)*.15,p.getZ(i)+n.getZ(i)*.15);g.setAttribute("aAO",new THREE.Float32BufferAttribute(a,1));}
-    if (leaves) { const a = leaves.geometry.attributes.aAO; ms.forEach((m, i) => a.setX(i, aoAt(m.elements[12], m.elements[13], m.elements[14]))); a.needsUpdate = true; colorLeaves(); }
-  }
+  attachMoss(mossGeometry, trunk);
+  showLeaves(made);
+  const lc = made ? made.leaves.count : 0;
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
@@ -118,9 +129,21 @@ async function rebuild(){
     if(P.breakage) rows.push(['折れ跡',tree.broken.size+' か所']);
     $('stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? v.toLocaleString() : v}</dd>`).join('');
   };
-  leavesBuilt = P.leaves;
+  leavesBuilt = withLeaves;
   showTreeStats();
+  if (P.leaves !== withLeaves) setLeavesShown();   // 仕上げの間に葉の表示が切り替わった
+  if (ready) treePreview.warm();
   return top;
+}
+// 新しい木のシェーダーを、画面に出す前に裏で用意する（対応するブラウザーでは GPU 側で並行して進む）。出したコマで止まるのを防ぐ
+async function prepareShaders(wood, mossGeometry, made){
+  const group = new THREE.Group();
+  group.add(wood);
+  if (mossGeometry?.index?.count) group.add(new THREE.SkinnedMesh(mossGeometry, MOSS_MATS));
+  if (made) group.add(made.chunks[0]);
+  try { await Promise.race([renderer.compileAsync(group, camera, scene), new Promise(r => setTimeout(r, 5000))]); }
+  catch (e) { console.warn(e); }
+  group.clear();
 }
 
 /* ---------- 葉・花の表示の切り替え ----------
@@ -175,7 +198,6 @@ function schedule(frame){
       const note = editHistory.takeNote(); if (note) $('msg').textContent = note;
       if (wantFrame) frameTree(top);
       wantFrame = false;
-      treePreview.warm();
     } catch (e) {
       if (e === BUILD_CANCELLED) return;
       console.error(e); busy(false); wantFrame = false; treePreview.clear();

@@ -7,10 +7,10 @@
    簡易表示の枝と葉の板も影を落とす（環境 → 表示 → 影）。
    起動直後・「別のシード」・樹種の切り替えなど、ふつうの生成でも骨格ができた時点で同じ表示を出す（show）。
    葉・花は本番と同じ配置に色だけの板を置く（葉の表示を切っているときは出さない）。
-   Worker の起動は 131 の startMeshWorker（枝メッシュと同じ方法）。どれも使えないときは、このスレッドで作る。
+   Worker は 131 の sideWorker（本番の骨格も同じ Worker で作るので、成長の結果を使い回せる）。使えないときは、このスレッドで作る。
    ただし成長をやり直す値（樹齢・シード・密度）は画面が止まるので、離したときの生成だけにする。 */
 const treePreview = (() => {
-  let inflight = null, worker = null, broken = !MESH_WORKER, localTimer = 0, seq = 0, sentId = 0, valid = 0, waiting = null, mesh = null;
+  let localTimer = 0, seq = 0, sentId = 0, valid = 0, waiting = null, mesh = null;
   const HEAVY = new Set(['age', 'seed', 'density']);   // 成長のやり直しになる値
   const NOTE = '簡易表示中。離すと木を作り直します';
   const NONE = 'この値は簡易表示が使えません。離すと木を作り直します';
@@ -19,25 +19,6 @@ const treePreview = (() => {
   const WAIT = '簡易表示を準備中…（離すと木を作り直します）';
   const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 });
-  let starting = false;
-  function start(){
-    if (starting) return;
-    starting = true;
-    startMeshWorker().then(w => {
-      starting = false;
-      if (!w) { fail(); return; }
-      worker = w;
-      w.onmessage = received;
-      w.onerror = e => { e.preventDefault?.(); console.error('簡易表示の Worker が止まりました', e.message); fail(); };
-      if (waiting) send();
-    });
-  }
-  function fail(){
-    if (worker) { worker.terminate(); worker = null; }
-    if (!waiting && sentId && inflight && inflight.id > valid) waiting = inflight.p;   // 送ってあった依頼はこのスレッドで作り直す
-    broken = true; sentId = 0;
-    if (waiting) local();
-  }
   // このスレッドで骨格を作る（Worker が使えないとき）。1フレーム待って、最新の値だけを作る
   function local(){
     if (localTimer) return;
@@ -58,14 +39,6 @@ const treePreview = (() => {
     if (trunk) trunk.visible = on;
     for (const m of leafChunks) m.visible = on && P.leaves;   // 葉の表示を切っているときは隠したまま
     shadowDirty = true;
-  }
-  function received(e){
-    const d = e.data;
-    if (!d.preview || d.id !== sentId) return;
-    sentId = 0;
-    if (d.error) console.error(d.error);
-    else if (d.id > valid) draw(d);
-    if (waiting) send();
   }
   /* ---------- 葉・花の簡易表示 ----------
      本番と同じ配置に、遠景用の形（110 の4段目）を色だけで置く。テクスチャ・風は省く */
@@ -121,24 +94,30 @@ const treePreview = (() => {
     $('msg').textContent = note;
   }
   // 生成の途中（骨格ができて、枝のメッシュを待つ間）に骨格を見せる。起動直後や「別のシード」でも、すぐ形が分かる
-  function show(t, note = BUILDING, Q = derive(P)){
+  // d は growTree（131）の結果
+  function show(d, note = BUILDING){
     waiting = null; valid = ++seq;
-    try { draw(withLeaves(skeletonMatrices(t, Q), t, Q), note); } catch (e) { console.error(e); }
+    try { draw({ ...d, leaves: d.pack?.m }, note); } catch (e) { console.error(e); }
   }
-  function send(){
-    if (!worker) { start(); return; }
-    const p = waiting; waiting = null;
-    sentId = ++seq; inflight = { id: sentId, p };
-    if (p.quiet) valid = sentId;   // 温めるだけの依頼は表示しない
-    try { worker.postMessage({ id: sentId, preview: true, p: p.p, leaf: !p.quiet && P.leaves }); }
-    catch (e) { console.error(e); waiting = p; fail(); }
+  async function send(){
+    const p = waiting, id = sentId = ++seq; waiting = null;
+    if (p.quiet) valid = id;   // 温めるだけの依頼は表示しない
+    try {
+      const d = await sideWorker.ask({ preview: true, p: p.p, leaf: !p.quiet && P.leaves });
+      if (id > valid) draw(d);
+    } catch (e) {
+      console.error(e);
+      if (sideWorker.broken && id > valid) waiting ||= p;   // Worker が止まった。送ってあった依頼はこのスレッドで作り直す
+    }
+    sentId = 0;
+    if (waiting) if (sideWorker.broken) local(); else send();
   }
   // ドラッグ中の値で骨格を作る。前の依頼が終わるまでは最新の値だけを待たせる
   function request(over){
-    if (broken && Object.keys(over).some(k => HEAVY.has(k))) { $('msg').textContent = NONE; return; }
+    if (sideWorker.broken && Object.keys(over).some(k => HEAVY.has(k))) { $('msg').textContent = NONE; return; }
     if (!(mesh && mesh.visible)) $('msg').textContent = WAIT;
     waiting = { p: { ...P, ...over }, over };
-    if (broken) local();
+    if (sideWorker.broken) local();
     else if (!sentId) send();
   }
   // つまみを離した。待っている依頼と、作りかけの結果は捨てる。値が変わっていなければ元の表示へ戻す
@@ -160,10 +139,10 @@ const treePreview = (() => {
     previewShadow = false;
     showTree(true);
   }
-  // 本番の木ができたあと、同じ値で骨格だけを作っておく（結果は使わない）。成長の結果が Worker に残るので、
-  // 次にドラッグしたときの最初の表示が速くなる
+  // 候補の骨格を使って木を作ったあと（sideWorker は育てていない）、同じ値で骨格だけを作っておく（結果は使わない）。
+  // 成長の結果が Worker に残るので、次にドラッグしたときの最初の表示が速くなる
   function warm(){
-    if (broken || sentId || waiting) return;
+    if (sideWorker.broken || sentId || waiting) return;
     waiting = { p: { ...P }, over: {}, quiet: true }; send();
   }
   // スライダーの onDrag にそのまま渡せる形

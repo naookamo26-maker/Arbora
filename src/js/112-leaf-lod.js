@@ -13,65 +13,82 @@ const LOD_SHADOW = 2;
 const CHUNK_MAX = 600;            // 1区画に入れる小枝の数の上限
 const CLOSE_SHARE = 0.35;         // 三角形の予算のうち、手元の小枝（0段目）に使ってよい割合
 const lodBudget = () => isMobile() ? 0.9e6 : 1.4e6;
-// 葉の行列を区画の順に並べ替える。戻り値は区画ごとの [始まり, 数]
-function groupLeaves(ms, width){
-  const cell = Math.max(1.6, width / 7), key = m => { const e = m.elements; return Math.floor(e[12] / cell) + ',' + Math.floor(e[13] / cell) + ',' + Math.floor(e[14] / cell); };
-  const cells = new Map(); for (const m of ms) { const k = key(m); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(m); }
-  const ranges = []; let o = 0;
+// 葉の配置 pack（087 の packLeaves）を区画に分ける。戻り値は、区画の順に並べた葉の番号と、区画ごとの [始まり, 数]
+function groupLeaves({ m, count }, width){
+  const cell = Math.max(1.6, width / 7), cells = new Map(), order = new Int32Array(count), ranges = []; let o = 0;
+  for (let i = 0; i < count; i++) {
+    const k = Math.floor(m[i*16+12] / cell) + ',' + Math.floor(m[i*16+13] / cell) + ',' + Math.floor(m[i*16+14] / cell), list = cells.get(k);
+    if (list) list.push(i); else cells.set(k, [i]);
+  }
   // 数の多い区画は長い辺の真ん中で分ける
   const put = list => {
     if (list.length > CHUNK_MAX) {
-      const size = [12, 13, 14].map(a => { let lo = Infinity, hi = -Infinity; for (const m of list) { const v = m.elements[a]; if (v < lo) lo = v; if (v > hi) hi = v; } return hi - lo; });
+      const size = [12, 13, 14].map(a => { let lo = Infinity, hi = -Infinity; for (const i of list) { const v = m[i*16+a]; if (v < lo) lo = v; if (v > hi) hi = v; } return hi - lo; });
       const a = 12 + size.indexOf(Math.max(...size)), half = list.length >> 1;
-      list.sort((p, q) => p.elements[a] - q.elements[a]);
+      list.sort((p, q) => m[p*16+a] - m[q*16+a]);
       put(list.slice(0, half)); put(list.slice(half)); return;
     }
-    for (let j = 0; j < list.length; j++) ms[o + j] = list[j];
-    ranges.push([o, list.length]); o += list.length;
+    order.set(list, o); ranges.push([o, list.length]); o += list.length;
   };
   for (const list of cells.values()) put(list);
-  return ranges;
+  return { order, ranges };
+}
+// 葉・花のデータ（InstancedMesh。画面には出さない）を作る。配置 pack を区画の順に並べ替え、小枝ごとの値を付ける。色と遮蔽はあとで入れる
+async function makeLeaves(T, pack, order){
+  const lc = pack.count, g = speciesLeafGeo().clone(), R = rng(P.seed * 7 + 1);
+  const A = new Float32Array(lc * 3), B = new Float32Array(lc * 3), S = new Float32Array(lc * 2), O = new Float32Array(lc * 4), cid = new Int32Array(lc);
+  const mesh = new THREE.InstancedMesh(g, leafMat, lc), M = mesh.instanceMatrix.array;
+  for (let i = 0; i < lc; i++) {
+    const s = order[i], node = pack.node[s];
+    for (let c = 0; c < 16; c++) M[i*16+c] = pack.m[s*16+c];
+    for (let c = 0; c < 3; c++) { A[i*3+c] = T.swA[node*3+c]; B[i*3+c] = T.swB[node*3+c]; O[i*4+1+c] = pack.cn[s*3+c]; }
+    O[i*4] = 1; S[i*2] = T.rig.leafBone(node); S[i*2+1] = R() * Math.PI * 2; cid[i] = pack.cid[s];
+    if (i % 2048 === 2047) await breathe();
+  }
+  g.setAttribute('aAO', new THREE.InstancedBufferAttribute(O, 4));   // x: 自己遮蔽（あとで焼き込む）、yzw: 房の法線
+  g.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 3)); g.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 3));
+  g.setAttribute('aSk', new THREE.InstancedBufferAttribute(S, 2));   // x: 骨の番号、y: そよぎの位相
+  mesh.userData = { cid, unit: P.species === 'サクラ' && P.blossom ? BLOOM_UNIT : P.leafSize };
+  mesh.castShadow = mesh.receiveShadow = true; mesh.customDepthMaterial = depthMat(true);
+  return mesh;
 }
 function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geometry.dispose(); m.dispose(); } leafChunks = [];
   if (closeUp) { scene.remove(closeUp); closeUp.geometry.dispose(); closeUp.dispose(); closeUp = null; }
   U.uNear.value = 0;
 }
-function buildLeafChunks(ranges){
-  lodScale = 1;
-  clearLeafChunks(); if (!leaves) return;
-  const g = leaves.geometry, lods = g.userData.lods, sh = lods[LOD_SHADOW];
+// 表示する区画と手元用のメッシュを作る。まだ画面には出さない（showLeaves が出す）
+async function buildLeafChunks(leaves, ranges){
+  const g = leaves.geometry, lods = g.userData.lods, sh = lods[LOD_SHADOW], attrs = Object.entries(g.attributes), chunks = [];
   for (const [o, c] of ranges) {
+    const part = a => new THREE.InstancedBufferAttribute(a.array.slice(o * a.itemSize, (o + c) * a.itemSize), a.itemSize);
     const cg = new THREE.BufferGeometry();
-    for (const [k, a] of Object.entries(g.attributes)) cg.setAttribute(k, a.isInstancedBufferAttribute ? new THREE.InstancedBufferAttribute(new Float32Array(c * a.itemSize), a.itemSize) : a);
+    for (const [k, a] of attrs) cg.setAttribute(k, a.isInstancedBufferAttribute ? part(a) : a);
     const m = new THREE.InstancedMesh(cg, leaves.material, c);
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c * 3), 3);
+    m.instanceMatrix = part(leaves.instanceMatrix); m.instanceColor = part(leaves.instanceColor);
     m.castShadow = m.receiveShadow = true; m.customDepthMaterial = leaves.customDepthMaterial;
     m.onBeforeShadow = () => cg.setDrawRange(sh.start, sh.count);
     m.onAfterShadow = () => { const l = lods[m.userData.lod]; cg.setDrawRange(l.start, l.count); };
     m.userData = { off: o, lod: 3 }; m.onAfterShadow();
-    leafChunks.push(m); scene.add(m);
+    m.computeBoundingSphere(); m.boundingSphere.radius += 0.6;   // 風で動く分の余裕
+    chunks.push(m); await breathe();
   }
   // 手元の小枝用。区画ではなく1本ずつ選ぶので、上限の小さいスマホでも目の前の花や葉は一番細かい形になる
   const n = Math.min(leaves.count, Math.ceil(1.4e6 * CLOSE_SHARE / (lods[0].count / 3))), cg = new THREE.BufferGeometry();
-  for (const [k, a] of Object.entries(g.attributes)) cg.setAttribute(k, a.isInstancedBufferAttribute ? new THREE.InstancedBufferAttribute(new Float32Array(n * a.itemSize), a.itemSize) : a);
+  for (const [k, a] of attrs) cg.setAttribute(k, a.isInstancedBufferAttribute ? new THREE.InstancedBufferAttribute(new Float32Array(n * a.itemSize), a.itemSize) : a);
   cg.setDrawRange(lods[0].start, lods[0].count);
-  closeUp = new THREE.InstancedMesh(cg, leaves.material, n);
-  closeUp.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
-  closeUp.count = 0; closeUp.visible = false; closeUp.frustumCulled = false; closeUp.receiveShadow = true;   // 影は区画の側が落とす
-  scene.add(closeUp);
-  syncLeafChunks();
+  const near = new THREE.InstancedMesh(cg, leaves.material, n);
+  near.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+  near.count = 0; near.visible = false; near.frustumCulled = false; near.receiveShadow = true;   // 影は区画の側が落とす
+  return { leaves, chunks, near };
 }
-function syncLeafChunks(){
-  if (!leaves) return;
-  closeKey = '';
-  for (const m of leafChunks) {
-    const o = m.userData.off, c = m.count;
-    m.instanceMatrix.array.set(leaves.instanceMatrix.array.subarray(o * 16, (o + c) * 16)); m.instanceMatrix.needsUpdate = true;
-    if (leaves.instanceColor) { m.instanceColor.array.set(leaves.instanceColor.array.subarray(o * 3, (o + c) * 3)); m.instanceColor.needsUpdate = true; }
-    for (const [k, a] of Object.entries(leaves.geometry.attributes)) if (a.isInstancedBufferAttribute) {
-      const b = m.geometry.attributes[k]; b.array.set(a.array.subarray(o * a.itemSize, (o + c) * a.itemSize)); b.needsUpdate = true; }
-    m.computeBoundingSphere(); m.boundingSphere.radius += 0.6;   // 風で動く分の余裕
-  }
+// 前の木の葉を捨て、作っておいた葉（なければ null）を画面に出す
+function showLeaves(made){
+  clearLeafChunks();
+  if (leaves) { leaves.geometry.dispose(); leaves.dispose(); }
+  leaves = made?.leaves ?? null; lodScale = 1; closeKey = '';
+  if (!made) return;
+  leafChunks = made.chunks; closeUp = made.near;
+  scene.add(...leafChunks, closeUp);
 }
 // 書き出しの細かさ。level は葉・花の段（112-leaf-lod.js）
 const EXPORT_LEVELS = { '近景（手前に置く木）': 2, '標準（全身が見える木）': 3, '遠景（並木や林の奥）': 4 };
@@ -147,8 +164,7 @@ function updateLeafLod(){
   if (turned) invalidate();   // 視点が止まったあとに細かくした分も、すぐ描き直す
 }
 
-function colorLeaves(){
-  if (!leaves) return;
+async function colorLeaves(leaves){
   const R = rng(P.seed * 17 + 3), base = new THREE.Color(P.leafColor), hsl = {}, c = new THREE.Color();
   base.getHSL(hsl);
   // 日なたの葉（樹冠の外側・上側）は黄緑で明るく、内側や下側の葉は濃い緑にする。明るさの目安は焼き込んだ自己遮蔽
@@ -176,8 +192,7 @@ function colorLeaves(){
       c.r*=1-.20*k; c.g*=1-.42*k; c.b*=1-.27*k;
     }
     leaves.setColorAt(i, c);
+    if (i % 1024 === 1023) await breathe();
   }
-  leaves.instanceColor.needsUpdate = true;
-  syncLeafChunks();
 }
 

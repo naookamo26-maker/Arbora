@@ -23,9 +23,9 @@ $('play').onclick=()=>{
     try {
       if(y<=run.end){
         // 途中の年は骨格と葉の配置だけを作って簡易表示で見せる（枝のメッシュ・本番の葉は作らない）。成長の結果は続きから計算する
-        const Q=derive(P), t=generate(Q);
+        const grown=await growTree(derive(P));
         if(playback!==run) return;
-        treePreview.show(t, treePreview.GROWING+'　'+P.age+' 年', Q);
+        treePreview.show(grown, treePreview.GROWING+'　'+P.age+' 年');
       } else if(await rebuild()===null || playback!==run){   // 最後の年だけ完成した木。別の操作で置き換わったら終わる
         if(playback===run) stopGrowth(false);
         return;
