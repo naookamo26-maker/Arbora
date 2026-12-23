@@ -1,0 +1,81 @@
+{
+  "cases": [
+    {
+      "id": "pine-7-60",
+      "species": "マツ",
+      "seed": 7,
+      "age": 60
+    },
+    {
+      "id": "cherry-7784-50",
+      "species": "サクラ",
+      "seed": 7784,
+      "age": 50
+    },
+    {
+      "id": "keyaki-12-50",
+      "species": "ケヤキ",
+      "seed": 12,
+      "age": 50
+    },
+    {
+      "id": "cedar-7-60",
+      "species": "スギ",
+      "seed": 7,
+      "age": 60
+    }
+  ],
+  "views": [
+    {
+      "view": "full",
+      "pixels": [
+        [0, 0],
+        [480, 380],
+        [480, 625],
+        [460, 220],
+        [520, 320],
+        [600, 280]
+      ],
+      "meters": [
+        "structure",
+        "canopy",
+        "materials",
+        "cost",
+        "silhouette"
+      ]
+    },
+    {
+      "view": "root-wide",
+      "angle": 0.57,
+      "pixels": [
+        [480, 360],
+        [600, 700],
+        [650, 447],
+        [420, 502],
+        [484, 483],
+        [485, 514]
+      ],
+      "meters": [
+        "roots",
+        "cost"
+      ]
+    },
+    {
+      "view": "clay-wide",
+      "angle": 0.57,
+      "pixels": [
+        [480, 360],
+        [650, 447],
+        [485, 514]
+      ]
+    },
+    {
+      "view": "root",
+      "angle": 0.57
+    },
+    {
+      "view": "root-wide",
+      "angle": -2.3
+    }
+  ]
+}

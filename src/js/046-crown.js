@@ -272,11 +272,12 @@ function gatherCrown(T,amount,forkH,keep=0){
 // 桜の太さと枝張りを、国総研の街路樹・公園樹の回帰式（樹齢x年：胸高幹周 3.78x+16cm、枝張り .206x+3.2m）へ近づける。
 // 式は決定係数が低く、並木も含むので、開けた場所の木として少し大きめに残す。100年の値は式の範囲外なので、老木の実測例も合わせて見た。
 // 幹はそのままに、枝の横の長さだけを区間ごとに縮める。太さは幹と太い枝ほど大きく変え、小枝は変えない。
-const cherrySpread=age=>1-.17*THREE.MathUtils.smoothstep(age,8,20)*(1-.55*THREE.MathUtils.smoothstep(age,50,85));
+const cherrySpread=age=>1-.17*THREE.MathUtils.smoothstep(age,8,20)*(1-1.35*THREE.MathUtils.smoothstep(age,50,90));
 function fitCherry(T,p){
   const smooth=THREE.MathUtils.smoothstep, {n,par,cont,px,py,pz,dx,dy,dz,rad}=T, age=p.age;
   const spread=cherrySpread(age);
   const girth=1-.2*smooth(age,12,28)*(1-smooth(age,34,78))+.13*smooth(age,70,105);
+  const lift=1+.12*smooth(age,50,85);   // このあとかぎ形の枝をならすと樹冠が低くなる分
   const trunk=new Uint8Array(n), level=p.sim.forkH*.85;
   for(let i=0;i>=0;i=cont[i]){ trunk[i]=1; if(py[i]>=level) break; }
   const X=px.slice(), Y=py.slice(), Z=pz.slice(), R=rad[0];
@@ -290,20 +291,38 @@ function fitCherry(T,p){
   }
   let sum=0, all=0;
   for(let i=1;i<n;i++) if(tips[i]){ high[i]=size[i]/tips[i]; const w=rad[i]**2; sum+=w*high[i]; all+=w; }
-  const even=.75*smooth(age,15,40), pace=new Float64Array(n).fill(1);
-  for(let i=1;i<n;i++) if(tips[i]) pace[i]=1+(THREE.MathUtils.clamp((sum/all/high[i])**.8,.66,1.3)-1)*even*smooth(rad[i]/R,.12,.35);
+  const even=.75*smooth(age,15,40)+.2*smooth(age,45,75), pace=new Float64Array(n).fill(1);
+  for(let i=1;i<n;i++) if(tips[i]) pace[i]=1+(THREE.MathUtils.clamp(sum/all/high[i],.55,1.4)-1)*even*smooth(rad[i]/R,.12,.35);
   for(let i=1;i<n;i++) if(limb[i]>=0) pace[i]=pace[limb[i]];
   for(let i=1;i<n;i++){
-    const q=par[i], k=limb[i]>=0 ? pace[i] : 1, f=trunk[i] ? 1 : spread, x=(X[i]-X[q])*f, y=(Y[i]-Y[q])*k, z=(Z[i]-Z[q])*f, l=Math.hypot(x,y,z);
+    const q=par[i], k=limb[i]>=0 ? pace[i]*lift : 1, f=trunk[i] ? 1 : spread, x=(X[i]-X[q])*f, y=(Y[i]-Y[q])*k, z=(Z[i]-Z[q])*f, l=Math.hypot(x,y,z);
     px[i]=px[q]+x; py[i]=py[q]+y; pz[i]=pz[q]+z;
     if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
   }
   for(let i=0;i<n;i++) rad[i]*=1+(girth-1)*smooth(rad[i]/R,.04,.4);
 }
 
+// 桜の老木の大枝を、先へ向けてなだらかに細らせる。先に残る枝の長さに見合う太さを超えた分を削る。
+// 小枝の落ちた老木では、葉の多かった頃の太さのまま先近くまで続き、そこから急に細い枝へ変わって見えるため。
+function taperCherry(T,amount){
+  if(!amount) return;
+  const {n,px,py,pz,par,rad,broken}=T, reach=new Float64Array(n);
+  for(let i=n-1;i>0;i--){
+    const q=par[i];
+    // 折れて終わる枝は、折れる前に続いていた分を長さに足す（先の細りは fadeStubs が受け持つ）
+    if(broken?.has(i)) reach[i]=Math.max(reach[i],6*rad[i]);
+    reach[q]=Math.max(reach[q],reach[i]+Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]));
+  }
+  for(let i=1;i<n;i++){
+    const cap=.008+.022*reach[i]**1.1;
+    if(rad[i]>cap) rad[i]+=(cap-rad[i])*.8*amount;
+  }
+}
+
 // 太い枝が途中で折れ返り、かぎ形や輪になった所を、付け根と先端を結ぶ一つの弧へ寄せる。実物の主枝はほぼまっすぐ立ち上がる。
 // 直線距離に対する道のりが長い枝ほど強く効かせ、もともと素直な枝は動かさない。側枝は付け根と同じだけ動かす。
-function unhookLimbs(T){
+// from〜to：道のり÷直線距離がこの範囲で効き始める。amount：寄せる強さ。free：この長さ（親の太さとの比）より先を寄せきる
+function unhookLimbs(T,amount=1,from=1.03,to=1.16,free=20){
   const {n,px,py,pz,par,dx,dy,dz,cont,rad}=T, smooth=THREE.MathUtils.smoothstep, axes=[px,py,pz];
   const moved=new Float64Array(3*n);
   for(let start=1;start<n;start++){
@@ -314,7 +333,7 @@ function unhookLimbs(T){
     if(last<3) continue;
     const X=nodes.map(i=>axes.map(a=>a[i])), arc=[0];
     for(let k=1;k<=last;k++) arc.push(arc[k-1]+Math.hypot(...X[k].map((v,j)=>v-X[k-1][j])));
-    const chord=Math.hypot(...X[last].map((v,j)=>v-X[0][j])), w=smooth(arc[last]/Math.max(.1,chord),1.03,1.16)*smooth(rad[start],.015,.03);
+    const chord=Math.hypot(...X[last].map((v,j)=>v-X[0][j])), w=amount*smooth(arc[last]/Math.max(.1,chord),from,to)*smooth(rad[start],.015,.03);
     if(!w) continue;
     // 両端を通る二次曲線のうち、元の節に最も近いもの
     let den=0; const bow=[0,0,0];
@@ -326,7 +345,7 @@ function unhookLimbs(T){
     const size=Math.hypot(...bow)/den, cap=Math.min(1,.9*chord/Math.max(1e-6,size));
     for(let k=1;k<last;k++){
       // 付け根では、親の太さに応じた長さだけ元の向きを残し、股の形を保つ
-      const u=arc[k]/arc[last], b=base(k), own=w*smooth(arc[k]/rad[nodes[0]],5,20);
+      const u=arc[k]/arc[last], b=base(k), own=w*smooth(arc[k]/rad[nodes[0]],free/4,free);
       for(let j=0;j<3;j++) moved[3*nodes[k]+j]=own*(b[j]+u*(1-u)*bow[j]/den*cap-X[k][j]);
     }
   }

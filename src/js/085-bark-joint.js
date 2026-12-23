@@ -118,23 +118,39 @@ function jointPatch(mat){
     sh.fragmentShader=vary+sh.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       #ifdef USE_MAP
-        if(fracture.z< -0.6 && length(fracture.xy)<1.0){
+        if(fracture.z< -9.5 && length(fracture.xy)<1.05){
+          // 木口。z=-10（CUT_FACE）は切ったばかり、-11 に近づくほど風化して灰色になり、放射状に割れる
           vec2 q=fracture.xy;
+          float worn=clamp(-fracture.z-10.0,0.0,1.0);
           float r=length(q+vec2(0.08,0.04));
           float grain=sin(41.0*r+1.2*sin(q.y*9.0)+0.5*sin(q.x*27.0));
           float fibres=sin(98.0*q.x+7.0*q.y)*sin(51.0*q.x);
-          diffuseColor.rgb=vec3(0.49,0.36,0.25)*(0.89+0.12*grain+0.09*fibres);
+          float ray=abs(sin(2.5*atan(q.y+0.04,q.x+0.08)+0.9*sin(r*5.0)));
+          float check=worn*(1.0-smoothstep(0.02,0.11,ray))*smoothstep(0.08,0.35,r)*(1.0-smoothstep(0.7,0.98,r));
+          vec3 tone=mix(vec3(0.49,0.36,0.25),vec3(0.19,0.165,0.14),worn);
+          diffuseColor.rgb=tone*(0.89+0.12*grain+0.09*fibres)*(1.0-0.75*check);
         }else if(fracture.z>0.8){
+          // 腐朽した空洞。奥は暗く、縁は灰色に風化した木部。縁の線は木目に沿ってゆがむ
           vec2 q=fracture.xy;
-          float grain=sin(q.x*42.0+2.0*sin(q.y*5.0)+sin(q.x*12.0));
-          float r=length(q)+0.035*grain+0.055*sin(6.0*q.y+3.0*q.x);
-          float fibre=0.85+0.11*grain+0.04*sin(127.0*q.x+18.0*q.y);
-          vec3 wood=mix(vec3(.008,.004,.002),vec3(.14,.071,.032),smoothstep(.2,1.0,r));
-          diffuseColor.rgb=mix(wood*fibre,diffuseColor.rgb,smoothstep(.78,1.13,r));
+          float a=atan(q.y,q.x);
+          float r=length(q)+0.05*sin(3.0*a+0.7)+0.03*sin(7.0*a+1.3);
+          float grain=sin(a*23.0+2.0*sin(a*5.0))*smoothstep(0.25,0.6,r);
+          vec3 wood=mix(vec3(.005,.0035,.0025),vec3(.05,.033,.021),smoothstep(.25,.80,r));
+          wood=mix(wood,vec3(.15,.118,.088),smoothstep(.80,.98,r))*(0.86+0.14*grain);
+          diffuseColor.rgb=mix(wood,diffuseColor.rgb*mix(0.62,1.0,smoothstep(1.0,1.35,r)),smoothstep(.96,1.04,r));
+        }else if(fracture.z< -7.5){
+          // 折れた先。樹皮がはがれて裂けた木部
+          float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.17,0.145,0.115)*(0.55+2.6*tone),smoothstep(7.5,9.0,-fracture.z));
+        }else if(fracture.x>2.0){
+          // 枯れ枝。樹皮の割れやむらに沿って灰色の木部が出る。暗い所には樹皮を残す
+          float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));
+          float bare=smoothstep(2.0,8.0,fracture.x)*fracture.y*(0.45+0.5*smoothstep(0.03,0.14,tone));
+          diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.0,0.8,fracture.y),vec3(0.185,0.168,0.148)*(0.45+3.2*min(tone,0.25)),bare);
         }
       #endif`);
   };
-  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-wood-uv';
+  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-wood-uv2';
   return mat;
 }
 

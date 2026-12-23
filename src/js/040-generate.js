@@ -172,13 +172,13 @@ function generate(p, quick = false){
   }
   settleLean(tree, p);
   const src=tree.src;
-  delete tree.src; delete tree.supportLimit;
+  delete tree.supportLimit;
   if (!p.conifer) tree.axisLength = axisLength(simCache.st, p.age);
   if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
   if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
-    clearPineForks(tree); posePineTrunk(tree,p.age);
+    freePineCrotches(tree); clearPineForks(tree); posePineTrunk(tree,p.age);
     steerPineLimbs(tree);   // 主枝の交差を先に解く。後に回すと、寝かせた枝を避けて樹頂の枝まで大きく倒れることがある
-    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed); shortenPineLimbs(tree,p.age,p.seed); fillPineGaps(tree,p.age,p.seed);
+    uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed); shortenPineLimbs(tree,p.age,p.seed); fillPineGaps(tree,p.age,p.seed); joinPineIslands(tree,p);
   }
   // 樹冠の輪郭を描いた木は、描いた形を優先して動かさない。
   if(p.species==='マツ' && !p.crown){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); taperPineStubs(tree); }   // 広げた分だけ細長くなった横枝を太らせる
@@ -187,6 +187,10 @@ function generate(p, quick = false){
     gatherCrown(tree,.7*THREE.MathUtils.smoothstep(p.age,12,35),p.sim?.forkH||0,.5);   // 1本だけ長く飛び出す枝を、樹冠の輪郭の近くまで縮める
     fadeStubs(tree);
     fitCherry(tree,p);
+    const old=THREE.MathUtils.smoothstep(p.age,35,70);
+    unhookLimbs(tree,.85*old,1.04,1.2,10);
+    gatherCrown(tree,.8*old,p.sim?.forkH||0,.5);   // 伸びた枝で1本だけ梢が離れるので、もう一度輪郭へ寄せる
+    taperCherry(tree,old);
   }
   if(p.species==='マツ') dropBareTwigs(tree,p);
   // 桜は手首より細い枝まで丸める。角ばった折れは、花も付かない小枝にだけ残す。
@@ -204,6 +208,7 @@ function generate(p, quick = false){
     curveTwigs(tree,p);
   }
   massTwigs(tree,p,src);
+  witherLimbs(tree,p);
   sculptTree(tree,p);
   tree.lean=measureLean(tree,p.species);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
@@ -212,7 +217,7 @@ function generate(p, quick = false){
   trunkBend(tree,p);
   applyTrunkProfile(tree,p);
   if(before) tree.contacts=editedLimbContacts(tree,before);
-  if(p.veteran) ageWood(tree,p);
+  agedWood(tree,p);
   return tree;
 }
 // その年の樹齢の値で、骨格と仕上げの形を作る（年をまたいだ形の履歴は generate で重ねる）

@@ -15,13 +15,13 @@ const treeProject = (() => {
   const VERSION=2;
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
-    pruneYear:[0,150], seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
+    seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
     widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
     trunkThick:[.3,3], trunkBend:[0,3], trunkLean:[0,40], trunkLeanDir:[0,360], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
     rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.02,.6],
     mossHeight:[.2,4], mossDensity:[0,150]
   };
-  const flags = ['veteran','breakage','blossom','roots','leaves','mossEnabled'];
+  const flags = ['breakage','blossom','roots','leaves','mossEnabled'];
   const keys = ['species',...Object.keys(limits),...flags];
   // null は「自動（シードにまかせる）」
   const autoKeys=['trunkLean','trunkLeanDir'];
@@ -62,7 +62,7 @@ const treeProject = (() => {
     const edit={rootEdits:d.edits.roots,trunkProfile:t.profile,trunkPins:t.pins,trunkLocal:t.local,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
       useTrunkCurve:t.enabled,crown:c.outline,useCrown:c.enabled};
     for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
-    check(Number.isInteger(base.seed) && Number.isInteger(base.age) && Number.isInteger(base.pruneYear));
+    check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
     check(typeof edit.useCrown==='boolean' && typeof edit.useTrunkCurve==='boolean');
     check(['bend','guide'].includes(edit.trunkCurveMode));
