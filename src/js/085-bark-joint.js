@@ -92,150 +92,18 @@ function groupBarkStages(g){
 }
 
 // 元の反復UVで形状・高さ・接合を確定してから、表示とFBX用にだけ配置する。
-// The single repeating image material uses the ordinary UVs; retain the atlas helper for explicit atlas experiments.
+// 樹皮の画像1枚が覆う幅（m）。桜とケヤキは、形の凹凸のタイルより大きい画像を貼る。画面・遠景の木部・FBXで共通
+const BARK_IMAGE_TILE={sakura:.8,keyaki:.8};
+const barkImageTile=name=>BARK_IMAGE_TILE[name]??BARK2.tile(name);
 function woodMaterialGeometry(t,p){
-  const g=groupBarkStages(woodRenderUV(buildBranches(t,p,{barkAtlas:false,barkStages:true})));
-  // Geometry-independent display UV scaling after the shape/height pipeline. Cherry uses
-  // 0.8m rather than the original 0.4m material tile; FBX sees the same coordinates.
-  const tileScale={sakura:.5,keyaki:.35/.8}[BARK2_OF[p.species]];
-  if(tileScale){
+  const g=groupBarkStages(woodRenderUV(buildBranches(t,p,{barkStages:true})));
+  // 形と凹凸を作り終えたあとで、UVを画像の幅へ合わせる
+  const name=BARK2_OF[p.species], scale=BARK2.tile(name)/barkImageTile(name);
+  if(scale!==1){
     const uv=g.attributes.uv;
-    for(let i=0;i<uv.array.length;i++) uv.array[i]*=tileScale;
+    for(let i=0;i<uv.array.length;i++) uv.array[i]*=scale;
     uv.needsUpdate=true;
   }
-  return g;
-}
-
-function woodDisplayGeometry(g){
-  woodRenderUV(g);
-  const score=g.userData.barkScore;
-  if(!score || !BARK2.atlas) return g;
-  delete g.userData.barkScore;
-  const {width,height,pad,tiles}=BARK2.atlas;
-  const info=g.userData.junctions??={}, uv=g.attributes.uv;
-  let controls=info.controlPoints??uv.count, ids=g.index.array;
-  const original=controls, extra=[], counts=[0,0,0];
-  const point=i=>i<original ? i : i<uv.count ? info.seamSources[i-original] : extra[i-uv.count].point;
-  const u=i=>i<uv.count ? uv.getX(i) : extra[i-uv.count].u;
-  const v=i=>i<uv.count ? uv.getY(i) : extra[i-uv.count].v;
-  const age=i=>i<uv.count ? score[point(i)] : extra[i-uv.count].age;
-  // 3頂点の平均が24年・38年相当を越える位置で段階を切り替える。
-  const stage=(a,b,c)=>{
-    const t=age(a)+age(b)+age(c);
-    return t>=114 ? 2 : t>=72 ? 1 : 0;
-  };
-  // 例外的に長い辺はUVを圧縮せず分割。継ぎ目の反対側も同じ制御点を使う。
-  // 1周で各面の1辺だけを選ぶため、選択辺は端点を共有させない。
-  const edge=(a,b)=>Math.min(a,b)*0x4000000+Math.max(a,b);
-  for(;;){
-    const cuts=new Map(), busy=new Set();
-    for(let i=0;i<ids.length;i+=3){
-      const a=ids[i],b=ids[i+1],c=ids[i+2], {size,span}=tiles[stage(a,b,c)];
-      const x=Math.min(u(a),u(b),u(c)), y=Math.min(v(a),v(b),v(c));
-      const dx=(Math.max(u(a),u(b),u(c))-Math.floor(x))*size/(span-2*pad);
-      const dy=(Math.max(v(a),v(b),v(c))-Math.floor(y))*size/(height-2*pad);
-      if(Math.max(dx,dy)<=1) continue;
-      const read=dx>dy ? u : v;
-      const tri=[a,b,c].sort((j,k)=>read(j)-read(k));
-      const l=point(tri[0]),r=point(tri[2]);
-      if(busy.has(l)||busy.has(r)) continue;
-      busy.add(l); busy.add(r); cuts.set(edge(l,r),controls++);
-    }
-    if(!cuts.size) break;
-    const split=[], mid=new Map();
-    let start=info.start;
-    for(let i=0;i<ids.length;i+=3){
-      if(i===info.start) start=split.length;
-      let j=0;
-      for(;j<3;j++){
-        const a=ids[i+j],b=ids[i+(j+1)%3],c=ids[i+(j+2)%3];
-        if(!busy.has(point(a))) continue;
-        const cp=cuts.get(edge(point(a),point(b)));
-        if(cp===undefined) continue;
-        const key=edge(a,b);
-        if(!mid.has(key)){
-          mid.set(key,uv.count+extra.length);
-          extra.push({a,b,point:cp,u:(u(a)+u(b))/2,v:(v(a)+v(b))/2,age:(age(a)+age(b))/2});
-        }
-        const m=mid.get(key);
-        split.push(a,m,c,m,b,c);
-        break;
-      }
-      if(j===3) split.push(ids[i],ids[i+1],ids[i+2]);
-    }
-    info.start=start;
-    ids=split;
-  }
-
-  // 各頂点の候補を連結して調べ、隣接面と最も多く共有できる整数移動を選ぶ。
-  const head=new Int32Array(uv.count+extra.length).fill(-1);
-  const next=[], group=[], source=[], seams=[], coords=[], index=new Uint32Array(ids.length);
-  const lookup=(j,key)=>{
-    for(let n=head[j];n>=0;n=next[n]) if(group[n]===key) return n;
-    return -1;
-  };
-  for(let i=0;i<ids.length;i+=3){
-    const a=ids[i],b=ids[i+1],c=ids[i+2],k=stage(a,b,c);
-    const {size,span,left}=tiles[k];
-    counts[k]++;
-    const x=Math.floor(Math.min(u(a),u(b),u(c))), y=Math.floor(Math.min(v(a),v(b),v(c)));
-    const x0=Math.ceil(Math.max(u(a),u(b),u(c))-(span-2*pad)/size);
-    const y0=Math.ceil(Math.max(v(a),v(b),v(c))-(height-2*pad)/size);
-    let best=-1,key,du,dv;
-    for(let h=x;h>=x0;h--) for(let l=y;l>=y0;l--){
-      const id=(h*0x100000+l)*3+k;
-      const hits=(lookup(a,id)>=0)+(lookup(b,id)>=0)+(lookup(c,id)>=0);
-      if(hits>best){best=hits;key=id;du=h;dv=l;}
-    }
-    for(let j=i;j<i+3;j++){
-      const s=ids[j];
-      let n=lookup(s,key);
-      if(n<0){
-        const cp=point(s);
-        n=source[cp]===undefined ? cp : controls+seams.push(cp)-1;
-        next[n]=head[s]; head[s]=n; source[n]=s; group[n]=key;
-        coords[2*n]=(left+pad+(u(s)-du)*size)/width;
-        coords[2*n+1]=(pad+(v(s)-dv)*size)/height;
-      }
-      index[j]=n;
-    }
-  }
-  // 中点の全属性を補間し、骨は同じ番号を合算して上位4本を正規化する。
-  const attrs=g.attributes, repeat=new Float32Array(2*source.length);
-  for(const [name,attr] of Object.entries(attrs)){
-    const {array,itemSize:n}=attr, data=new array.constructor(n*source.length);
-    const temp=[];
-    const read=(s,j)=>s<uv.count ? array[n*s+j] : temp[n*(s-uv.count)+j];
-    for(const m of extra){
-      if(name==='skinIndex'||name==='skinWeight'){
-        if(!m.bones){
-          const weights=new Map();
-          for(const s of [m.a,m.b]) for(let j=0;j<4;j++){
-            const [id,w]=s<uv.count ? [attrs.skinIndex.array[4*s+j],attrs.skinWeight.array[4*s+j]] : extra[s-uv.count].bones[j];
-            weights.set(id,(weights.get(id)||0)+w);
-          }
-          const pairs=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4);
-          const sum=pairs.reduce((a,b)=>a+b[1],0)||1;
-          m.bones=Array.from({length:4},(_,j)=>pairs[j]?[pairs[j][0],pairs[j][1]/sum]:[0,0]);
-        }
-        for(const pair of m.bones) temp.push(pair[name==='skinIndex'?0:1]);
-      }else{
-        for(let j=0;j<n;j++) temp.push((read(m.a,j)+read(m.b,j))*.5);
-        if(name==='normal'){
-          const i=temp.length-3, len=Math.hypot(temp[i],temp[i+1],temp[i+2])||1;
-          for(let j=i;j<i+3;j++) temp[j]/=len;
-        }
-      }
-    }
-    for(let i=0;i<source.length;i++) for(let j=0;j<n;j++)
-      data[n*i+j]=read(source[i]??i,j);
-    if(name==='uv'){repeat.set(data); data.set(coords);}
-    g.setAttribute(name,new THREE.BufferAttribute(data,n,attr.normalized));
-  }
-  info.controlPoints=controls;
-  info.seamSources=Uint32Array.from(seams);
-  g.userData.barkAtlas={repeat,counts,splits:controls-original,previous:uv.count};
-  g.setIndex(new THREE.BufferAttribute(index,1));
   return g;
 }
 

@@ -48,7 +48,7 @@ function skeletonMatrices(t, Q = null){
      幹からの距離と太さだけ半径の比で伸び縮みさせて使う（成長の再生でも年ごとに作り直さずに済む）
    - それ以外（シード・樹種・根の設定・根の編集が変わった、半径が大きく変わった）は作り直す
    つまみを離すと本番の木（根も本番どおり）に入れ替わるので、伸び縮みのずれはドラッグ中だけ。 */
-const ROOT_FREE_KEYS = new Set(['age', 'heightScale', 'widthScale', 'trunkThick', 'trunkBend', 'trunkLean', 'trunkLeanDir', 'trunkForm', 'crownDepth', 'branchDrop', 'leafAmount', 'leafSize']);
+const ROOT_FREE_KEYS = new Set(['age', 'heightScale', 'widthScale', 'trunkThick', 'trunkBend', 'trunkLean', 'trunkLeanDir', 'crownDepth', 'branchDrop', 'leafAmount', 'leafSize']);
 let previewRootCache = { key: '', R0: 0, roots: null };
 function previewRootKey(Q){
   const parts = [];

@@ -117,7 +117,6 @@ onmessage = e => {
     mossWood = null;
     if (e.data.keep) keepForMoss(id, g);
     const { geo, buffers } = packGeometry(g);
-    if(g.userData.barkAtlas) buffers.add(g.userData.barkAtlas.repeat.buffer);
     postMessage({
       id,
       geo,
