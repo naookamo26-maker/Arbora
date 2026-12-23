@@ -55,7 +55,7 @@ function imageBarkGet(name){
         };
         for(let i=0;i<a.length;i+=4){
           const k=i/4, l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], fresh=S((a[i]-a[i+2])/(l+1),.55,.95), s=.50-.24*S(l,45,110)+.14*fresh;
-          const c=crackAt(k%1024,Math.floor(k/1024)), shade=c*(1-.45*S(l,95,165)), dark=.80*(1-.55*shade), lift=9*(1-S(l,20,90));   // lift：日陰の幹で割れと板の差がつぶれないだけの明るさを残す
+          const c=crackAt(k%1024,Math.floor(k/1024)), shade=c*(1-.45*S(l,95,165)), dark=.89*(1-.45*shade), lift=20*(1-S(l,20,110));   // lift：日陰の幹で割れと板の差がつぶれないだけの明るさを残す
           for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*dark*[1,1,.97-.12*shade][c]+lift));
         }
         ctx.putImageData(p,0,0);

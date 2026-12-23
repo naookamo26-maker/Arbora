@@ -27,7 +27,7 @@ const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6f8f45, 0.15); scene.add(hemi
 const HDRIS = { '晴れ時々くもりの空': 'sky-clouds.jpg', '草原の昼': 'sky-meadow.jpg', 'なだらかな丘': 'sky-hills.jpg', '内蔵の空（HDRIなし）': '' };
 const envProbe = new THREE.LightProbe(); envProbe.intensity = P.envLight; scene.add(envProbe);
 const ENV = { tex: null, rot: 0, status: '', backgroundIntensity: 1 };
-const SKY_BACKGROUND_INTENSITY = { 'sky-clouds.jpg': 1.60, 'sky-meadow.jpg': 1.30, 'sky-hills.jpg': 1.30 };
+const SKY_BACKGROUND_INTENSITY = { 'sky-clouds.jpg': 1.12, 'sky-meadow.jpg': 1.30, 'sky-hills.jpg': 1.30 };
 // 球に空を描いてキューブマップにし、ライトプローブへまとめる。
 // HDRI の太陽は画面の太陽（影を落とす平行光源）と二重にならないよう明るさを頭打ちにし、
 // 太陽の方角が画面の太陽と合うように回す。地面側は草地の色を半分混ぜる
@@ -98,7 +98,16 @@ async function imageEnvironment(file){
   }
   const tex=new THREE.DataTexture(h,W,H,THREE.RGBAFormat,THREE.HalfFloatType);
   tex.magFilter=tex.minFilter=THREE.LinearFilter;tex.generateMipmaps=false;tex.userData.f=f;tex.needsUpdate=true;
-  const background=new THREE.Texture(image);
+  // Use a separate sunny display panorama for the default environment.
+  // Keep the original source for indirect light so changing the visible sky cannot relight the tree.
+  let displayImage=image;
+  if(file==='sky-clouds.jpg'){
+    displayImage=new Image();
+    displayImage.src=surfaceURL('sky-clear-display.jpg');
+    await displayImage.decode();
+  }
+  const background=new THREE.Texture(displayImage);
+  background.wrapS=THREE.RepeatWrapping;
   background.mapping=THREE.EquirectangularReflectionMapping;
   background.colorSpace=THREE.SRGBColorSpace;background.needsUpdate=true;
   return {tex,background};

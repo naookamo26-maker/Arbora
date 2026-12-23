@@ -77,8 +77,8 @@ function curveTwigs(T,p){
   }
 }
 
-// ケヤキの老木の枝を、付け根から先まで伸びやかな弧にする。続きの枝が年ごとに入れ替わるため、老木では枝が
-// 1〜2mごとに左右へ折れて扇形が崩れる。1本の枝に沿って前後約2mの平均へ寄せ、付け根・先端・枝の行き先は残す。
+// ケヤキの枝を、付け根から先まで伸びやかな弧にする。続きの枝が年ごとに入れ替わるため、古い木ほど枝が
+// 1〜2mごとに左右へ折れて扇形が崩れる。1本の枝に沿って前後4.5mまでの平均へ寄せ、付け根・先端・枝の行き先は残す。
 // 側枝は付け根と同じだけ動かす。guided：幹のカーブを指定した木では幹を動かさない。
 function combLimbs(T,amount,guided){
   if(!amount) return;
@@ -100,7 +100,7 @@ function combLimbs(T,amount,guided){
       const w=amount*smooth(rad[i],.008,.025)*(trunk ? smooth(py[i],4.5,8) : 1);
       if(!w) continue;
       // 端に近い所ほど窓を狭め、付け根と先端の位置を保つ。
-      const reach=Math.min(2.4,arc[k],arc[last]-arc[k]);
+      const reach=Math.min(4.5,arc[k],arc[last]-arc[k]);
       if(reach<.2) continue;
       let sum=0, c=[0,0,0];
       for(let j=0;j<=last;j++){

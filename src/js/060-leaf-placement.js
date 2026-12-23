@@ -3,6 +3,7 @@
    数は三角形の予算ではなく細い枝の長さと樹冠の広さで決め、描く細かさは距離に応じて変える（112-leaf-lod.js）。 */
 const BLOOM_UNIT = 0.1;    // 花の小枝の座標の単位（m）
 const SPRIG_MAX = 48000;   // 置く小枝の数の上限（針葉樹は 58000）
+const PINE_SPRIG_MAX = 36000;   // 松の上限。全景で描く三角形を約140万までに収める
 const BLOOM_GAP = .06;     // 花の塊の外に残す花の割合
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // 137.5°
 
@@ -29,6 +30,7 @@ function leafMatrices(tree, p){
   // 老木は若い枝が少なく、若木と同じ条件では数か所の枝先にだけ葉が固まるため
   const len = new Float32Array(T.n); let thin = 0;
   for (let i = 1; i < T.n; i++) { const q = T.par[i]; len[i] = Math.hypot(T.px[i]-T.px[q], T.py[i]-T.py[q], T.pz[i]-T.pz[q]); if (T.rad[i] < 0.02) thin += len[i]; }
+  if (T.leafThin) thin = T.leafThin;   // 針葉のない細枝を除く前の長さ
   let keep = 1, allThin = false;
   const isLeafNode0 = i => !(T.young ? T.young[i] > p.leafYears * keep || T.tips[i] > 6 * keep : T.tips[i] > p.leafZone);
   // 短枝の葉：広葉樹の多くは、数年前に伸びた枝の途中にも短枝（ほとんど伸びない枝）が毎年出て、そこに数枚の葉をつける。
@@ -38,13 +40,10 @@ function leafMatrices(tree, p){
   const SPx = SPECIES[p.species] || {}, spur = T.young && !p.needle ? (SPx.spur ?? 1) : 0, spurAge = SPx.spurAge ?? 10, spurTips = SPx.spurTips ?? 24;
   const isSpur = i => spur > 0 && !isLeafNode0(i) && (allThin && T.rad[i] < 0.035 + 0.03 * (tree.masses?.old || 0) || T.young[i] <= spurAge * keep && T.tips[i] <= spurTips * keep);
   const liveCount=T.liveNodeCount??T.n;
-  const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && (isLeafNode0(i) || isSpur(i));
+  const isLeafNode = i => i>=liveCount ? T.sprouts.has(i) : !T.broken?.has(i) && (T.leafy ? T.leafy[i] === 1 : isLeafNode0(i) || isSpur(i));
   if (T.young) {
-    // 老いた松は小枝が減り、同じ割合では小さな玉が離れて付くだけになる。樹冠の広さに対して小枝が少ないほど、枝に沿って長く付ける
-    let wide = 1; if (pine) for (let i = 1; i < T.n; i++) wide = Math.max(wide, Math.hypot(T.px[i], T.pz[i]));
-    const sparse = pine ? 1 - THREE.MathUtils.smoothstep(thin / (Math.PI * wide * wide), 0.5, 2) : 0;
-    const need = (p.needle ? 0.2 + 0.42 * sparse : 0.6) * thin;
-    for (; keep < (pine ? 30 : 8); keep *= 1.25) { let l = 0; for (let i = 1; i < T.n; i++) if (T.rad[i] < 0.03 && isLeafNode(i)) l += len[i]; if (l >= need) break; }
+    const need = (p.needle ? 0.2 : 0.6) * thin;
+    for (; keep < 8; keep *= 1.25) { let l = 0; for (let i = 1; i < T.n; i++) if (T.rad[i] < 0.03 && isLeafNode(i)) l += len[i]; if (l >= need) break; }
   }
   // 満開の桜は古い短枝にも毎年花が付く。直径7cmまでの枝は年数によらずすべて花の対象にし、花のない枝を残さない
   allThin = blooming;
@@ -111,7 +110,7 @@ function leafMatrices(tree, p){
     const byLength = (thin + (blooming && tree.masses ? .8*tree.masses.lost : 0)) * SP.sprigs;
     want = Math.max(byLength, Math.sqrt(byLength * SP.sprigArea * Math.PI * w * w)) * p.leafAmount / baseShape.leafAmount;
   }
-  want = Math.min(want, T.young ? SPRIG_MAX : 58000);
+  want = Math.min(want, T.young ? (pine ? PINE_SPRIG_MAX : SPRIG_MAX) : 58000);
   // 上限を超えるときも途中で打ち切らず、全体を同じ割合で減らす。半分は葉の付く節へ均等に配り、裸の枝を残さない
   const even = T.young ? 0.5 : 0, perNode = want / Math.max(1, nodes), perRaw = want / Math.max(1e-6, sum);
   let k = 0;

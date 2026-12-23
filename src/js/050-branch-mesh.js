@@ -101,6 +101,16 @@ function roundThinTurns(pts, rs, PA, PB, nodeOf, first, clear){
   if (tangents.size) for (const [dst, from] of [[pts, nP], [rs, nR], [PA, nA], [PB, nB]]) { dst.length = 0; for (const x of from) dst.push(x); }
   return tangents;
 }
+// 輪の断面積。中心から見た隣り合う頂点の三角形を足す。
+function ringArea(pos,start,seg,center){
+  const a=new THREE.Vector3(), b=new THREE.Vector3(), total=new THREE.Vector3();
+  for(let j=0;j<seg;j++){
+    a.fromArray(pos,start+3*j).sub(center); b.fromArray(pos,start+3*j+3).sub(center);
+    total.add(a.cross(b));
+  }
+  return total.length()/2;
+}
+
 function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
   const barkScore=barkAtlas && p.species==='サクラ' && BARK2.atlas ? [] : null;
@@ -437,6 +447,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       return pts[k-1].clone().lerp(pts[k], L > 1e-9 ? Math.min(1, Math.max(0, (u - arc[k-1]) / L)) : 0);
     };
     const bendS0 = J ? J.Lb : 0, bendS1 = arc[Math.max(0, pts.length - 2)], tc = new THREE.Vector3(), mU = new THREE.Vector3();
+    let girth = Infinity;   // ケヤキの幹：1つ下の断面の広さ（円に直した半径）
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
       tan.subVectors(b, a).normalize();
@@ -683,6 +694,21 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         } else uv2.push(0, 0, 0);
         skI.push(sk[0], sk[1], 0, 0); skW.push(1 - sk[2], sk[2], 0, 0);
       }
+      // 主枝を支える稜・枝下の張り・荷重の偏りは、どれも分かれ目の下で太る側へ働く。重なると幹の中腹が
+      // 根元より太く見えるので、ケヤキは断面の形だけを残し、広さは根元から上へ必ず細くする。
+      if(s===0 && p.species==='ケヤキ' && rs[i]>.12*maxR && pts[i].y>0){
+        const o=(base+i*S1)*3, size=Math.sqrt(ringArea(pos,o,seg,pts[i])/Math.PI);
+        const limit=girth*Math.exp(-.016*(i ? arc[i]-arc[i-1] : 0)/maxR);
+        if(size>limit){
+          const k=limit/size;
+          for(let v=o;v<pos.length;v+=3){
+            pos[v]=pts[i].x+(pos[v]-pts[i].x)*k;
+            pos[v+1]=pts[i].y+(pos[v+1]-pts[i].y)*k;
+            pos[v+2]=pts[i].z+(pos[v+2]-pts[i].z)*k;
+          }
+        }
+        girth=Math.min(size,limit);
+      }
     }
     if (FL || wrRings.size || (KN && KN.rings.size)) { // 断面が丸くないので、法線を隣の頂点から求め直す（ルートフレア、分かれ目の包み込み、凸凹）
       const P3 = (i, j) => { const o = (base + i*S1 + j) * 3; return new THREE.Vector3(pos[o], pos[o+1], pos[o+2]); };
@@ -718,6 +744,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       trunkGrid = {pts, rs, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
       if(p.species==='サクラ' && p.age>26 && barkAges && p.barkRelief!==0)
         trunkGrid.peel={seed:p.seed,age:p.age};
+      if(p.species==='ケヤキ') trunkGrid.slim=true;   // 分かれ目の下を太らせず、扇の柄のようにすぼめる（052 の slimStem）
       if(p.species==='サクラ') trunkGrid.cherryHeight=BARK2.materialName('sakura',p.age);
       if(FL?.hasRoots && p.rootSurface==='ground'){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
