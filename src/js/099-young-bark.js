@@ -1,3 +1,58 @@
+/* ---------- 樹皮の画像の加工 ----------
+   読み込んだ樹皮の画像から、色の調整・若い樹皮・苔をかぶった樹皮の画像を作る。1樹種で1秒以上かかるので Worker で行う
+   （src/worker/mesh.js の paint。呼ぶのは 100-materials.js と 126-moss-material.js）。Worker が使えないときは画面側で同じ処理をする。
+   このファイルは Worker でも動くので、document に触らず newCanvas で作る */
+function newCanvas(size){
+  if (typeof document === 'undefined') return new OffscreenCanvas(size, size);
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  return c;
+}
+const paintOn = c => c.getContext('2d', { willReadFrequently: true });
+function drawSquare(image, size){ const c = newCanvas(size); paintOn(c).drawImage(image, 0, 0, size, size); return c; }
+// images は IMAGE_BARK（100-materials.js）と同じ名前の画像。戻り値は老木の画像の組と、若さの段階ごとの組
+function paintBark(name, images){
+  const c = {}; for (const [k, image] of Object.entries(images)) c[k] = drawSquare(image, 1024);
+  const orm = name === 'matsuImage' ? paintPine(c) : c.orm, old = { map: c.color, normal: c.normal, orm };
+  if (name === 'sakuraImage') paintLichen(old.map, orm);
+  return [old, ...youngBark(name, old)];
+}
+// クロマツの灰黒色に合わせ、赤みを抑える（彩度は明るい板で32%、割れの奥で50%）。剥がれたばかりの赤い面だけは色を少し多く残す。
+// 縦の割れは、形の側で面が落ち込む位置（086 の pineFissure）に合わせて暗い茶色に沈める。色と法線は書き換え、遮蔽と粗さをまとめた画像を返す
+function paintPine({ color: map, normal, ao, rough }){
+  const ctx=paintOn(map), p=ctx.getImageData(0,0,1024,1024), a=p.data, S=THREE.MathUtils.smoothstep;
+  const cells=256, crack=new Float32Array(cells*cells);
+  for(let y=0,i=0;y<cells;y++) for(let x=0;x<cells;x++,i++) crack[i]=BARK2.pineFissure((x+.5)/cells,-(y+.5)/cells,.017);
+  const crackAt=(x,y)=>{
+    const fx=x/4-.375, fy=y/4-.375, x0=Math.floor(fx), y0=Math.floor(fy), tx=fx-x0, ty=fy-y0, m=cells-1;
+    const at=(i,j)=>crack[(j&m)*cells+(i&m)];
+    return (at(x0,y0)*(1-tx)+at(x0+1,y0)*tx)*(1-ty)+(at(x0,y0+1)*(1-tx)+at(x0+1,y0+1)*tx)*ty;
+  };
+  for(let i=0;i<a.length;i+=4){
+    const k=i/4, l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], fresh=S((a[i]-a[i+2])/(l+1),.55,.95), s=.50-.24*S(l,45,110)+.14*fresh;
+    const c=crackAt(k%1024,Math.floor(k/1024)), shade=c*(1-.45*S(l,95,165)), dark=.89*(1-.45*shade), lift=20*(1-S(l,20,110));   // lift：日陰の幹で割れと板の差がつぶれないだけの明るさを残す
+    for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*dark*[1,1,.97-.12*shade][c]+lift));
+  }
+  ctx.putImageData(p,0,0);
+  const orm=newCanvas(1024);
+  const ctxO=paintOn(orm), dst=ctxO.createImageData(1024,1024);
+  const ar=paintOn(ao).getImageData(0,0,1024,1024).data, rr=paintOn(rough).getImageData(0,0,1024,1024).data;
+  for(let i=0;i<dst.data.length;i+=4){
+    dst.data[i]=.299*ar[i]+.587*ar[i+1]+.114*ar[i+2];
+    dst.data[i+1]=.299*rr[i]+.587*rr[i+1]+.114*rr[i+2];
+    dst.data[i+2]=0;dst.data[i+3]=255;
+  }
+  // 割れの底は形の側が落ち込むので、法線画像の傾きを弱め、つやを消す（斜めから見た底に白い点が光るのを防ぐ）
+  const ctxN=paintOn(normal), np=ctxN.getImageData(0,0,1024,1024), N=np.data, O=dst.data;
+  for(let k=0;k<N.length/4;k++){
+    const i=4*k, c=crackAt(k%1024,Math.floor(k/1024));
+    let x=(N[i]/127.5-1)*(1-.45*c), y=(N[i+1]/127.5-1)*(1-.45*c);
+    const l=Math.hypot(x,y), m=Math.min(1,.72/Math.max(l,1e-6));x*=m;y*=m;
+    N[i]=(x+1)*127.5;N[i+1]=(y+1)*127.5;N[i+2]=(Math.sqrt(1-x*x-y*y)+1)*127.5;
+    O[i]*=1-.22*c;O[i+1]=Math.max(O[i+1],170+70*c);
+  }
+  ctxN.putImageData(np,0,0);ctxO.putImageData(dst,0,0);
+  return orm;
+}
 /* ---------- 若い樹皮の画像 ----------
    若い枝・若木の樹皮を、読み込んだ古い樹皮の画像から作る。同じ画像が元なので、色も凹凸の位置も古い樹皮と自然につながる。
    新しい画像ファイルは足さない（オフライン版の大きさは変わらない）。
@@ -60,8 +115,7 @@ function youngBark(name, { map, normal, orm }){
   if (!Y) return null;
   // 模様を縮める樹種は、縮めた画像を並べてから加工する
   const read = c => {
-    const t = document.createElement('canvas'); t.width = t.height = size;
-    const g = t.getContext('2d', { willReadFrequently: true }), w = size / Y.shrink;
+    const t = newCanvas(size), g = paintOn(t), w = size / Y.shrink;
     for (let y = 0; y < Y.shrink; y++) for (let x = 0; x < Y.shrink; x++) g.drawImage(c, x * w, y * w, w, w);
     return { t, g, px: g.getImageData(0, 0, size, size) };
   };
@@ -111,7 +165,7 @@ function youngBark(name, { map, normal, orm }){
 }
 // 老木の樹皮が板ごとに残り、間から若い樹皮が見える中間の画像。残る場所は明るさの小さな山で決め、縁をぼかす
 function blendBark(old, young, amounts, patch = 4){
-  const size = old.map.width, n = size * size, data = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, size, size);
+  const size = old.map.width, n = size * size, data = c => paintOn(c).getImageData(0, 0, size, size);
   const color = data(old.map).data, lum = new Float32Array(n);
   for (let i = 0; i < n; i++) lum[i] = .2126 * color[4*i] + .7152 * color[4*i+1] + .0722 * color[4*i+2];
   const near = tileBlur(lum, size, patch, patch), wide = tileBlur(lum, size, 40, 40), field = near.map((v, i) => v - wide[i]);
@@ -122,7 +176,7 @@ function blendBark(old, young, amounts, patch = 4){
       const w = base * amount + (1 - base) * (1 - THREE.MathUtils.smoothstep(field[i], edge - soft, edge + soft));
       for (let c = 0; c < 3; c++) d[4*i+c] += (y[4*i+c] - d[4*i+c]) * w;
     }
-    const t = document.createElement('canvas'); t.width = t.height = size; t.getContext('2d').putImageData(A, 0, 0);
+    const t = newCanvas(size); paintOn(t).putImageData(A, 0, 0);
     return t;
   };
   return amounts.map(amount => ({
@@ -133,7 +187,7 @@ function blendBark(old, young, amounts, patch = 4){
 // 斑は数か所に寄せて大小を混ぜ、縁は細かく欠けさせる。割れの底には付けず、板の面だけに残す
 function paintLichen(map, orm){
   const size = map.width, n = size * size, k = size / 1024, mask = size - 1, R = rng(9137), S = THREE.MathUtils.smoothstep;
-  const g = map.getContext('2d', { willReadFrequently: true }), px = g.getImageData(0, 0, size, size), C = px.data;
+  const g = paintOn(map), px = g.getImageData(0, 0, size, size), C = px.data;
   const noise = r => { const a = tileBlur(Float32Array.from({ length: n }, () => R() - .5), size, r, r); let s = 0; for (const v of a) s += v * v; const m = 1 / Math.sqrt(s / n); return a.map(v => v * m); };
   const ragged = noise(Math.max(1, Math.round(5 * k))), grit = noise(1), cover = new Float32Array(n), hue = new Float32Array(n);
   const groups = Array.from({ length: 7 }, () => [R() * size, R() * size, (50 + 90 * R()) * k]);
@@ -147,7 +201,7 @@ function paintLichen(map, orm){
       if (w > cover[at]) { cover[at] = w; hue[at] = tint; }
     }
   }
-  const G = orm && orm.getContext('2d', { willReadFrequently: true }), rough = G && G.getImageData(0, 0, size, size);
+  const G = orm && paintOn(orm), rough = G && G.getImageData(0, 0, size, size);
   for (let i = 0; i < n; i++) {
     if (!cover[i]) continue;
     const lum = .2126 * C[4*i] + .7152 * C[4*i+1] + .0722 * C[4*i+2], w = .72 * cover[i] * S(lum, 34, 92), shade = .82 + .0022 * lum + .035 * grit[i];
@@ -156,4 +210,35 @@ function paintLichen(map, orm){
   }
   g.putImageData(px, 0, 0);
   if (rough) G.putImageData(rough, 0, 0);
+}
+// 樹皮の画像に苔を重ねた4段階の画像。覆う順番はどの段階も同じ（暗い割れの底から）なので、段階の境目が線にならない
+const MOSS_COVER = [.2,.45,.7,.96], MOSS_REPEAT = 8;
+function paintMoss(species, { map, normal, moss: mossImage, mossNormal }){
+ const size=map.width,n=size*size;
+ const read=draw=>{const g=paintOn(newCanvas(size));draw(g);return g.getImageData(0,0,size,size).data};
+ const tile=src=>read(g=>{const w=size/MOSS_REPEAT;for(let y=0;y<MOSS_REPEAT;y++)for(let x=0;x<MOSS_REPEAT;x++)g.drawImage(src,x*w,y*w,w,w)});
+ const moss=tile(mossImage),bark=read(g=>g.drawImage(map,0,0)),lum=new Float32Array(n);
+ const mossN=tile(mossNormal),barkN=normal&&read(g=>g.drawImage(normal,0,0,size,size));
+ for(let i=0;i<n;i++)lum[i]=.2126*bark[4*i]+.7152*bark[4*i+1]+.0722*bark[4*i+2];
+ const near=tileBlur(lum,size,2,2),wide=tileBlur(lum,size,30,30),field=near.map((v,i)=>wide[i]-v+.35*(moss[4*i+1]-90));
+ const sorted=Float32Array.from({length:4096},(_,i)=>field[Math.floor(i*n/4096)]).sort(),soft=(sorted[3480]-sorted[615])*.3;
+ const canvas=data=>{const c=newCanvas(size);paintOn(c).putImageData(new ImageData(data,size,size),0,0);return c};
+ // 松は割れが深いので、一番厚い所でも板の背を残し、緑を暗めにして割れの陰になじませる
+ const cherry=species==='サクラ', pine=species==='マツ', tone=pine||species==='スギ'?[.68,.76,.74]:[.80,.91,.90];
+ // 桜は、苔の縁が樹皮の割れ目から少しずつ始まるよう、薄い段ほど少なくし、下地の染みも弱める
+ return (cherry?[.13,.4,.68,.96]:MOSS_COVER).map(thick=>{
+  const cover=pine?thick*.76:species==='スギ'?thick*.72:thick;
+  const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
+  for(let i=0;i<n;i++){
+   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=cherry?.42*cover+.03:.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
+   for(let k=0;k<3;k++){
+    const damp=bark[4*i+k]+(lum[i]*[.66,.60,.34][k]-bark[4*i+k])*stain;
+    const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*tone[k];
+    d[4*i+k]=damp+(green-damp)*t;
+    N[4*i+k]=(barkN?barkN[4*i+k]:[128,128,255][k])*(1-.7*t)+mossN[4*i+k]*.7*t;
+   }
+   d[4*i+3]=N[4*i+3]=255;
+  }
+  return {map:canvas(d),normal:canvas(N)};
+ });
 }

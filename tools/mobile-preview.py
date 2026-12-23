@@ -92,7 +92,6 @@ for page,species in [('sakura','サクラ'),('matsu','マツ')]:
 clay = light.replace('P.age=36;', '''P.age=36; P.windOn=false;
 P.person=false; P.barkColor='#eeeae1'; P.envLight=0.3; P.hdriBg=false;
 P.rootExpose=0.54;''').replace('setHDRI(P.hdri);\nschedule(true);','''
-sky.visible=false;
 scene.background=new THREE.Color(0x383d41);
 ground.material=new THREE.MeshStandardMaterial({color:0x595d60,roughness:1});
 person.visible=false;

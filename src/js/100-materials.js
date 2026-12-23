@@ -21,75 +21,58 @@ const bark2Name = () => {
 // The original procedural height field and geometry are independent of this material.
 const imageBarkPending=new Map(), imageBarkFallback=new Set();
 // 回線が遅いときや、木の計算で画面の処理が詰まっているときは、読み込みに何十秒もかかる。短い時間で打ち切らず、失敗したら少し待ってやり直す
-async function loadBarkCanvas(file){
+async function loadBarkImage(file){
+  const url=window.__BARKTEX__?.[file] || 'bark/'+file;
   for(let attempt=0;;attempt++){
-    try{ return await readBarkCanvas(file); }
-    catch(err){
+    let timer;
+    try{
+      const img=await Promise.race([loadPicture(url),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Bark image load timeout: '+file)),90000);})]);
+      if(img.width!==img.height || img.width<512) throw new Error('Unexpected bark dimensions: '+file);
+      return img;
+    }catch(err){
       if(attempt===3) throw err;
       await new Promise(done=>setTimeout(done,1000*3**attempt));
-    }
+    }finally{clearTimeout(timer);}
   }
 }
-function readBarkCanvas(file){
-  return new Promise((resolve,reject)=>{
-    const img=new Image(), timer=setTimeout(()=>reject(new Error('Bark image load timeout: '+file)),90000);
-    img.onload=()=>{
-      clearTimeout(timer);
-      try{
-        if(img.naturalWidth!==img.naturalHeight || img.naturalWidth<512) throw new Error('Unexpected bark dimensions: '+file);
-        const c=document.createElement('canvas'); c.width=c.height=1024;
-        c.getContext('2d').drawImage(img,0,0,1024,1024); resolve(c);
-      }catch(err){reject(err)}
-    };
-    img.onerror=()=>{clearTimeout(timer);reject(new Error('Cannot load bark image: '+file));};
-    img.src=window.__BARKTEX__?.[file] || 'bark/'+file;
-  });
+// 樹皮の画像の加工（099-young-bark.js）を Worker に頼む。load は元の画像を用意する関数。Worker へは画像を移して渡すので、
+// Worker が使えずにこちらで作り直すときは、もう一度用意する。戻り値は {map,normal,orm}（canvas）の配列
+async function paintPictures(kind,name,load){
+  if(!sideWorker.broken){
+    try{
+      const images=await load();
+      const made=await sideWorker.ask({paint:kind,name,images},Object.values(images).filter(isBitmap)), out=[];
+      for(const set of made.sets){
+        const c={};
+        for(const [k,data] of Object.entries(set)){ c[k]=data&&newCanvas(made.size); if(data) paintOn(c[k]).putImageData(new ImageData(data,made.size,made.size),0,0); await breathe(); }
+        out.push(c);
+      }
+      return out;
+    }catch(e){ console.warn('画像の加工をこのスレッドで行います',e); }
+  }
+  const images=await load();
+  return kind==='bark' ? paintBark(name,images) : paintMoss(name,images);
+}
+function barkTexture(canvas,srgb){
+  const t=new THREE.CanvasTexture(canvas); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8;
+  if(srgb) t.colorSpace=THREE.SRGBColorSpace;
+  return t;
+}
+// GPU へ1コマに1枚ずつ送っておく。木を出すコマに全部が重なって止まるのを防ぐ
+async function uploadTextures(list){
+  for(const t of new Set(list)) if(t?.image){ renderer.initTexture(t); await new Promise(r=>requestAnimationFrame(r)); }
 }
 function imageBarkGet(name){
   if(Object.hasOwn(bark2Cache,name)) return bark2Cache[name];
   if(!imageBarkPending.has(name)){
-    const d=IMAGE_BARK[name];
     const job=(async()=>{
-      const [map,normal,orm0,ao,rough]=await Promise.all([loadBarkCanvas(d.color),d.normal?loadBarkCanvas(d.normal):null,d.orm?loadBarkCanvas(d.orm):null,d.ao?loadBarkCanvas(d.ao):null,d.rough?loadBarkCanvas(d.rough):null]);
-      let orm=orm0;
-      if(name==='matsuImage'){
-        // クロマツの灰黒色に合わせ、赤みを抑える（彩度は明るい板で32%、割れの奥で50%）。剥がれたばかりの赤い面だけは色を少し多く残す。
-        // 縦の割れは、形の側で面が落ち込む位置（086 の pineFissure）に合わせて暗い茶色に沈める
-        const ctx=map.getContext('2d'), p=ctx.getImageData(0,0,1024,1024), a=p.data, S=THREE.MathUtils.smoothstep;
-        const cells=256, crack=new Float32Array(cells*cells);
-        for(let y=0,i=0;y<cells;y++) for(let x=0;x<cells;x++,i++) crack[i]=BARK2.pineFissure((x+.5)/cells,-(y+.5)/cells,.017);
-        const crackAt=(x,y)=>{
-          const fx=x/4-.375, fy=y/4-.375, x0=Math.floor(fx), y0=Math.floor(fy), tx=fx-x0, ty=fy-y0, m=cells-1;
-          const at=(i,j)=>crack[(j&m)*cells+(i&m)];
-          return (at(x0,y0)*(1-tx)+at(x0+1,y0)*tx)*(1-ty)+(at(x0,y0+1)*(1-tx)+at(x0+1,y0+1)*tx)*ty;
-        };
-        for(let i=0;i<a.length;i+=4){
-          const k=i/4, l=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2], fresh=S((a[i]-a[i+2])/(l+1),.55,.95), s=.50-.24*S(l,45,110)+.14*fresh;
-          const c=crackAt(k%1024,Math.floor(k/1024)), shade=c*(1-.45*S(l,95,165)), dark=.89*(1-.45*shade), lift=20*(1-S(l,20,110));   // lift：日陰の幹で割れと板の差がつぶれないだけの明るさを残す
-          for(let c=0;c<3;c++) a[i+c]=Math.min(255,Math.round((l+s*(a[i+c]-l))*dark*[1,1,.97-.12*shade][c]+lift));
-        }
-        ctx.putImageData(p,0,0);
-        orm=document.createElement('canvas');orm.width=orm.height=1024;
-        const ctxO=orm.getContext('2d'), dst=ctxO.createImageData(1024,1024);
-        const ar=ao.getContext('2d').getImageData(0,0,1024,1024).data, rr=rough.getContext('2d').getImageData(0,0,1024,1024).data;
-        for(let i=0;i<dst.data.length;i+=4){
-          dst.data[i]=.299*ar[i]+.587*ar[i+1]+.114*ar[i+2];
-          dst.data[i+1]=.299*rr[i]+.587*rr[i+1]+.114*rr[i+2];
-          dst.data[i+2]=0;dst.data[i+3]=255;
-        }
-        // 割れの底は形の側が落ち込むので、法線画像の傾きを弱め、つやを消す（斜めから見た底に白い点が光るのを防ぐ）
-        const ctxN=normal.getContext('2d'), np=ctxN.getImageData(0,0,1024,1024), N=np.data, O=dst.data;
-        for(let k=0;k<N.length/4;k++){
-          const i=4*k, c=crackAt(k%1024,Math.floor(k/1024));
-          let x=(N[i]/127.5-1)*(1-.45*c), y=(N[i+1]/127.5-1)*(1-.45*c);
-          const l=Math.hypot(x,y), m=Math.min(1,.72/Math.max(l,1e-6));x*=m;y*=m;
-          N[i]=(x+1)*127.5;N[i+1]=(y+1)*127.5;N[i+2]=(Math.sqrt(1-x*x-y*y)+1)*127.5;
-          O[i]*=1-.22*c;O[i+1]=Math.max(O[i+1],170+70*c);
-        }
-        ctxN.putImageData(np,0,0);ctxO.putImageData(dst,0,0);
-      }
-      if(name==='sakuraImage') paintLichen(map,orm);
-      return {map,normal,orm,younger:youngBark(name,{map,normal,orm})};
+      const sets=await paintPictures('bark',name,async()=>{
+        const files=Object.entries(IMAGE_BARK[name]);
+        return Object.fromEntries(await Promise.all(files.map(async([k,file])=>[k,await loadBarkImage(file)])));
+      });
+      const [old,...younger]=sets.map(s=>({map:barkTexture(s.map,true),normal:barkTexture(s.normal),orm:barkTexture(s.orm)}));
+      if(bark2Name()===name) await uploadTextures([old,...younger].flatMap(s=>[s.map,s.normal,s.orm]));
+      return {...old,younger};
     })().catch(e=>{
       console.warn('Image bark unavailable; using plain material:',name,e);
       imageBarkFallback.add(name);
@@ -189,11 +172,10 @@ function applyTextures(){
       // 樹種ごとの専用の樹皮（1024px、実寸に合わせて貼る）。一度作った樹種は使い回す
       const set = bark2Get(bark2Name()), k = BARK_MATS.indexOf(mat), B = k ? set?.younger?.[k - 1] : set;
       if (B) {
-        const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = bark2Name()==='sakuraAtlas' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-        mat.map=tex(B.map,true);
-        if(B.normal){mat.normalMap=tex(B.normal);mat.normalScale.setScalar(BARK_NORMAL[bark2Name()]??1);}
-        if(B.orm){const orm=tex(B.orm);mat.roughnessMap=orm;mat.roughness=1;mat.aoMap=orm;}
-        else mat.roughness=.89;
+        // テクスチャは樹種ごとに1度だけ作る。樹種を替えて捨てたもの（dispose）も、また使えば送り直される
+        mat.map=B.map;
+        mat.normalMap=B.normal;mat.normalScale.setScalar(BARK_NORMAL[bark2Name()]??1);
+        mat.roughnessMap=mat.aoMap=B.orm;mat.roughness=1;
       }
     } else if(P.textures && kind==='leaf'){
       const leaf=BARK2_OF[P.species];
@@ -297,12 +279,12 @@ function setFaceOffset(on){
   }
 }
 function drawWireframe(){
-  const list = wireTargets(), saved = list.map(o => o.material), bg = scene.background, sv = sky.visible, gv = ground.visible, ac = renderer.autoClear;
+  const list = wireTargets(), saved = list.map(o => o.material), bg = scene.background, gv = ground.visible, ac = renderer.autoClear;
   list.forEach(o => { o.material = WIRE.get([o.material].flat()[0]) || wirePlain; });
-  scene.background = null; sky.visible = ground.visible = false; renderer.autoClear = false;
+  scene.background = null; ground.visible = false; renderer.autoClear = false;
   renderer.shadowMap.needsUpdate = false;
   renderer.render(scene, camera);
   list.forEach((o, i) => { o.material = saved[i]; });
-  scene.background = bg; sky.visible = sv; ground.visible = gv; renderer.autoClear = ac;
+  scene.background = bg; ground.visible = gv; renderer.autoClear = ac;
 }
 const depthMat = (leaf) => windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: leaf ? THREE.DoubleSide : THREE.FrontSide }), leaf);
