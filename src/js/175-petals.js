@@ -95,7 +95,7 @@ const petals = (() => {
   function update(dt) {
     if (!(mesh.visible = active())) return;
     clock += dt;
-    const w = P.windOn ? P.wind : 0, gust = windGustJS(clock * P.windSpeed), dir = U.uDir.value;
+    const w = P.windOn ? P.wind : 0, gust = windGustJS(clock), dir = U.uDir.value;
     const drift = 1.1 * w * gust;   // 風下への流れ（m/秒）
     for (let i = 0; i < N; i++) {
       if (st[i]) {

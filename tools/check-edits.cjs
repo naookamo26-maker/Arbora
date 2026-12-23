@@ -10,24 +10,14 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   const {P,treeProject:project,speciesDefaults,make}=fresh();
   Object.assign(P,{species},speciesDefaults(species));
   const initial=make();
-  const old=JSON.parse(project.save());
-  delete old.base.barkRelief;
-  delete old.base.groundRelief;
-  P.barkRelief=0;
-  project.restore(JSON.stringify(old));
-  assert.equal(P.barkRelief,1);
-  assert.equal(P.groundRelief,0);
   P.groundRelief=.4;
   P.barkRelief=1.6;
   project.restore(project.save());
   assert.equal(P.barkRelief,1.6);
   assert.equal(P.groundRelief,.4);
   compare(initial,make());
-  const legacy={
-    trunkCurveRest:[[0,0,0],[0,3,0],[0,9,0]],trunkCurve:[[0,0,0],[1,3,0],[2,9,1]],
-    crown:species==='スギ'?null:{n:6,H:14,L:[0,2,4,5,4,1],R:[0,1,3,4,3,2],age:P.age}
-  };
-  project.restore(JSON.stringify(legacy));
+  P.trunkCurveRest=[[0,0,0],[0,3,0],[0,9,0]]; P.trunkCurve=[[0,0,0],[1,3,0],[2,9,1]];
+  P.crown=species==='スギ'?null:{n:6,H:14,L:[0,2,4,5,4,1],R:[0,1,3,4,3,2],age:P.age,top:14};
   P.age=32; P.seed=42; P.widthScale=1.2;
   const edited=make();
   const file=project.save();
@@ -48,7 +38,7 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   P.trunkCurveMode='guide'; P.useCrown=false;
   other.treeProject.restore(project.save());
   assert.equal(other.treeProject.save(),project.save());
-  for(const corrupt of [d=>d.version++,d=>d.base.age=0,d=>d.edits.trunk.points.pop(),
+  for(const corrupt of [d=>d.version++,d=>d.version--,d=>delete d.version,d=>delete d.base.trunkLean,d=>delete d.base.mossHeight,d=>delete d.edits.roots,d=>d.base.age=0,d=>d.edits.trunk.points.pop(),
     d=>d.edits.trunk.points[0][1]=1,d=>d.edits.crown.outline={n:5},d=>d.base.species='__proto__']){
     const d=JSON.parse(file);
     corrupt(d);
@@ -131,20 +121,6 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   assert.throws(()=>other.treeProject.restore(treeProject.save()));
 }
 {
-  // 葉の大きさが実寸でなかった頃のデータは、標準値に対する倍率を保って換算する。新しいデータはそのまま
-  const {P,treeProject,speciesDefaults}=fresh(), now=speciesDefaults(P.species).leafSize, old=.115;
-  for(const [size,want] of [[old,now],[old*2,now*2]]){
-    const file=JSON.parse(treeProject.save()), snap=JSON.parse(treeProject.snapshot());
-    delete file.foliage; delete snap.foliage;
-    file.base.leafSize=snap.base.leafSize=size;
-    treeProject.restore(JSON.stringify(file)); assert.ok(Math.abs(P.leafSize-want)<1e-9);
-    treeProject.load(JSON.stringify(snap)); assert.ok(Math.abs(P.leafSize-want)<1e-9);
-    const again=treeProject.snapshot(); treeProject.load(again); treeProject.restore(treeProject.save());
-    assert.ok(Math.abs(P.leafSize-want)<1e-9,'二重に換算しない');
-  }
-  console.log('以前の葉の大きさの換算 OK');
-}
-{
   // 自動保存・戻す：別の樹種の状態から読み込んでも、保存していない値（根の本数・色）が前の樹種のまま残らない
   const a=fresh();
   for(const species of ['マツ','スギ','ケヤキ','サクラ']){
@@ -161,7 +137,7 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   console.log('樹種をまたぐ自動保存の復元 OK');
 }
 
-// 幹の傾き：自動・固定の保存と復元、以前のデータの扱い
+// 幹の傾き：自動・固定の保存と復元
 {
   const {P,treeProject:project,speciesDefaults,make}=fresh();
   for(const species of ['サクラ','マツ','スギ','ケヤキ']){
@@ -178,15 +154,6 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
     Object.assign(P,{trunkLean:null,trunkLeanDir:null});
     project.load(snap);
     assert.equal(P.trunkLean,20);
-    // 印のない以前のデータ：自動のまま、傾きの大きさが固定だった頃の形で開き、もう一度保存しても変わらない
-    const old=JSON.parse(file);
-    for(const k of ['trunkLean','trunkLeanDir','trunkForm']) delete old.base[k];
-    project.restore(JSON.stringify(old));
-    assert.deepEqual([P.trunkLean,P.trunkLeanDir,P.trunkForm],[null,null,0]);
-    const before=make();
-    project.restore(project.save());
-    assert.equal(P.trunkForm,0);
-    compare(before,make());
     const bad=JSON.parse(file); bad.base.trunkLean=90;
     assert.throws(()=>project.restore(JSON.stringify(bad)));
   }

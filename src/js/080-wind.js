@@ -1,7 +1,7 @@
 /* ---------- 風（頂点シェーダー） ----------
    幹と主枝の大きくゆっくりした揺れは骨（085-wind-bones.js）が受け持つ。
    ここでは、その上に細い枝と葉を細かく速くそよがせる。葉は InstancedMesh なので、骨の行列もここで読む（aSk.x が骨の番号） */
-const U = { uBloom: { value: 0 }, uScatter: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uBranch: { value: P.branchSway }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 } };
+const U = { uBloom: { value: 0 }, uScatter: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 } };
 const setDir = d => { const a = THREE.MathUtils.degToRad(d); U.uDir.value.set(Math.cos(a), 0, Math.sin(a)); }; setDir(P.windDir);
 // 突風の強弱（0.4〜1）。uGust が大きいほど強弱の差が大きい。CPU 側（windGustJS）と同じ式
 const WIND_GUST_GLSL = `float windGust(float t){ float g = 0.5 + 0.5 * sin(t * 0.31) * sin(t * 0.17 + 1.0) + 0.25 * sin(t * 0.53 + 2.0); return 1.0 - uGust * 0.6 * clamp(1.0 - g, 0.0, 1.0); }
@@ -16,7 +16,7 @@ const WIND_BONE_GLSL = `mat4 windBone(float i){
 function windPatch(mat, leaf, trans){
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uBranch; uniform float uLeaf; uniform vec3 uDir;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute vec2 aSk; uniform vec3 uEye; uniform float uNear; uniform highp sampler2D uBones;\n' + WIND_BONE_GLSL : '') + 'uniform float uGust;\n' + WIND_GUST_GLSL + sh.vertexShader.replace('#include <project_vertex>', `
+    sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uLeaf; uniform vec3 uDir;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'attribute vec2 aSk; uniform vec3 uEye; uniform float uNear; uniform highp sampler2D uBones;\n' + WIND_BONE_GLSL : '') + 'uniform float uGust;\n' + WIND_GUST_GLSL + sh.vertexShader.replace('#include <project_vertex>', `
       ${trans ? '// 葉：自己遮蔽(x)と房の法線(yzw)を1つの属性・1つのvaryingにまとめて渡す（GPUごとの上限に余裕を残す）\n      vec3 cnW = aAO.yzw; vAC = vec4(aAO.x, dot(cnW, cnW) > 1e-6 ? normalize(normalMatrix * cnW) : vec3(0.0));' : 'vAO = aAO;'}
       vec4 wp = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
@@ -33,7 +33,7 @@ function windPatch(mat, leaf, trans){
       float ph = uTime * 1.7 - xw * 0.18 + 0.7 * sin(wp.x * 0.13 + wp.z * 0.17) + 0.5 * sin(wp.y * 0.15 - wp.z * 0.11);
       float flex = length(aA) + length(aB);
       vec3 side = normalize(vec3(-uDir.z, 0.0, uDir.x));
-      vec3 sway = uBranch * 1.8 * flex * (uDir * (0.45 + 0.3 * sin(ph) + 0.1 * sin(ph * 2.3 + 1.1)) + side * 0.12 * sin(ph * 0.8 + 2.0) + vec3(0.0, 0.08 * sin(ph * 1.9 + 0.4), 0.0));
+      vec3 sway = 1.8 * flex * (uDir * (0.45 + 0.3 * sin(ph) + 0.1 * sin(ph * 2.3 + 1.1)) + side * 0.12 * sin(ph * 0.8 + 2.0) + vec3(0.0, 0.08 * sin(ph * 1.9 + 0.4), 0.0));
       wp.xyz += uWind * gust * sway;
       ${leaf ? `// 3) 葉のそよぎ：葉ごとに独立した位相（小さく速い揺れなので、ばらばらでよい）
         vec3 ln = normalize(vec3(instanceMatrix[2].xyz));

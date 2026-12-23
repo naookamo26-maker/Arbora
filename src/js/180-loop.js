@@ -68,7 +68,7 @@ renderer.setAnimationLoop(t => {
   const dt = Math.min((t - lastTime) / 1000, 0.1); lastTime = t;
   const windy = P.windOn && P.wind > 0 && !treePreview.shown,   // 簡易表示の木は揺れないので、風のためには描かない
     falling = petals.active();
-  if (windy) U.uTime.value += dt * P.windSpeed;
+  if (windy) U.uTime.value += dt;
   controls.update();
   updateLeafLod();
   const now = performance.now(), sig = sigOf(), cd = camDelta(false), changed = sig !== lastSig || cd > 1e-4;

@@ -86,7 +86,7 @@ function growConifer(p, R0){
     const L = p.Rb * wide * Math.pow(rel, (pw + 0.62 * (wide - 1)) * (1 - 0.12 * old)) * 1.05 * rel / (rel + 0.05 - 0.03 * old) + 0.15
       + 0.13 * old * p.Rb * smooth(rel, 0.01, 0.12) * (1 - smooth(rel, 0.12, 0.6));   // 老木の丸い梢   // pw が小さいほど上の方まで太い（円柱寄り）。頂上の近くだけは細くとがらせる
     inner = 0.30 * smooth(rel, 0.15, 0.7) * smooth(p.age, 25, 60);
-    const elev = eTop - eSlope * rel + p.tropism;                  // 上:斜め上 / 中:水平 / 下:わずかに下向き
+    const elev = eTop - eSlope * rel;                  // 上:斜め上 / 中:水平 / 下:わずかに下向き
     const nb = Math.max(perYear > 1 ? 1 : 3, Math.round((nbMin + R() * nbVar) * Math.sqrt(p.density)));
     const a0 = R() * Math.PI * 2;
     for (let b = 0; b < nb; b++) {

@@ -51,7 +51,7 @@ tools/qa-review-example.json をコピーし、cases を変更する。views は
 - 任意の位置は `"pose":{"position":[3,2,5],"target":[0,1,0],"fov":40}` をビューに指定。
 
 params は公開した小さな許可リストのみ。breakage, blossom, roots, leaves, mossEnabled,
-groundRelief, rootExpose, rootThick, mossHeight, mossDensity, trunkForm, hdri, hdriBg,
+groundRelief, rootExpose, rootThick, mossHeight, mossDensity, hdri, hdriBg,
 envLight, shadows。風・落花・人型は品質比較のため固定でオフ。
 
 ### 結果

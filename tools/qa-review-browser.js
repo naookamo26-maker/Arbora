@@ -10,7 +10,7 @@
   /* QA_METERS */
   const flags = ['breakage','blossom','roots','leaves','mossEnabled','hdriBg','shadows'];
   const ranges = {groundRelief:[0,1],rootExpose:[0,3],rootThick:[.2,3],
-    mossHeight:[.2,4],mossDensity:[0,150],trunkForm:[0,1],envLight:[0,2]};
+    mossHeight:[.2,4],mossDensity:[0,150],envLight:[0,2]};
   function normalize(spec){
     if (!spec || !Object.hasOwn(SPECIES,spec.species)) throw Error('Unknown species');
     const opts = spec.params ?? {};
@@ -18,8 +18,7 @@
     for (const [k,v] of Object.entries(opts)) {
       if (flags.includes(k) && typeof v === 'boolean') continue;
       if(k==='hdri' && typeof v==='string' && Object.hasOwn(HDRIS,v))continue;
-      if (Object.hasOwn(ranges,k) && valid(v,...ranges[k]) &&
-          (k!=='trunkForm' || Number.isInteger(v))) continue;
+      if (Object.hasOwn(ranges,k) && valid(v,...ranges[k])) continue;
       throw Error('Unsupported parameter or value: '+k);
     }
     const species = spec.species, preset = speciesDefaults(species),

@@ -11,7 +11,7 @@ const editHistory = (() => {
   const seeds = {};   // 樹種ごとに最近使ったシード（新しい順）
 
   /* ---------- 保存先 ---------- */
-  const KEY = 'arbora.autosave.v1';
+  const KEY = 'arbora.autosave.v1', VERSION = 2;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
   // スマホ（狭い画面）では自動保存しない。大まかな確認用なので、開くたびに最初から
   const store = (() => {
     let ls = null;
@@ -34,7 +34,7 @@ const editHistory = (() => {
       if (ls) { try { ls.setItem(KEY, text); } catch (e) { console.warn('自動保存できません', e); } return; }
       if (!doc) return;
       if (writing) { queued = text; return; }   // 1つの文書には1回ずつ書く
-      writing = doc.set({ v: 1, data: text }).catch(e => console.warn('自動保存できません', e));
+      writing = doc.set({ v: VERSION, data: text }).catch(e => console.warn('自動保存できません', e));
       await writing; writing = null;
       if (queued) { const q = queued; queued = null; write(q); }
     }
@@ -52,7 +52,7 @@ const editHistory = (() => {
       clear(){ clearTimeout(timer); if (ls) { try { ls.removeItem(KEY); } catch (e) {} } else if (doc) { try { doc.delete().catch(e => console.warn('自動保存を消せません', e)); } catch (e) { console.warn(e); } } },
     };
   })();
-  const payload = () => JSON.stringify({ v: 1, state: cur, seeds });
+  const payload = () => JSON.stringify({ v: VERSION, state: cur, seeds });
 
   /* ---------- 履歴 ---------- */
   function noteSeed(){
@@ -133,12 +133,12 @@ const editHistory = (() => {
   async function changeSeed(x){
     if (x === P.seed) return;
     if (!await seedLeaving()) return;
-    P.seed = x; P.trunkForm = 1;   // 以前のデータの傾き方は、そのシードの木だけに使う
+    P.seed = x;
     applyTreeChange();
   }
   // シードのスライダーを動かしたあと。やめたら元のシードへ戻す
   async function seedSlid(){
-    if (await seedLeaving()) { P.trunkForm = 1; applyTreeChange(); return; }
+    if (await seedLeaving()) { applyTreeChange(); return; }
     P.seed = lastSeed; refresh();
   }
 
@@ -146,9 +146,9 @@ const editHistory = (() => {
   function apply(text, how){
     try {
       const d = JSON.parse(text);
-      if (!d || d.v !== 1 || typeof d.state !== 'string') return false;
+      if (!d || d.v !== VERSION || typeof d.state !== 'string') return false;
       treeProject.load(d.state);
-      Object.assign(seeds, d.seeds || {});
+      Object.assign(seeds, d.seeds);
       cur = null;
       refresh();
       note = '前回の作業の続きから開きました（' + how + '）';   // 木ができたら状態バーに出す（130 の schedule）

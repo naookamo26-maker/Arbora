@@ -74,7 +74,7 @@ const S0 = p => SPECIES[p.species];
    新しい枝はその年の形にすぐ合わせ、古い枝ほどゆっくりとしか変わらないようにする（年を重ねた材は形を変えにくい）。
    どの樹齢でも1年目から順に積み上げた結果なので、成長を再生しても、直接その樹齢を作っても同じ木になる。 */
 // 形の仕上げに使う値のうち、シミュレーションのキーに入っていないもの。変わったら履歴を作り直す
-const simKeyOf = p => JSON.stringify(p.sim, (k, v) => typeof v === 'function' ? String(v) : v) + p.upright + p.leader + p.density;
+const simKeyOf = p => JSON.stringify(p.sim, (k, v) => typeof v === 'function' ? String(v) : v) + p.density;
 const woodKeyOf = p => simKeyOf(p) + JSON.stringify([p.tilt.lean, p.tilt.sway, p.trunkThick, p.twig]);
 // 枝齢 young 年の節が、1年でその年の形へ近づく割合。当年〜1年目の枝は1（その年の形のまま）
 const woodFollow = young => young <= 1 ? 1 : 0.12 + 0.88 * Math.exp(-(young - 1) / 2);
@@ -223,7 +223,7 @@ function generate(p, quick = false){
 // その年の樹齢の値で、骨格と仕上げの形を作る（年をまたいだ形の履歴は generate で重ねる）
 function shapeYear(p){
   let T;
-  if (p.conifer) { T = growConifer(p, rng(p.seed)); if (p.prune > 0) T = lightPrune(T, p); if(p.breakage) T=breakCedar(T,p); }
+  if (p.conifer) { T = growConifer(p, rng(p.seed)); if (p.prune > 0) T = lightPrune(T, p); if(p.breakage) T=breakCedar(T); }
   else {
     // シミュレーション結果は使い回す。樹齢を上げたときは続きの年だけ計算する
     const key = simKeyOf(p);

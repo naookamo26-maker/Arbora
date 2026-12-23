@@ -20,7 +20,6 @@ for (const species of Object.keys(SPECIES)) {
   Object.assign(p,{age:19,seed:55},defaults);
   assert.equal(p.age,19);
   assert.equal(p.seed,55);
-  assert.equal(p.rootCount,SPECIES[species].rootN);
 }
 const p = {...P,age:25};
 const base = generate(derive(p));
