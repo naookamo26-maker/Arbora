@@ -27,6 +27,7 @@ function skeletonMatrices(t, Q = null){
     if (dx * dx + dy * dy + dz * dz < 1e-10) continue;
     segmentMatrix(m, k++, px[q], py[q], pz[q], dx, dy, dz, Math.max(rad[i], 0.003));
   }
+  const wood = k;   // ここから後ろは根
   if (roots) for (const rt of roots) {
     const { pts, rs } = rt;
     for (let i = 1; i < pts.length; i++) {
@@ -38,14 +39,14 @@ function skeletonMatrices(t, Q = null){
       segmentMatrix(m, k++, ax, a.y, az, dx, dy, dz, Math.max(rs[i] * rs0, 0.003));
     }
   }
-  return { matrices: m, count: k, top, radius: Math.sqrt(radius2) };
+  return { matrices: m, count: k, wood, top, radius: Math.sqrt(radius2) };
 }
 /* ---------- 簡易表示の根 ----------
    本番（050 の buildBranches → 055 の growRoots）と同じ手がかり（rootBasis・flareStrength）で根を育てる。
    根は数十〜数百ミリ秒かかるので、ドラッグ中に毎回は作らない。
    - 根に効かない値（樹高・幅・傾き・曲がり・樹冠・枝先・葉）だけが変わったときは、前の根をそのまま使う
    - 幹の太さ・樹齢で根元の半径が変わっても、前の根を作った時の 0.8〜1.25 倍の間なら、前の根を
-     幹からの距離と太さだけ半径の比で伸び縮みさせて使う（成長の再生でも年ごとに作り直さずに済む）
+     幹からの距離と太さだけ半径の比で伸び縮みさせて使う（樹齢のドラッグで毎回作り直さずに済む）
    - それ以外（シード・樹種・根の設定・根の編集が変わった、半径が大きく変わった）は作り直す
    つまみを離すと本番の木（根も本番どおり）に入れ替わるので、伸び縮みのずれはドラッグ中だけ。 */
 const ROOT_FREE_KEYS = new Set(['age', 'heightScale', 'widthScale', 'trunkThick', 'trunkBend', 'trunkLean', 'trunkLeanDir', 'crownDepth', 'branchDrop', 'leafAmount', 'leafSize']);

@@ -1,5 +1,6 @@
 
-// 生成は「骨格と葉の配置 → 枝と苔のメッシュ（どちらも Worker、131-mesh-worker.js）→ 葉・遮蔽（このスレッド。breathe で少しずつ）」の順。
+// 生成は「骨格と葉の配置 → 枝と苔のメッシュ（どちらも Worker、131-mesh-worker.js）」の順。葉と遮蔽は、枝のメッシュを待つ間に
+// このスレッドで作り（breathe で少しずつ）、できしだい簡易表示の枝に付けて見せる。
 // どの段階でも画面は動く。待っている間に次の生成が始まったら、古い結果は捨てて null を返す。
 // それまでは前の木を表示したままにし、tree も完成してから入れ替える。
 let buildRun = 0;
@@ -18,7 +19,7 @@ async function rebuild(){
   const Q = derive(P);
   const mossSpec={enabled:P.mossEnabled && P.mossDensity>0 && P.age>15,name:BARK2_OF[P.species],height:P.mossHeight,density:P.mossDensity/100,age:P.age,seed:P.seed};
   // 候補の一覧（165）から選んだ木は、候補の絵を作ったときの骨格をそのまま使う。待つ間も画面は動く
-  const ready = typeof candidates !== 'undefined' && !playback ? await candidates.skeleton() : null;
+  const ready = typeof candidates !== 'undefined' ? await candidates.skeleton() : null;
   if (run !== buildRun) return null;
   const grown = ready ? { tree: ready, ...skeletonMatrices(ready, Q), pack: P.leaves ? packLeaves(leafMatrices(ready, Q)) : null } : await growTree(Q);
   if (run !== buildRun) return null;
@@ -27,9 +28,9 @@ async function rebuild(){
   const t1 = performance.now();
   busy(true, '枝のメッシュを作成中…');
   if (mossSpec.enabled) mossTextures().catch(() => {});   // 苔の画像は、枝を待つ間に読んでおく
-  // 成長の再生中は前の年の木を残したまま次へ進む（毎年骨格に切り替わるとちらつく）
-  if (!playback) {
-    treePreview.show(grown);
+  {
+    growthShow.ready(grown);
+    if (!growthShow.running) treePreview.show(grown);
     placePerson(next);
     // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
     if (wantFrame) {
@@ -41,14 +42,27 @@ async function rebuild(){
     if (!meshBuilder.inWorker) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
     if (run !== buildRun) return null;
   }
-  const geo = await meshBuilder.build(next, Q, mossSpec.enabled);
-  // ここから先は、新しい木をすべて裏で作ってから一度に入れ替える。途中で次の生成が始まったら捨てる
-  let mossGeometry = null, made = null, withLeaves = false;
+  // 幹・苔・遮蔽は、すべて裏で作ってから一度に入れ替える。途中で次の生成が始まったら捨てる
+  let geo = null, mossGeometry = null, made = null, aoAt = null;
+  const withLeaves = P.leaves;
   const stale = () => {
     if (run === buildRun) return false;
-    geo.dispose(); mossGeometry?.dispose(); if (made) for (const m of [made.leaves, ...made.chunks, made.near]) { m.geometry.dispose(); m.dispose(); }
+    geo?.dispose(); mossGeometry?.dispose();
+    if (made && made.leaves !== leaves) disposeLeaves(made);   // 先に出した葉は、簡易表示を消すときに捨てる（112 の dropEarlyLeaves）
     return true;
   };
+  // 枝のメッシュを Worker で作る間に、葉を作って先に出す。同じスレッドで作るときは、画面が止まる前に葉を出しておく
+  const wooden = meshBuilder.inWorker ? meshBuilder.build(next, Q, mossSpec.enabled) : null;
+  wooden?.catch(() => {});   // 葉を作っている間に中止されたとき。結果は下の await で受け取る
+  ({ made, aoAt } = await makeFoliage(next, grown, Q, withLeaves));
+  if (stale()) return null;
+  if (made) {
+    await prepareShaders(null, null, made);
+    if (stale()) return null;
+    treePreview.foliage(made, next); growthShow.sync();
+    if (!wooden) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+  }
+  geo = await (wooden ?? meshBuilder.build(next, Q, mossSpec.enabled));
   if (stale()) return null;
   if (mossSpec.enabled) {
     try {
@@ -64,31 +78,15 @@ async function rebuild(){
   wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = depthMat(false);
   // 描く範囲の判定用。決めておかないと、three.js が最初のコマで全頂点を骨で動かして求める（数百ミリ秒止まる）。余裕は風で動く分
   geo.computeBoundingSphere(); wood.boundingSphere = geo.boundingSphere.clone(); wood.boundingSphere.radius += 0.6;
-  // 葉と自己遮蔽
-  {
-    withLeaves = P.leaves;
-    const pack = withLeaves ? grown.pack ?? packLeaves(leafMatrices(next, Q)) : null;   // 途中で葉の表示をオンにしたときは、ここで配置を作る
-    let twigs = null, ranges = null;
-    if (pack?.count) {
-      let across = 0; for (let i = 0; i < next.n; i++) across = Math.max(across, Math.abs(next.px[i]), Math.abs(next.pz[i]));
-      const g = groupLeaves(pack, across * 2);
-      ranges = g.ranges; twigs = await makeLeaves(next, pack, g.order);
-    }
-    const aoAt = await bakeAO(next, pack, twigs ? geoArea(sprigLod(twigs.geometry, 2)) : 0);
-    await bakeVertexAO(geo, aoAt);
-    if (mossGeometry?.index?.count) await bakeVertexAO(mossGeometry, aoAt);
-    if (twigs) {
-      const a = twigs.geometry.attributes.aAO, M = twigs.instanceMatrix.array;
-      for (let i = 0; i < twigs.count; i++) { a.setX(i, aoAt(M[i*16+12], M[i*16+13], M[i*16+14])); if (i % 4096 === 4095) await breathe(); }
-      await colorLeaves(twigs);
-      made = await buildLeafChunks(twigs, ranges);
-    }
-  }
+  await bakeVertexAO(geo, aoAt);
+  if (mossGeometry?.index?.count) await bakeVertexAO(mossGeometry, aoAt);
   if (stale()) return null;
-  await prepareShaders(wood, mossGeometry, made);
+  await prepareShaders(wood, mossGeometry, null);
   if (stale()) return null;
 
   tree = next;
+  if (made) swayLeaves(made, tree);
+  showLeaves(made);   // 簡易表示を消す前に、先に出した葉をこの木の葉として引き取る
   for (const c of leanCtls) c.update();   // 自動のときに見せる傾きの値
   treePreview.clear();
   shadowDirty = true;
@@ -101,7 +99,7 @@ async function rebuild(){
   windAttach(trunk, tree.rig);
   scene.add(trunk);
   attachMoss(mossGeometry, trunk);
-  showLeaves(made);
+  growthShow.finished(grown);
   const lc = made ? made.leaves.count : 0;
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
@@ -136,10 +134,26 @@ async function rebuild(){
   if (ready) treePreview.warm();
   return top;
 }
+// 葉・花と、葉と枝による遮蔽。骨格だけで決まるので、枝のメッシュを待たずに作れる
+async function makeFoliage(T, grown, Q, on){
+  const pack = on ? grown.pack ?? packLeaves(leafMatrices(T, Q)) : null;   // 途中で葉の表示をオンにしたときは、ここで配置を作る
+  let twigs = null, ranges = null;
+  if (pack?.count) {
+    let across = 0; for (let i = 0; i < T.n; i++) across = Math.max(across, Math.abs(T.px[i]), Math.abs(T.pz[i]));
+    const g = groupLeaves(pack, across * 2);
+    ranges = g.ranges; twigs = await makeLeaves(T, pack, g.order);
+  }
+  const aoAt = await bakeAO(T, pack, twigs ? geoArea(sprigLod(twigs.geometry, 2)) : 0);
+  if (!twigs) return { made: null, aoAt };
+  const a = twigs.geometry.attributes.aAO, M = twigs.instanceMatrix.array;
+  for (let i = 0; i < twigs.count; i++) { a.setX(i, aoAt(M[i*16+12], M[i*16+13], M[i*16+14])); if (i % 4096 === 4095) await breathe(); }
+  await colorLeaves(twigs);
+  return { made: await buildLeafChunks(twigs, ranges), aoAt };
+}
 // 新しい木のシェーダーを、画面に出す前に裏で用意する（対応するブラウザーでは GPU 側で並行して進む）。出したコマで止まるのを防ぐ
 async function prepareShaders(wood, mossGeometry, made){
   const group = new THREE.Group();
-  group.add(wood);
+  if (wood) group.add(wood);
   if (mossGeometry?.index?.count) group.add(new THREE.SkinnedMesh(mossGeometry, MOSS_MATS));
   if (made) group.add(made.chunks[0]);
   try { await Promise.race([renderer.compileAsync(group, camera, scene), new Promise(r => setTimeout(r, 5000))]); }
@@ -156,8 +170,8 @@ let leavesBuilt = false, showTreeStats = () => {};
 function setLeavesShown(){
   if (P.leaves && !leavesBuilt) { schedule(false); return; }
   editHistory.record();   // 表示の切り替えも履歴と自動保存に残す（schedule と同じ）
-  if (!playback) candidates.sync();   // 候補の絵も葉の有無に合わせる
-  for (const m of leafChunks) m.visible = P.leaves && (!trunk || trunk.visible);
+  candidates.sync();   // 候補の絵も葉の有無に合わせる
+  syncLeavesShown(); growthShow.sync();
   petals.sync();
   shadowDirty = true;
   showTreeStats();
@@ -183,11 +197,9 @@ function busy(on, text){
 }
 let pending = 0, wantFrame = false;
 function schedule(frame){
-  // 成長の再生中に値を変えたら、再生をやめて元の樹齢で作り直す（再生の最後の年の生成は rebuild を直接呼ぶので、ここは通らない）。
-  // やめないと、作りかけの最後の年が中止されたまま再生中の印が残り、簡易表示も候補の更新も止まっていた
-  if (playback) stopGrowth();
+  growthShow.changed();   // 成長の再生中に値を変えたら、再生をやめて作り直す
   editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
-  if (typeof candidates !== 'undefined' && !playback) candidates.sync();   // 候補の一覧（165）
+  if (typeof candidates !== 'undefined') candidates.sync();   // 候補の一覧（165）
   clearTimeout(pending);
   wantFrame ||= frame;
   busy(true, '骨格を計算中…');
@@ -201,7 +213,7 @@ function schedule(frame){
       wantFrame = false;
     } catch (e) {
       if (e === BUILD_CANCELLED) return;
-      console.error(e); busy(false); wantFrame = false; treePreview.clear();
+      console.error(e); busy(false); wantFrame = false; growthShow.cancelled(); treePreview.clear();
       $('msg').textContent = '生成できませんでした：' + e.message;
     }
   }), 30);
@@ -211,8 +223,7 @@ function cancelBuild(){
   clearTimeout(pending);
   buildRun++; wantFrame = false;
   meshBuilder.cancel();
-  treePreview.clear();
-  stopGrowth(false);
+  growthShow.cancelled(); treePreview.clear();
   busy(false);
   $('msg').textContent = '生成を中止しました。表示は前の木のままです';
 }

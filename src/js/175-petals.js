@@ -47,7 +47,7 @@ const petals = (() => {
   const q = new THREE.Quaternion(), m = new THREE.Matrix4(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3();
   const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const groundAt = (x, z) => surface ? (surface.height?.(x, z) ?? surface.groundY) : 0;
-  const active = () => P.petals && P.leaves && P.species === 'サクラ' && P.blossom && !!sources;
+  const active = () => P.petals && P.leaves && P.species === 'サクラ' && P.blossom && !!sources && !!trunk?.visible;   // 簡易表示と成長の再生の間は散らさない
 
   // 花房の位置から1枚出す。y を渡したときは、その高さから落ち始める（最初の一画面を埋めるため）
   function spawn(i, y) {

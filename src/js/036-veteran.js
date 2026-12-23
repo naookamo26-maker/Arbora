@@ -178,7 +178,7 @@ function agedWood(T,p){
     for(const k of sites) room*=smooth(w.center.distanceTo(k.center)/(w.size+k.size),1.5,2.1);
     if(T.kids[i].some(k=>k!==T.cont[i] && V(k).sub(V(i)).normalize().dot(out)>.78)) room=0;
     if(!room) continue;
-    w.show=rates.mark*level*room*smooth(r,.08,.14)*smooth(a.life,5,10);   // 細い枝の小さな跡は、年ごとの太さの変化で点滅して見えるので出さない
+    w.show=rates.mark*level*room*smooth(r,.08,.14)*smooth(a.life,5,10);   // 細い枝の小さな跡は、樹齢を動かすと太さの変化で点滅して見えるので出さない
     const stub=a.life>=6 && r>.05 && pick.stub<rates.stub*veteranLevel(p.species,a.year);
     w.dry=stub && w.elapsed<pick.limit;
     w.hold=stub ? smooth(w.elapsed,pick.limit,pick.limit+8) : 1;   // 枯れ枝が落ちてから、跡がゆっくりくぼむ

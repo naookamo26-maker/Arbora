@@ -78,7 +78,7 @@ const editHistory = (() => {
     if (!from.length || TC.dragging || rootEditor.dragging) return;
     const { species, seed } = P;
     to.push(cur); cur = from.pop();
-    stopGrowth(false);
+    stopGrowth();
     treeProject.load(cur);
     // 同じ木の中で戻すあいだは編集パネルを開いたままにする
     if (P.species !== species || P.seed !== seed) { rootEditor.close(); SK.close(); TC.close(); }
@@ -174,7 +174,7 @@ const editHistory = (() => {
     for (const k of Object.keys(SPECIES)) { P.species = k; treeProject.clear(); }
     P.species = 'サクラ';
     Object.assign(P, speciesDefaults(P.species));
-    applyTreeChange(true);
+    applyTreeChange();
   }
   return { record, amend, start, reset, back, forward, changeSeed, seedSlid, get storage(){ return store.kind; },
     takeNote(){ const n = note; note = ''; return n; } };

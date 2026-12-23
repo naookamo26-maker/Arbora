@@ -115,6 +115,15 @@ function windAttach(mesh, rig){
   windSk.rig = rig;
 }
 
+// 幹のメッシュより先に出す葉（112 の previewLeaves）が使う、動かない骨。前の木の骨で曲がらないようにする
+const restBones = (() => {
+  const m = new Float32Array(16 * 16 * 4);
+  for (let b = 0; b < 64; b++) for (let k = 0; k < 4; k++) m[b * 16 + k * 5] = 1;
+  const t = new THREE.DataTexture(m, 16, 16, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true;
+  return t;
+})();
+const windRest = on => { U.uBones.value = on || !windSk ? restBones : windSk.skeleton.boneTexture; };
+
 // 毎フレーム：骨を回す。回転は「世界の軸まわりの小さな回転」を親の向きで割って、骨の局所回転にする
 const _wq = new THREE.Quaternion(), _wi = new THREE.Quaternion(), _wv = new THREE.Vector3(), _wa = new THREE.Vector3(), _wc1 = new THREE.Vector3(), _wc2 = new THREE.Vector3(), _wY = new THREE.Vector3(0, 1, 0), _wp = [];
 function windUpdate(t){

@@ -15,7 +15,6 @@ const treePreview = (() => {
   const NOTE = '簡易表示中。離すと木を作り直します';
   const NONE = 'この値は簡易表示が使えません。離すと木を作り直します';
   const BUILDING = '簡易表示中。枝と葉を作っています…';
-  const GROWING = '成長を再生中（簡易表示）';
   const WAIT = '簡易表示を準備中…（離すと木を作り直します）';
   const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 });
@@ -37,7 +36,7 @@ const treePreview = (() => {
   // 本番の木（枝・根・葉）の表示を切り替える
   function showTree(on){
     if (trunk) trunk.visible = on;
-    for (const m of leafChunks) m.visible = on && P.leaves;   // 葉の表示を切っているときは隠したまま
+    syncLeavesShown(); petals.sync();
     shadowDirty = true;
   }
   /* ---------- 葉・花の簡易表示 ----------
@@ -89,7 +88,9 @@ const treePreview = (() => {
     shadowDirty = true;
     recolor();
     mesh.visible = true;
-    drawCards(d.leaves || new Float32Array(0));
+    // 本物の葉がもう出ている木なら、色だけの板には戻さない
+    if (d.tree && d.tree === earlyTree) { if (cards) cards.visible = false; }
+    else { dropEarlyLeaves(); drawCards(d.leaves || new Float32Array(0)); }
     showTree(false);
     $('msg').textContent = note;
   }
@@ -99,6 +100,14 @@ const treePreview = (() => {
     waiting = null; valid = ++seq;
     try { draw({ ...d, leaves: d.pack?.m }, note); } catch (e) { console.error(e); }
   }
+  // 本物の葉を、幹のメッシュより先に出す（130）。板と入れ替える
+  function foliage(made, T){
+    previewLeaves(made, T);
+    if (cards) cards.visible = false;
+    showTree(false);
+  }
+  // 成長の再生（160）が自分の枝を描く間、簡易表示の枝と板だけを隠す
+  function hide(){ if (mesh) mesh.visible = false; if (cards) cards.visible = false; }
   async function send(){
     const p = waiting, id = sentId = ++seq; waiting = null;
     if (p.quiet) valid = id;   // 温めるだけの依頼は表示しない
@@ -114,6 +123,7 @@ const treePreview = (() => {
   }
   // ドラッグ中の値で骨格を作る。前の依頼が終わるまでは最新の値だけを待たせる
   function request(over){
+    stopGrowth();
     if (sideWorker.broken && Object.keys(over).some(k => HEAVY.has(k))) { $('msg').textContent = NONE; return; }
     if (!(mesh && mesh.visible)) $('msg').textContent = WAIT;
     waiting = { p: { ...P, ...over }, over };
@@ -128,9 +138,8 @@ const treePreview = (() => {
   // 本番の木ができた・中止した：簡易表示を消して、本番の木を見せる
   function clear(){
     waiting = null; valid = seq;
-    if (mesh) mesh.visible = false;
-    if (cards) cards.visible = false;
-    if ([NOTE, WAIT, NONE, BUILDING].includes($('msg').textContent) || $('msg').textContent.startsWith(GROWING)) $('msg').textContent = '';
+    hide(); dropEarlyLeaves();
+    if ([NOTE, WAIT, NONE, BUILDING].includes($('msg').textContent)) $('msg').textContent = '';
     if (previewShadow && tree) {
       let top = 0;
       for (const y of tree.py) top = Math.max(top, y);
@@ -147,5 +156,5 @@ const treePreview = (() => {
   }
   // スライダーの onDrag にそのまま渡せる形
   const drag = key => (v, changed) => v === null ? end(changed) : request({ [key]: v });
-  return { request, end, clear, warm, show, drag, recolor, GROWING, get shown(){ return !!(mesh && mesh.visible); } };
+  return { request, end, clear, warm, show, foliage, hide, drag, recolor, get shown(){ return !!(mesh && mesh.visible); } };
 })();

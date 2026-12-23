@@ -33,24 +33,37 @@ function groupLeaves({ m, count }, width){
   for (const list of cells.values()) put(list);
   return { order, ranges };
 }
-// 葉・花のデータ（InstancedMesh。画面には出さない）を作る。配置 pack を区画の順に並べ替え、小枝ごとの値を付ける。色と遮蔽はあとで入れる
+// 葉・花のデータ（InstancedMesh。画面には出さない）を作る。配置 pack を区画の順に並べ替え、小枝ごとの値を付ける。
+// 色と遮蔽はあとで入れる。枝先のそよぎ（aA・aB）は幹のメッシュと一緒に決まるので、0 にしておき swayLeaves で入れる
 async function makeLeaves(T, pack, order){
   const lc = pack.count, g = speciesLeafGeo().clone(), R = rng(P.seed * 7 + 1);
   const A = new Float32Array(lc * 3), B = new Float32Array(lc * 3), S = new Float32Array(lc * 2), O = new Float32Array(lc * 4), cid = new Int32Array(lc);
-  const mesh = new THREE.InstancedMesh(g, leafMat, lc), M = mesh.instanceMatrix.array;
+  const mesh = new THREE.InstancedMesh(g, leafMat, lc), M = mesh.instanceMatrix.array, nodes = new Int32Array(lc);
   for (let i = 0; i < lc; i++) {
     const s = order[i], node = pack.node[s];
     for (let c = 0; c < 16; c++) M[i*16+c] = pack.m[s*16+c];
-    for (let c = 0; c < 3; c++) { A[i*3+c] = T.swA[node*3+c]; B[i*3+c] = T.swB[node*3+c]; O[i*4+1+c] = pack.cn[s*3+c]; }
+    for (let c = 0; c < 3; c++) O[i*4+1+c] = pack.cn[s*3+c];
+    nodes[i] = node;
     O[i*4] = 1; S[i*2] = T.rig.leafBone(node); S[i*2+1] = R() * Math.PI * 2; cid[i] = pack.cid[s];
     if (i % 2048 === 2047) await breathe();
   }
   g.setAttribute('aAO', new THREE.InstancedBufferAttribute(O, 4));   // x: 自己遮蔽（あとで焼き込む）、yzw: 房の法線
   g.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 3)); g.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 3));
   g.setAttribute('aSk', new THREE.InstancedBufferAttribute(S, 2));   // x: 骨の番号、y: そよぎの位相
-  mesh.userData = { cid, unit: P.species === 'サクラ' && P.blossom ? BLOOM_UNIT : P.leafSize };
+  mesh.userData = { cid, nodes, unit: P.species === 'サクラ' && P.blossom ? BLOOM_UNIT : P.leafSize };
   mesh.castShadow = mesh.receiveShadow = true; mesh.customDepthMaterial = depthMat(true);
   return mesh;
+}
+// 幹のメッシュができたら、枝先のそよぎを入れる
+function swayLeaves({ leaves, chunks }, T){
+  const { aA, aB } = leaves.geometry.attributes, nodes = leaves.userData.nodes;
+  for (let i = 0; i < nodes.length; i++) for (let c = 0; c < 3; c++) { aA.array[i*3+c] = T.swA[nodes[i]*3+c]; aB.array[i*3+c] = T.swB[nodes[i]*3+c]; }
+  aA.needsUpdate = aB.needsUpdate = true;
+  for (const m of chunks) for (const [k, all] of [['aA', aA], ['aB', aB]]) {
+    const a = m.geometry.attributes[k];
+    a.array.set(all.array.subarray(m.userData.off * 3, (m.userData.off + m.count) * 3)); a.needsUpdate = true;
+  }
+  closeKey = '';   // 手元の小枝も並べ直す
 }
 function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geometry.dispose(); m.dispose(); } leafChunks = [];
   if (closeUp) { scene.remove(closeUp); closeUp.geometry.dispose(); closeUp.dispose(); closeUp = null; }
@@ -83,13 +96,43 @@ async function buildLeafChunks(leaves, ranges){
 }
 // 前の木の葉を捨て、作っておいた葉（なければ null）を画面に出す
 function showLeaves(made){
+  if (held && made && made.leaves === leaves) {   // 先に出してある葉を、そのまま完成した木の葉にする
+    disposeLeaves(held); held = null; earlyTree = null;
+    return;
+  }
+  dropEarlyLeaves();
   clearLeafChunks();
   if (leaves) { leaves.geometry.dispose(); leaves.dispose(); }
-  leaves = made?.leaves ?? null; lodScale = 1; closeKey = '';
-  if (!made) return;
-  leafChunks = made.chunks; closeUp = made.near;
-  scene.add(...leafChunks, closeUp);
+  setLeaves(made);
 }
+function setLeaves(made){
+  leaves = made?.leaves ?? null; lodScale = 1; closeKey = '';
+  leafChunks = made?.chunks ?? []; closeUp = made?.near ?? null;
+  U.uNear.value = 0;
+  if (made) scene.add(...leafChunks, closeUp);
+}
+function disposeLeaves(made){
+  if (made.leaves) for (const m of [made.leaves, ...made.chunks, made.near]) { scene.remove(m); m.geometry.dispose(); m.dispose(); }
+}
+/* 幹のメッシュを待つ間に、できた葉を先に出す。前の木の葉は held に控え、生成をやめたら戻す。
+   簡易表示の木は揺れないので、骨は動かないもの（085 の restBones）を使う */
+let held = null, earlyTree = null;
+function previewLeaves(made, T){
+  dropEarlyLeaves();
+  held = { leaves, chunks: leafChunks, near: closeUp }; earlyTree = T;
+  if (leaves) scene.remove(...leafChunks, closeUp);
+  windRest(true); setLeaves(made);
+}
+function dropEarlyLeaves(){
+  if (!held) return;
+  const old = held, early = { leaves, chunks: leafChunks, near: closeUp };
+  held = null; earlyTree = null;
+  disposeLeaves(early); windRest(false); setLeaves(old.leaves ? old : null);
+}
+// 完成している木（tree）の葉。先に出した葉があるときも、書き出しは tree とそろったものを使う
+const finishedLeaves = () => held ? held.leaves : leaves;
+// 葉を画面に出すか：葉の表示を切っていない、かつ、木か先に出した葉が見えている
+const syncLeavesShown = () => { const on = P.leaves && (!!held || !trunk || trunk.visible); for (const m of leafChunks) m.visible = on; if (closeUp && !on) closeUp.visible = false; };
 // 書き出しの細かさ。level は葉・花の段（112-leaf-lod.js）
 const EXPORT_LEVELS = { '近景（手前に置く木）': 2, '標準（全身が見える木）': 3, '遠景（並木や林の奥）': 4 };
 let lodScale = 1, lodRaised = 0;   // 予算に合わせた細かさの倍率（1が本来）と、最後に細かくした時刻
