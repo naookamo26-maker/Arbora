@@ -96,7 +96,7 @@ function groupBarkStages(g){
 const BARK_IMAGE_TILE={sakura:.8,keyaki:.8};
 const barkImageTile=name=>BARK_IMAGE_TILE[name]??BARK2.tile(name);
 function woodMaterialGeometry(t,p){
-  const g=groupBarkStages(woodRenderUV(buildBranches(t,p,{barkStages:true})));
+  const g=groupBarkStages(woodRenderUV(sculptWood(buildBranches(t,p,{barkStages:true}),sculptOf(p))));
   // 形と凹凸を作り終えたあとで、UVを画像の幅へ合わせる
   const name=BARK2_OF[p.species], scale=BARK2.tile(name)/barkImageTile(name);
   if(scale!==1){
