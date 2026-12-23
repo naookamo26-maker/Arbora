@@ -725,6 +725,130 @@ function levelPineLimbs({n,px,py,pz,par,dx,dy,dz,cont,rad},age,seed){
   }
 }
 
+// 幹から出た枝の張り出しを、実物のクロマツの一本立ちに合わせて縮める。樹冠の幅は樹高の0.6〜1.1倍ほどで、
+// 長い枝は下の1〜2本だけ、上の枝ほど短い。葉の付く先端は少ししか縮めないので、縮めた分だけ葉が詰まる。
+// 個体ごとに広がり方を変え、ときどき横に大きく張る木も残す。
+function shortenPineLimbs({n,px,py,pz,par,cont,rad,dx,dy,dz},age,seed){
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,6,14);
+  if(!amount) return;
+  const X=Float64Array.from(px),Y=Float64Array.from(py),Z=Float64Array.from(pz);
+  const tip=new Float64Array(n), peak=Int32Array.from({length:n},(_,i)=>i), score=i=>Y[i]-.15*Math.hypot(X[i],Z[i]);
+  let top=0;
+  for(let i=n-1;i>0;i--){
+    const q=par[i];
+    tip[q]=Math.max(tip[q],tip[i]+Math.hypot(X[i]-X[q],Y[i]-Y[q],Z[i]-Z[q]));
+    if(score(peak[i])>score(peak[q])) peak[q]=peak[i];
+    top=Math.max(top,Y[i]);
+  }
+  const trunk=new Uint8Array(n), base=new Int32Array(n).fill(-1), span=new Float64Array(n);
+  trunk[0]=1;
+  for(let i=peak[0];i>0;i=par[i]) trunk[i]=1;
+  for(let i=1;i<n;i++) if(!trunk[i]){
+    const q=par[i], b=base[i]=trunk[q] ? i : base[q], a=par[b];
+    span[b]=Math.max(span[b],Math.hypot(X[i]-X[a],Z[i]-Z[a]));
+  }
+  const pick=rng(seed*97+31), wide=pick(), spread=(.88+.27*pick())*(wide<.12 ? 1.35 : 1);
+  const room=top*spread*(.33+.09*smooth(age,20,60)+.07*smooth(age,60,110)+.09*smooth(age,90,150));
+  const roots=[];
+  for(let i=1;i<n;i++) if(base[i]===i) roots.push(i);
+  roots.sort((a,b)=>span[b]-span[a]);
+  const old=Float64Array.from(rad), keep=new Float64Array(n).fill(1), run=new Float64Array(n), END=.9;
+  // 付け根は縮めない。太い枝が、出どころの幹や枝に埋まったまま並ぶのを防ぐ
+  const free=b=>2.2*(rad[par[b]]+rad[b]), bare=new Float64Array(n);
+  roots.forEach((b,k)=>{
+    const vary=rng(seed*61+b*19+3)();
+    const goal=room*(1-.62*smooth(Y[par[b]]/top,.22,.92))*(k<2 ? 1+.12*vary : .62+.34*vary);
+    if(span[b]>goal) {
+      const fixed=Math.min(.5*goal,.6*free(b));
+      keep[b]=THREE.MathUtils.clamp((goal-.75*END-fixed)/Math.max(.1,span[b]-END-fixed),.3,1);
+    }
+  });
+  for(let i=1;i<n;i++){
+    const q=par[i], b=base[i];
+    let x=X[i]-X[q],y=Y[i]-Y[q],z=Z[i]-Z[q];
+    if(b>=0){
+      const on=i!==b && cont[q]===i;
+      run[i]=(on ? run[q] : 0)+Math.hypot(x,y,z);
+      bare[i]=on ? bare[q] : 2.2*(old[q]+old[i]);
+    }
+    if(b>=0 && keep[b]<1){
+      const s=1-(1-keep[b])*amount*(.4+.6*smooth(tip[i],.4,1.3))*smooth(run[i],.5*bare[i],1.3*bare[i]);
+      const rise=Math.pow(s,.42);   // 高さは横ほど縮めず、下の枝に重ねない
+      x*=s; z*=s; y*=rise;
+      rad[i]*=1-(1-Math.pow(s,.75))*smooth(rad[i],.008,.03);
+      const l=Math.hypot(x,y,z);
+      if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+    }
+    px[i]=px[q]+x; py[i]=py[q]+y; pz[i]=pz[q]+z;
+  }
+  for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
+}
+
+// 幹が長く裸になった所へ、同じ木のほかの枝を写して小さな枝を足し、段の間を詰める。
+// 成長シミュレーションは変えないので、もとの枝ぶりは残る。間が広いほど大きく育て、樹齢の途中で急に現れないようにする。
+function fillPineGaps(tree,age,seed){
+  const {px,py,pz,par,dx,dy,dz,kids,order,young,broken}=tree, n=tree.n;
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,14,30);
+  if(!amount) return;
+  const peak=Int32Array.from({length:n},(_,i)=>i), score=i=>py[i]-.15*Math.hypot(px[i],pz[i]);
+  let top=0;
+  for(let i=n-1;i>0;i--){ top=Math.max(top,py[i]); if(score(peak[i])>score(peak[par[i]])) peak[par[i]]=peak[i]; }
+  const trunk=[];
+  for(let i=peak[0];i>=0;i=par[i]) trunk.unshift(i);
+  const on=new Uint8Array(n), base=new Int32Array(n).fill(-1);
+  for(const i of trunk) on[i]=1;
+  const limbs=new Map();
+  for(let i=1;i<n;i++) if(!on[i]){
+    const q=par[i], b=base[i]=on[q] ? i : base[q], a=par[b];
+    let e=limbs.get(b);
+    if(!e) limbs.set(b,e={b,y:py[a],span:0,nodes:[],x:0,z:0,whole:true});
+    e.nodes.push(i); e.span=Math.max(e.span,Math.hypot(px[i]-px[a],pz[i]-pz[a]));
+    e.x+=px[i]-px[a]; e.z+=pz[i]-pz[a];
+    if(broken?.has(i)) e.whole=false;
+  }
+  const seen=[...limbs.values()].filter(e=>e.span>.055*top).sort((a,b)=>a.y-b.y);
+  const donors=seen.filter(e=>e.whole && e.span<.42*top && e.nodes.length>12 && e.nodes.length<420);
+  if(!donors.length || seen.length<2) return;
+  const add=[], step=.075*top;
+  const marks=[...seen.map(e=>({y:e.y,a:Math.atan2(e.z,e.x)})),{y:.93*top,a:0,end:true}];
+  for(let k=1;k<marks.length;k++){
+    const lo=marks[k-1], hi=marks[k], gap=hi.y-Math.max(lo.y,.3*top);
+    const m=Math.floor(gap/step)-1+(gap/step%1>.5 ? 1 : 0), grown=amount*smooth(gap,.09*top,.17*top);
+    if(m<1 || grown<.05) continue;
+    let last=lo.a;
+    for(let j=1;j<=m;j++){
+      const id=Math.round((hi.y-gap+gap*j/(m+1))/step), pick=rng(seed*43+id*29+7);
+      const y=hi.y-gap+gap*(j+.5*(pick()-.5))/(m+1);
+      let at=-1;
+      for(const i of trunk) if(i && (at<0 || Math.abs(py[i]-y)<Math.abs(py[at]-y))) at=i;
+      if(at<0 || add.some(e=>e.at===at)) continue;
+      const near=donors.slice().sort((a,b)=>Math.abs(a.y-y)-Math.abs(b.y-y)).slice(0,5);
+      const donor=near[Math.floor(pick()*near.length)];
+      const turn=last+2.4+.7*(pick()-.5);
+      last=turn;
+      const goal=top*(.28-.15*smooth(y/top,.35,.92))*(.75+.5*pick());
+      add.push({at,donor,turn:turn-Math.atan2(donor.z,donor.x),size:Math.min(1.4,goal/donor.span)*(.35+.65*grown)});
+    }
+  }
+  if(!add.length) return;
+  const rad=Array.from(tree.rad), tips=Array.from(tree.tips), cont=Array.from(tree.cont);
+  for(const {at,donor,turn,size} of add){
+    const a=par[donor.b], c=Math.cos(turn), s=Math.sin(turn), map=new Map([[a,at]]), cap=.42*rad[at];
+    for(const i of donor.nodes){
+      const k=px.length, q=map.get(par[i]), x=(px[i]-px[a])*size, z=(pz[i]-pz[a])*size;
+      map.set(i,k);
+      px.push(px[at]+x*c-z*s); py.push(py[at]+(py[i]-py[a])*size); pz.push(pz[at]+x*s+z*c);
+      dx.push(dx[i]*c-dz[i]*s); dy.push(dy[i]); dz.push(dx[i]*s+dz[i]*c);
+      par.push(q); kids[q].push(k); kids.push([]);
+      rad.push(Math.min(cap,rad[i]*(1-(1-Math.pow(size,.8))*smooth(rad[i],.006,.02))));
+      order.push(order[i]); young.push(young[i]); tips.push(tips[i]); cont.push(-1);
+    }
+    for(const i of donor.nodes) if(cont[i]>=0) cont[map.get(i)]=map.get(cont[i]);
+  }
+  tree.n=px.length;
+  tree.rad=Float32Array.from(rad); tree.tips=Int32Array.from(tips); tree.cont=Int32Array.from(cont);
+}
+
 // 松の枝棚。枝先の小枝のまとまり（広がり約1m以内）を、付け根の高さを底にして平たく広げる。
 // 高さは4〜9割に詰め、横へ少し広げ、底より下へ垂れた小枝は底の近くへ戻す。樹頂の房は丸みを残す。
 function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age,seed){
