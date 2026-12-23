@@ -111,6 +111,9 @@ function ringArea(pos,start,seg,center){
   return total.length()/2;
 }
 
+// 木口を表す aUV2 の第3成分。値を大きく離し、隣の樹皮との補間で枝の先まで木口の色が伸びるのを防ぐ（085-bark-joint.js と同じ値）
+const CUT_FACE=-10;
+
 function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
   const barkScore=barkAtlas && p.species==='サクラ' && BARK2.atlas ? [] : null;
@@ -170,6 +173,8 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     const prune=T.pruneTips?.get(s);
     const dry=T.deadWood?.has(s);
     const fracture=wound || (dry && !T.kids[nodeOf.get(last)].length ? {year:T.deadWood.get(s)} : null);
+    const wear=T.deadWear?.get(s);   // 枯れ枝の風化（0：枯れた直後、1：樹皮が落ちた銀灰色の木部）
+    const endWear=wear??(wound && p.veteran==='age' ? THREE.MathUtils.smoothstep(p.age-wound.year,0,12) : 0);
     const cutRadius=rs[rs.length-1];
     pts.push(last.clone().addScaledVector(dirEnd, prune ? cutRadius*.01 : fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
     // ルートフレア：樹種の強さ × 樹齢で育つ。根元を細かく刻み、地中へ少し埋めて地面との継ぎ目を隠す
@@ -687,11 +692,11 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         else uvs.push(nU*0.5+(j/seg-0.5)*perimeterScale*rs[i], vlen / tileL);
         if(prune && i>=capStart+cap.length-3 && prune.opening>.1){
           const radius=rs[i]/cutRadius;
-          uv2.push(radius*c,radius*sn,i===capStart+cap.length-3 ? 0 : -1);
+          uv2.push(radius*c,radius*sn,i===capStart+cap.length-3 ? 0 : CUT_FACE-(prune.wear??0));
         } else if(endFace){
-          // 木口のローカル座標。負の第3成分で通常の樹皮から区別する。
+          // 木口のローカル座標。負の第3成分で通常の樹皮から区別し、CUT_FACE から下へ離れるほど風化を表す。
           const rim=i===pts.length-2 ? 1 : 0;
-          uv2.push(rim*c,rim*sn,-1);
+          uv2.push(rim*c,rim*sn,CUT_FACE-endWear);
         } else if (jOn) { // 埋め込み部の法線を整える
           const F = J.PF, wx = px - J.c.x, wy = py - J.c.y, wz = pz - J.c.z;
           const h = wx * F.T.x + wy * F.T.y + wz * F.T.z;
@@ -702,7 +707,8 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
             const mx = nor[o] * (1 - kq) + rx / rl * kq, my = nor[o+1] * (1 - kq) + ry / rl * kq, mz = nor[o+2] * (1 - kq) + rz / rl * kq, ml = Math.hypot(mx, my, mz) || 1;
             nor[o] = mx / ml; nor[o+1] = my / ml; nor[o+2] = mz / ml;
           }
-        } else uv2.push(0, 0, 0);
+        } else if(wear!==undefined) uv2.push(i<2 ? 0 : 9,wear,0);
+        else uv2.push(0, 0, 0);
         skI.push(sk[0], sk[1], 0, 0); skW.push(1 - sk[2], sk[2], 0, 0);
       }
       // 主枝を支える稜・枝下の張り・荷重の偏りは、どれも分かれ目の下で太る側へ働く。重なると幹の中腹が
@@ -830,9 +836,11 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skI, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skW, 4));
   g.setIndex(idx);
-  if(p.veteran) veteranSurface(g,T);
+  // 樹齢に連動するときは、浅い落枝痕から深い傷へ、傷ごとの強さ show で受け渡す
+  if(p.veteran===true) veteranSurface(g,T);
   else if(cherryAge || pineAge) weatherWood(g,T,p,cherryAge||pineAge);
   else if(p.species==='ケヤキ') weatherWood(g,T,p,.8*THREE.MathUtils.smoothstep(p.age,24,55));
+  if(p.veteran==='age' && T.wounds?.length) veteranSurface(g,T);
   for(const [j,w] of T.broken || []) if(w.snag){
     const outward=V(j).sub(V(T.par[j])).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),0.85);
     (g.userData.snagViews??=[]).push({center:V(j),outward,size:T.rad[j]*2});

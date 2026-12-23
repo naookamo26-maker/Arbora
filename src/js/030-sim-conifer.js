@@ -88,7 +88,9 @@ function growConifer(p, R0){
     const nb = Math.max(perYear > 1 ? 1 : 3, Math.round((nbMin + R() * nbVar) * Math.sqrt(p.density)));
     const a0 = R() * Math.PI * 2;
     for (let b = 0; b < nb; b++) {
-      if (R() < (0.18 + (0.16 + 0.16 * smooth(rel, 0.45, 1)) * old) * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
+      // 落ちた枝の跡は、樹齢が進んでも同じ方位に残す（以前の保存データは当時の選び方のまま）
+      const gap = p.veteran==='age' && lost<=p.age ? 0.18 : 0.18 + (0.16 + 0.16 * smooth(rel, 0.45, 1)) * old;
+      if (R() < gap * (0.5 + p.rough)) continue;                  // ところどころ枝を欠かす
       const az = a0 + b * Math.PI * 2 / nb + (R()-0.5) * 0.7;
       const e = elev + (R()-0.5) * 0.25;
       const dir = new THREE.Vector3(Math.cos(e)*Math.cos(az), Math.sin(e), Math.cos(e)*Math.sin(az));

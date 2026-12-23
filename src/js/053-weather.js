@@ -21,7 +21,7 @@ function weatherWood(g,T,p,age){
   if(!amount || R<0.07) return;
   const point=new THREE.Vector3(), delta=point.clone();
   const cherry=p.species==='サクラ' || p.species==='ケヤキ';
-  const scars=[];
+  const scars=[], deep=new Map((p.veteran==='age' && T.wounds || []).map(a=>[a.id,a.pruned ? 1 : a.show]));
   for(const a of T.scars){
     const i=a.node,r=T.rad[i];
     if(r<0.24*R || T.py[i]<1.15*R) continue;
@@ -36,7 +36,7 @@ function weatherWood(g,T,p,age){
     const roll=cherry ? smooth(p.age-a.year,1,20+12*strength) : 0;
     const scale=cherry ? smooth(size,.023,.08)*(.28+.72*strength)*(.18+.82*roll)*(p.species==='サクラ' ? 1.55 : 1) : 0;
     scars.push({roll,scale,center,axis,outward,side:axis.clone().cross(outward),size,
-      healing:smooth(p.age-a.year,1,36),year:a.year,weight:size*(1+strength)});
+      keep:1-(deep.get(a.id)??0), healing:smooth(p.age-a.year,1,36),year:a.year,weight:size*(1+strength)});
   }
   scars.sort((a,b)=>b.weight-a.weight);
   scars.length=Math.min(12,scars.length);
@@ -60,7 +60,7 @@ function weatherWood(g,T,p,age){
         if(mask>.35 && t<.85 && t<(centers.get(a)?.distance??1))
           centers.set(a,{distance:t,center:point.clone(),outward:a.outward,size:d,year:a.year});
         // 近接した傷の変位を足し合わせない。凹みも縁も元の面から測る。
-        const rise=amount*d*mask*a.scale*cherryScar(x,y,a.roll,a.year);
+        const rise=amount*d*mask*a.keep*a.scale*cherryScar(x,y,a.roll,a.year);
         if(Math.abs(rise)>Math.abs(strongest)){strongest=rise;direction=a.outward;}
         continue;
       }
@@ -70,7 +70,7 @@ function weatherWood(g,T,p,age){
       const inner=1-smooth(t,0.12,0.78-0.30*a.healing);
       if(mask>0.35 && t<0.85 && t<(centers.get(a)?.distance??1))
         centers.set(a,{distance:t,center:point.clone(),outward:a.outward,size:d});
-      point.addScaledVector(a.outward,amount*d*mask*(0.23*lip-0.13*inner*(1-a.healing)));
+      point.addScaledVector(a.outward,amount*d*mask*a.keep*(0.23*lip-0.13*inner*(1-a.healing)));
       moved=true;
     }
     if(direction){point.addScaledVector(direction,strongest);moved=true;}
@@ -109,6 +109,7 @@ function veteranSurface(g,T){
       views.push({id:w.id,year:w.year,pruned:true,center,outward,size:T.rad[w.tip],depth:0});
       continue;
     }
+    if(w.pick){ agedScar(g,w,views,changed); continue; }
     const {size:r,elapsed,close,decay,opening,dry}=w;
     // Worker へ渡した Vector3 はプレーンオブジェクトになる。
     const center=v.clone().copy(w.center), axis=v.clone().copy(w.axis), out=v.clone().copy(w.out);
@@ -154,4 +155,54 @@ function veteranSurface(g,T){
   g.computeVertexNormals();
   for(let i=0;i<position.count;i++) if(!changed.has(i))
     normal.setXYZ(i,saved[i*3],saved[i*3+1],saved[i*3+2]);
+}
+
+// 樹齢に連動する傷（036-veteran.js の agedWood）。周囲の樹皮が縁から巻き込み、閉じきらない大きな傷は奥まで腐る。
+// 変位は強さ show に比例させ、傷がないときの面から連続に変える。
+function agedScar(g,w,views,changed){
+  const {position,normal,aUV2}=g.attributes, smooth=THREE.MathUtils.smoothstep;
+  const {size:r,close,decay,opening,dry,show,hold}=w;
+  if(!(show>=.03)) return;
+  // Worker へ渡した Vector3 はプレーンオブジェクトになる。
+  const vec=o=>new THREE.Vector3(o.x,o.y,o.z);
+  const center=vec(w.center), axis=vec(w.axis), out=vec(w.out), side=axis.clone().cross(out);
+  const v=new THREE.Vector3(), d=v.clone(), near=[];
+  const rot=dry ? 0 : decay*hold*show, stretch=1.3+.28*decay, phase=w.id%97;
+  let sum=0, count=0;
+  for(let i=0;i<position.count;i++){
+    if(Math.abs(position.getY(i)-center.y)>3*r) continue;
+    d.subVectors(v.fromBufferAttribute(position,i),center);
+    const z=d.dot(out)/r, x=d.dot(side)/r, y=d.dot(axis)/(r*stretch);
+    if(Math.abs(z)>1.5 || Math.abs(x)>1.9 || Math.abs(y)>1.9) continue;
+    const facing=d.fromBufferAttribute(normal,i).dot(out);
+    if(facing<-.1) continue;
+    near.push({i,x,y,z,facing});
+    if(facing>.3 && Math.hypot(x,y)<.8){ sum+=z; count++; }
+  }
+  if(!count) return;
+  // 樹皮の凹凸や幹の太りで、面は骨格から求めた位置とずれる。実際の面を基準にして、傷の片側だけが欠けるのを防ぐ
+  const level=sum/count, aperture=.70*opening;
+  center.addScaledVector(out,level*r);
+  const view={id:w.id,year:w.year,pruned:false,center,outward:out,size:r,depth:0};
+  let nearest=Infinity;
+  const inside=smooth(rot,.10,.35);
+  for(const {i,x,y,z,facing} of near){
+    const a=Math.atan2(y,x), t=Math.hypot(x+.06*y*Math.sin(phase),y)*(1+.05*Math.sin(2*a+phase)+.03*Math.sin(5*a+2*phase));
+    const mask=(1-smooth(Math.abs(z-level),.75,1.25))*smooth(facing,-.1,.3);
+    if(mask<=0 || t>1.7) continue;
+    // 巻き込んだ縁。空洞の口に沿って盛り上がり、外側はなだらかに幹へ戻る
+    const edge=THREE.MathUtils.lerp(.86-.28*close,aperture+.24,inside);
+    const lip=Math.exp(-(((t-edge)/(t<edge ? .20 : .34))**2));
+    const roll=(.06+.12*close*(1-.6*close)+.13*inside)*lip*(1+.14*Math.sin(3*a+phase));
+    const seam=.10*(1-smooth(t,.05,edge))*(1-.5*close);
+    const depth=dry ? 0 : inside*(1-smooth(t,.5*aperture,aperture+.05))*Math.min(.6*rot,1.1*aperture);
+    v.fromBufferAttribute(position,i).addScaledVector(out,r*mask*(show*(roll-hold*seam)-depth));
+    position.setXYZ(i,v.x,v.y,v.z);
+    changed.add(i);
+    // 空洞の局所UV。口の外まで続けて渡し、縁の線が頂点の間隔に左右されないようにする
+    if(inside>.5){ const q=Math.min(1.9,t/aperture); aUV2.setXYZ(i,q*Math.cos(a),q*Math.sin(a),1); }
+    if(mask>.5) nearest=Math.min(nearest,t);
+    view.depth=Math.max(view.depth,r*mask*depth);
+  }
+  if(nearest<.85) views.push(view);
 }

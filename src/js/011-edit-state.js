@@ -20,8 +20,10 @@ const treeProject = (() => {
   };
   const mossDefaults={mossEnabled:true,mossHeight:1.8,mossDensity:100};
   Object.assign(limits,{mossHeight:[.2,4],mossDensity:[0,150]});
-  const flags = ['veteran','breakage','blossom','roots','leaves','mossEnabled'];
-  const keys = ['species',...Object.keys(limits),...flags];
+  // 古木の表現（036-veteran.js）。'age' は樹齢に連動。true / false は以前の「古木」のオン・オフで、当時の見た目のまま開く
+  const veteranModes=['age',true,false];
+  const flags = ['breakage','blossom','roots','leaves','mossEnabled'];
+  const keys = ['species','veteran',...Object.keys(limits),...flags];
   // foliage:2 は leafSize が実寸のデータ。印のない以前のデータは、当時の標準値に対する倍率を保って実寸へ直す
   function realLeafSize(d,base){
     if(d.foliage===2 || !Number.isFinite(base.leafSize) || !(base.species in OLD_LEAF_SIZE)) return;
@@ -85,6 +87,7 @@ const treeProject = (() => {
     for(const [k,bounds] of Object.entries(limits)) check(range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age) && Number.isInteger(base.pruneYear));
     for(const k of flags) check(typeof base[k]==='boolean');
+    check(veteranModes.includes(base.veteran));
     check(typeof edit.useCrown==='boolean' && typeof edit.useTrunkCurve==='boolean');
     check(['bend','guide'].includes(edit.trunkCurveMode));
     const points=curve(edit.trunkCurve), rest=curve(edit.trunkCurveRest);

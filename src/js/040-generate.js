@@ -171,7 +171,8 @@ function generate(p, quick = false){
     }
   }
   const src=tree.src;
-  delete tree.src; delete tree.supportLimit;
+  if(p.veteran!=='age') delete tree.src;
+  delete tree.supportLimit;
   if (!p.conifer) tree.axisLength = axisLength(simCache.st, p.age);
   if(!p.crown && !p.sim?.tc) limitBranchLoops(tree);
   if(p.species==='マツ' && !p.crown && !p.sim?.tc) {
@@ -197,6 +198,7 @@ function generate(p, quick = false){
     curveTwigs(tree,p);
   }
   massTwigs(tree,p,src);
+  if(p.veteran==='age') witherLimbs(tree,p);
   sculptTree(tree,p);
   const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
     (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));
@@ -204,7 +206,8 @@ function generate(p, quick = false){
   trunkBend(tree,p);
   applyTrunkProfile(tree,p);
   if(before) tree.contacts=editedLimbContacts(tree,before);
-  if(p.veteran) ageWood(tree,p);
+  if(p.veteran==='age') agedWood(tree,p);
+  else if(p.veteran) ageWood(tree,p);
   return tree;
 }
 // その年の樹齢の値で、骨格と仕上げの形を作る（年をまたいだ形の履歴は generate で重ねる）

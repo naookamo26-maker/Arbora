@@ -10,7 +10,7 @@ function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
  const quant=p=>{let ct=0;for(let i=0;i<256;i++){ct+=hist[i];if(ct>=p*R*R)return i/255}return 1};
  const low=quant(.27),high=quant(.72),rankOf=new Float32Array(256);{let ct=0;for(let i=0;i<256;i++){rankOf[i]=(ct+hist[i]/2)/(R*R);ct+=hist[i]}}
  const barkAt=(x,y)=>hh[(Math.floor(frac(-y)*R)%R*R+Math.floor(frac(x)*R)%R)*4];   // 樹皮の高さ（0〜255）。板の上ほど大きい
- const pA=sourceWood.attributes.position,nA=sourceWood.attributes.normal,uA=sourceWood.attributes.uv,ids=sourceWood.index.array;
+ const rot=sourceWood.attributes.aUV2,pA=sourceWood.attributes.position,nA=sourceWood.attributes.normal,uA=sourceWood.attributes.uv,ids=sourceWood.index.array;
  // Interpolate skin influence and the original wind attributes over clipped edges.
  const sa=sourceWood.attributes, attr=(a,i,k)=>a?.array[i*a.itemSize+k]??0;
  function vertexBinding(i){const bones=new Map();for(let k=0;k<4;k++){const j=attr(sa.skinIndex,i,k),w=attr(sa.skinWeight,i,k);if(w>0)bones.set(j,(bones.get(j)||0)+w)}return {bones,a:[0,1,2].map(k=>attr(sa.aA,i,k)),b:[0,1,2].map(k=>attr(sa.aB,i,k))}}
@@ -66,6 +66,7 @@ function addShell(th,end){
  function clip(poly,edge,sign){let result=[];for(let i=0;i<poly.length;i++){let a=poly[i],b=poly[(i+1)%poly.length],va=(a.w-edge)*sign,vb=(b.w-edge)*sign;if(va>=0)result.push(a);if((va<0&&vb>=0)||(va>=0&&vb<0)){let p=mixV(a,b,va/(va-vb));p.w=edge;result.push(p)}}return result}
  for(let i=0;i<ids.length;i+=3){
   const a=ids[i],b=ids[i+1],c=ids[i+2],mn=Math.min(pA.getY(a),pA.getY(b),pA.getY(c)),mx=Math.max(pA.getY(a),pA.getY(b),pA.getY(c));if(mn>Math.min(maxHeight,.30+1.05*spread)||mx<.01)continue;
+  if(rot&&[a,b,c].some(i=>rot.getZ(i)>.5&&Math.hypot(rot.getX(i),rot.getY(i))<1.25))continue;   // 腐朽した空洞の内側は、苔や地衣類でふさがない
   const tri=[sv(a),sv(b),sv(c)];if(tri.every(v=>v.w<th)||tri.every(v=>v.w>=end))continue;
   const poly=clip(clip(tri,th,1),end,-1);if(poly.length<3)continue;
   const u=add(poly[0]);for(let k=1;k<poly.length-1;k++){const v=add(poly[k]),w=add(poly[k+1]);if(u!==v&&u!==w&&v!==w){const e=new THREE.Vector3().fromArray(pos,3*v).sub(new THREE.Vector3().fromArray(pos,3*u)),f=new THREE.Vector3().fromArray(pos,3*w).sub(new THREE.Vector3().fromArray(pos,3*u));if(e.cross(f).lengthSq()>1e-15)ind.push(u,v,w)}}

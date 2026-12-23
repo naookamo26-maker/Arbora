@@ -6,7 +6,7 @@ function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F
 const P = {
   heightScale:1, widthScale:1, crownDepth:1, branchDrop:0,
   species: 'サクラ', age: 40, seed: 7, upright: 0.5, leader: 0.5, rough: 0.55, prune: 0.6, density: 1.0, tipDensity: 1.6, bend: 0.5, leafAmount: 1.1, open: 0.6, sunTint: 0.5, sunTop: true, clump: 0.5, clumpSize: 0.8,
-  tropism: 0.0, breakage: true, veteran:false, pruneYear:0, blossom: true,
+  tropism: 0.0, breakage: true, veteran:'age', pruneYear:0, blossom: true,
   // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
   // trunkCurveMode：'bend' は育った木全体をカーブに沿って曲げる、'guide' は主軸がカーブに沿って育つ（成長の道しるべ）。trunkFollow は 'guide' で沿う強さ
   trunkFollow: 0.9,
@@ -54,7 +54,7 @@ const OLD_LEAF_SIZE = { 'ケヤキ': 0.12, 'サクラ': 0.115, 'マツ': 0.145, 
 function speciesDefaults(k){
   const S = SPECIES[k];
   return { ...shapeDefaults(k), leafColor:S.leafColor, barkTintColor:'#ffffff', barkColor:S.barkColor,
-    leafSize:S.leafSize, ...SPECIES_PRESET[k] };
+    leafSize:S.leafSize, veteran:'age', pruneYear:0, ...SPECIES_PRESET[k] };
 }
 Object.assign(P, speciesDefaults(P.species));
 
