@@ -178,7 +178,7 @@ function buildBranches(T, p, {barkStages=false}={}){
     const wear=T.deadWear?.get(s);   // 枯れ枝の風化（0：枯れた直後、1：樹皮が落ちた銀灰色の木部）
     const endWear=wear??(wound ? THREE.MathUtils.smoothstep(p.age-wound.year,0,12) : 0);
     const cutRadius=rs[rs.length-1];
-    pts.push(last.clone().addScaledVector(dirEnd, wound?.cut ? cutRadius*0.05 : fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
+    pts.push(last.clone().addScaledVector(dirEnd, wound?.saw ? cutRadius*0.05 : fracture ? cutRadius*0.42 : p.seg * 0.35)); rs.push(0);
     // ルートフレア：樹種の強さ × 樹齢で育つ。根元を細かく刻み、地中へ少し埋めて地面との継ぎ目を隠す
     let FL = null;
     if (parent < 0) {
@@ -445,6 +445,18 @@ function buildBranches(T, p, {barkStages=false}={}){
     // 太い枝の急な曲がりでは、断面の向きを前後の太さ1.5倍ぶんの範囲でならす。節の前後だけで断面を回すと、
     // 曲がりの内側で隣の輪が追い越して面が裏返り、溝のように見える。断面が斜めになるぶん、曲がりの面内で
     // 断面を伸ばして元の太さを保つ（斜めに切った円柱の断面と同じ楕円）
+    // 手で折った口（042 の cutBranches）：折れ面の途中にも輪を足し、斜めに裂けた木部とささくれを作る
+    const snapped=!!wound?.cut && !wound.saw, faceAt=pts.length-2, torn=snapped ? rng(Math.round(1e4*(last.x+31*last.y+977*last.z))+s) : null;
+    const tear=[];
+    if(snapped){
+      for(const [k,size] of [[1,.7],[2,.36]]){
+        pts.splice(pts.length-1,0,last.clone().addScaledVector(dirEnd,.1*k*cutRadius)); rs.splice(rs.length-1,0,size*cutRadius);
+        for(const a of [PA,PB]) a.splice(a.length-1,0,a[a.length-1]);
+      }
+      const lean=torn()*2*Math.PI, skew=.35+.5*torn();
+      for(const [k,size,spike,lift] of [[0,1,.55,0],[1,.7,1.5,.1],[2,.36,1.1,.15]])
+        tear[k]=Array.from({length:seg},(_,j)=>lift+skew*size*Math.cos(2*Math.PI*j/seg-lean)+spike*torn()**2.5);
+    }
     const arc = [0];
     for (let i = 1; i < pts.length; i++) arc.push(arc[i-1] + pts[i].distanceTo(pts[i-1]));
     const arcAt = (u, k) => { // k：探し始める節（u を含む区間の近く）
@@ -653,10 +665,13 @@ function buildBranches(T, p, {barkStages=false}={}){
           const m = new THREE.Vector3(nx, ny, nz).multiplyScalar(1 - k).addScaledVector(tn, k).normalize();
           qx = m.x; qy = m.y; qz = m.z;
         }
-        // 折れ口は短く、幹の軸方向にささくれを残す。手で切った口（042 の cutBranches）は、のこぎりの跡のように平らにする
-        const endFace=fracture && i>=pts.length-2;
-        if(endFace && i===pts.length-2){
-          const splinter=(wound?.cut ? .06 : 1)*cutRadius*(0.18*Math.cos(th*3)+0.23*Math.cos(th));
+        // 折れ口は短く、幹の軸方向にささくれを残す。のこぎりで切った口は平らにする
+        const endFace=fracture && i>=faceAt;
+        if(snapped && endFace && i<pts.length-1){
+          const long=cutRadius*tear[i-faceAt][j%seg];
+          px+=dirEnd.x*long; py+=dirEnd.y*long; pz+=dirEnd.z*long;
+        } else if(endFace && i===pts.length-2){
+          const splinter=(wound?.saw ? .06 : 1)*cutRadius*(0.18*Math.cos(th*3)+0.23*Math.cos(th));
           px+=dirEnd.x*splinter; py+=dirEnd.y*splinter; pz+=dirEnd.z*splinter;
         }
         if(endFace && i===pts.length-1){
@@ -666,7 +681,8 @@ function buildBranches(T, p, {barkStages=false}={}){
         nor.push(qx, qy, qz);
         swa.push(...PA[i]); swb.push(...PB[i]);
         uvs.push(nU*0.5+(j/seg-0.5)*perimeterScale*rs[i], vlen / tileL);
-        if(endFace){
+        if(snapped && endFace) uv2.push(1,0,-9);   // 裂けた木部。縁より下の樹皮へ、1区間でなじむ
+        else if(endFace){
           // 木口のローカル座標。負の第3成分で通常の樹皮から区別し、CUT_FACE から下へ離れるほど風化を表す。
           const rim=i===pts.length-2 ? 1 : 0;
           uv2.push(rim*c,rim*sn,CUT_FACE-endWear);
@@ -700,16 +716,16 @@ function buildBranches(T, p, {barkStages=false}={}){
         girth=Math.min(size,limit);
       }
     }
-    if (FL || wrRings.size || (KN && KN.rings.size)) { // 断面が丸くないので、法線を隣の頂点から求め直す（ルートフレア、分かれ目の包み込み、凸凹）
+    if (FL || wrRings.size || (KN && KN.rings.size) || snapped) { // 断面が丸くないので、法線を隣の頂点から求め直す（ルートフレア、分かれ目の包み込み、凸凹）
       const P3 = (i, j) => { const o = (base + i*S1 + j) * 3; return new THREE.Vector3(pos[o], pos[o+1], pos[o+2]); };
       const nr = pts.length;
-      for (let i = 0; i < nr; i++) if (FL || wrRings.has(i) || (KN && KN.rings.has(i))) for (let j = 0; j <= seg; j++) {
+      for (let i = 0; i < nr; i++) if (FL || wrRings.has(i) || (KN && KN.rings.has(i)) || (snapped && i>=faceAt)) for (let j = 0; j <= seg; j++) {
         const jp = j === seg ? 1 : j + 1, jm = j === 0 ? seg - 1 : j - 1;
         const dT = P3(i, jp).sub(P3(i, jm)), dV = P3(Math.min(nr-1, i+1), j).sub(P3(Math.max(0, i-1), j));
         const n = dT.cross(dV).normalize(); // j が増える向き×上向き＝外向き（巻き順と合わせて確認）
         if (n.lengthSq() < .5) continue;   // 先端の1点に集まる輪は、隣から求まらないので元の向きのままにする
         const radial = P3(i, j).sub(pts[i]);
-        if(n.dot(radial)<0) n.negate();
+        if(n.dot(snapped && i>faceAt ? dirEnd : radial)<0) n.negate();   // 折れ面は枝の先の側が表
         const o = (base + i*S1 + j) * 3; nor[o] = n.x; nor[o+1] = n.y; nor[o+2] = n.z;
       }
     }

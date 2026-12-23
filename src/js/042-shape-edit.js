@@ -295,7 +295,11 @@ function bendLimbs(B,M,edits){
    何番目の横枝へ移り…」という道順で覚える。成長計算の番号がある節なら道順は空で、樹齢を変えても同じ所を指す。
    番号のない枝（スギの横枝、足した枝）は、樹齢を変えて道順がたどれなくなると、その樹齢では切らない */
 const CUT_MAX=4000;
+// 切れる枝の半径の下限。細い枝まで切りそろえると、刈り込んだように不自然になる。根元の太さに合わせ、直径 1.2〜3 cm の間で決める
+const cutLeast=B=>THREE.MathUtils.clamp(.05*B.rad[B.cont[0]>=0 ? B.cont[0] : 0],.006,.015);
 const branchCutsOf=p=>(p.branchCuts||[]).find(e=>e.seed===p.seed)?.cuts || [];
+// 切り口：ふつうは自然に折れた見た目。saw なら、のこぎりで切ったように平らにする
+const sawnOf=p=>!!(p.branchCuts||[]).find(e=>e.seed===p.seed)?.saw;
 const cutPlace=c=>c[0]+':'+c.slice(2).join('.');
 function branchMap(B){
   if(B.map) return B.map;
@@ -421,7 +425,7 @@ function shapeTree(T,p,rest){
   T.leafGain=M.gain; T.home=Int32Array.from({length:n},(_,i)=>i);
   for(const c of M.cuts){
     // 細い枝先は、切り口を作っても見えないので、ふつうの枝先として閉じる
-    if(T.rad[c]>.005){ if(!T.broken) T.broken=new Map(); T.broken.set(c,{year:p.age-1,load:4,cut:true}); }
+    if(T.rad[c]>.005){ if(!T.broken) T.broken=new Map(); T.broken.set(c,{year:p.age-1,load:4,cut:true,saw:sawnOf(p)}); }
   }
   if(M.gone.some(x=>x)){
     const drop=new Uint8Array(T.n);

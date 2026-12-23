@@ -64,11 +64,12 @@ const treeProject = (() => {
   function cutList(list){
     check(Array.isArray(list) && list.length<=256);
     const seen=new Set();
-    return list.map(({seed,cuts})=>{
+    return list.map(({seed,cuts,saw})=>{
+      check(typeof saw==='boolean');
       check(Number.isInteger(seed) && range(seed,1,9999) && !seen.has(seed)); seen.add(seed);
       check(Array.isArray(cuts) && cuts.length>0 && cuts.length<=CUT_MAX);
       const places=new Set();
-      return {seed,cuts:cuts.map(c=>{
+      return {seed,saw,cuts:cuts.map(c=>{
         check(Array.isArray(c) && c.length>=2 && c.length<=64 && Number.isInteger(c[0]) && c[0]>=0 && range(c[1],0,1) && c.slice(2).every(v=>Number.isInteger(v) && range(v,0,1e5)));
         const place=cutPlace(c); check(!places.has(place)); places.add(place);
         return c.slice();

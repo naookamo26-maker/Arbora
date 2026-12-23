@@ -41,7 +41,7 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
 
   /* 枝を切る：どの節も道順から見つかる。切った先だけがなくなり、残りは動かない */
   for(let i=1;i<B.n;i++) assert.equal(cutNode(B,cutAddress(B,i,.5)),i,'切る所の道順');
-  const cutAt=(...list)=>{ P.branchCuts=[{seed,cuts:list}]; }, half_=l.nodes[l.at.findIndex(t=>t>.5)];
+  const cutAt=(...list)=>{ P.branchCuts=[{seed,saw:false,cuts:list}]; }, half_=l.nodes[l.at.findIndex(t=>t>.5)];
   const past=new Uint8Array(B.n);
   for(let i=1;i<B.n;i++) past[i]=past[B.par[i]] || B.par[i]===half_ ? 1 : 0;
   cutAt(cutAddress(B,half_,.6)); M=shapeMove(B,P);
@@ -116,7 +116,7 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   // 若い木・老いた木にしても壊れない
   for(const y of [3,8,age+30]){ P.age=y; const u=a.make(); sound(u,y+'年'); crownNow(u.shapeBase,P); mainLimbs(u.shapeBase); }
   P.age=age;
-  for(const spoil of [d=>d.edits.limbs[0].bend.pop(),d=>{d.edits.limbs[0].length=9;},d=>{d.edits.cuts[0].cuts[0][1]=2;},d=>{d.edits.cuts[0].cuts.push(d.edits.cuts[0].cuts[0]);},d=>{d.edits.cuts[0].cuts=[];},d=>{delete d.edits.cuts;},d=>{d.edits.limbs.push(d.edits.limbs[0]);},d=>{delete d.edits.limbs;},
+  for(const spoil of [d=>d.edits.limbs[0].bend.pop(),d=>{d.edits.limbs[0].length=9;},d=>{d.edits.cuts[0].cuts[0][1]=2;},d=>{d.edits.cuts[0].cuts.push(d.edits.cuts[0].cuts[0]);},d=>{d.edits.cuts[0].cuts=[];},d=>{delete d.edits.cuts;},d=>{delete d.edits.cuts[0].saw;},d=>{d.edits.limbs.push(d.edits.limbs[0]);},d=>{delete d.edits.limbs;},
     d=>{d.edits.crown[0].swell[0][0]=9;},d=>{d.edits.crown[0].swell.pop();},d=>{d.edits.crown[0].rise[0]='1';},d=>{d.edits.crown[0].key=-1;},d=>{d.edits.crown.push(d.edits.crown[0]);},d=>{d.edits.crown={};}]){
     const d=JSON.parse(file); spoil(d);
     assert.throws(()=>a.treeProject.restore(JSON.stringify(d)));
