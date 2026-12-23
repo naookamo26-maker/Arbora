@@ -56,7 +56,7 @@ const candidates = (() => {
     }, 0));
   }
   function request(tile){
-    queue.push({ id: ++jobId, run, tile, p: { ...P, seed: tile.seed, trunkForm: tile.seed === P.seed ? P.trunkForm : 1 }, leaf: P.leaves, rough: true });
+    queue.push({ id: ++jobId, run, tile, p: { ...P, seed: tile.seed }, leaf: P.leaves, rough: true });
   }
   function done(j, d, x){
     if (j.run !== run) return;

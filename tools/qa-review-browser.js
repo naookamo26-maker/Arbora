@@ -12,7 +12,7 @@
   // 樹形の値と範囲は、保存データ（011-edit-state.js）と同じものを使う。項目が増えれば、ここでも使える
   const {seed:seedRange,age:ageRange,...shapeRanges}=treeProject.limits;
   const flags=[...treeProject.flags,'hdriBg','shadows'], ranges={...shapeRanges,envLight:[0,2]};
-  const automatic=treeProject.autoKeys, integers=['trunkForm'];
+  const automatic=treeProject.autoKeys;
   function normalize(spec){
     if (!spec || !Object.hasOwn(SPECIES,spec.species)) throw Error('Unknown species');
     const opts = spec.params ?? {};
@@ -20,8 +20,7 @@
     for (const [k,v] of Object.entries(opts)) {
       if (flags.includes(k) && typeof v === 'boolean') continue;
       if(k==='hdri' && typeof v==='string' && Object.hasOwn(HDRIS,v))continue;
-      if (Object.hasOwn(ranges,k) && valid(v,...ranges[k]) &&
-          (!integers.includes(k) || Number.isInteger(v))) continue;
+      if (Object.hasOwn(ranges,k) && valid(v,...ranges[k])) continue;
       if (v===null && automatic.includes(k)) continue;
       throw Error('Unsupported parameter or value: '+k);
     }

@@ -42,7 +42,7 @@ function rootBasis(T, p){
 function flareStrength(p){
   const SP = SPECIES[p.species] || {};
   const ageF = Math.pow(Math.min(1, Math.max(0, (p.age - 4) / 70)), 0.8);
-  return (SP.flare ?? 0.6) * p.flare * ageF;
+  return (SP.flare ?? 0.6) * ageF;
 }
 // 補間や巻き込みで増えた断面には、前後の節の枝齢を軸の弧長で補間する。
 // 幹の地下部分と末端の蓋は直近の節の値を使う。永続IDはG1で扱う。
@@ -117,9 +117,8 @@ function ringArea(pos,start,seg,center){
 // 木口を表す aUV2 の第3成分。値を大きく離し、隣の樹皮との補間で枝の先まで木口の色が伸びるのを防ぐ（085-bark-joint.js と同じ値）
 const CUT_FACE=-10;
 
-function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
+function buildBranches(T, p, {barkStages=false}={}){
   const pos = [], nor = [], idx = [], swa = [], swb = [], uvs = [], uv2 = [], skI = [], skW = [];
-  const barkScore=barkAtlas && p.species==='サクラ' && BARK2.atlas ? [] : null;
   const barkGrade=barkStages ? [] : null, nodeGrade=barkStages && barkNodeGrades(T,p);   // 樹皮の古さ（085-bark-joint.js）
   const RG = T.rig || null;   // 風の骨（085-wind-bones.js）。骨の通る幹・主枝は頂点シェーダーでは揺らさない
   // 節ごとの断面の向きと樹皮UVの位置（子の枝の付け根で、親の樹皮の模様を続けるのに使う）
@@ -128,7 +127,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   const loose = [], chainOf = new Array(T.n).fill(null);   // 一体の面に入らない枝と、節から枝への対応（053-seat-branches.js）
   const FRM = new Array(T.n), turned = new Map();   // turned：角を丸めてずれた節の、新しい中心
   const onTrunk = new Uint8Array(T.n); { let k = 0; while (k >= 0) { onTrunk[k] = 1; k = T.cont[k]; } }
-  let trunkSeg = 8, FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
+  let FL0 = null;   // FL0：幹のルートフレア（根を伸ばす向きに使う）
   const maxR = T.rad[0];
   // スギは細い横枝が幹に何段も付く。全部を一体にすると付け根の広がりが重なって幹が太るので、
   // いちばん太い枝とほぼ同じ太さの数本だけを一体にし、残りは幹の面へ差し込む（053）。
@@ -139,7 +138,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     RG?.isBoneChain(c) || T.rad[c]>=Math.max(.025,maxR*.16) || (T.rad[c]>=.04 && T.rad[c]>T.rad[q]*.25);
   const secondaryMin=Math.max(.025,maxR*.11);
   const {pineAge,pineRoom,load,supports,rootTuck,rootReach,rootTip,rootBuried,rootCreep}=rootBasis(T,p);
-  const pineSupport=pineAge*pineRoom*Math.min(1,p.growthRelief??1);
+  const pineSupport=pineAge*pineRoom;
   // 3より上は緩やかに増やし、極端な断面の反転を避ける。
   const knob=p.knobby??1;
   const relief=knob<=3 ? knob : 3+0.45*(knob-3);
@@ -257,9 +256,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       const nx = T.cont[parent] >= 0 ? T.cont[parent] : parent, pv = T.par[parent] >= 0 ? T.par[parent] : parent;
       const ax = V(nx).sub(V(pv)).normalize();
       const d = pts[1].clone().sub(pts[0]).normalize();
-      // 親と太さが近く、親に沿って立つ子だけを「分かれ目」として埋め込む。横や下へ開く太い子を埋め込むと、
-      // 付け根が親の軸に沿っていったん上へ伸びてから折り返し（逆向きに伸びて見える）、親や隣の枝に埋まった
-      const upC = d.dot(ax), fork = rb >= Rt * 0.6 && upC >= EMB_COS;
+      const upC = d.dot(ax);
       const canW = PF && pts.length > 2 && rb < Rt * 0.6 && (onTrunk[parent] ? rb > 0.012 : rb > 0.01 && PF.seg >= 4);
       if (canW) {
         const dp = d.clone().addScaledVector(ax, -ax.dot(d)), A = dp.lengthSq();
@@ -429,7 +426,6 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     const baseSegments = FL ? Math.max(p.rootSurface==='ground' ? 5*(FL.ribs?.length??0) : 0,T.growth || cherryAge || pineAge ? 40 : 24, p.radial * 3) : W ? (W.main ? Math.max(8, segThick) : r0 >= 0.03 ? Math.max(6, segThick) : r0 >= .02 ? 5 : 4) : J ? (r0 >= 0.04 ? Math.max(6, segThick) : r0 >= .02 ? 6 : 4) : r0 < 0.02 ? 3 : r0 < .03 ? 5 : r0 < 0.06 ? 6 : segThick;
     // 一体の面に入る枝は、四角い断面のまま接合部をならすと平たくつぶれる
     const seg=joined && !FL && !sites?.length ? Math.max(8, baseSegments) : sites?.length ? Math.max(baseSegments,FL?(cherryAge?40:48):28) : baseSegments;
-    if (parent < 0) trunkSeg = seg;
     // 幹と太い枝の凸凹：実際の幹は同じ太さの円柱ではなく、ふくらみやくびれ、断面のゆがみ（楕円や稜）がある。
     // (1) 長さ方向のふくらみとくびれ（太さに比例した波長の2つのノイズ）
     // (2) 断面のゆがみ（楕円と三角の成分。向きが長さ方向にゆっくり回る）
@@ -719,13 +715,6 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
     const barkAges=((pineAge && pineRoom) || p.species==='サクラ') && p.barkRelief!==0 && (s===0 || joined)
       ? barkRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age) : null;
     // 形状の凹凸設定とは独立に、形成時からの年数と現在の半径を接合へ渡す。
-    if(barkScore){
-      const years=barkAges??barkRingAges(pts,arc,nodeOf,T.young,T.young?.[s]??p.age);
-      for(let i=0;i<pts.length;i++){
-        const score=years[i]*THREE.MathUtils.smoothstep(rs[i],.035,.20)*(s===0?1:.81);
-        for(let j=0;j<S1;j++) barkScore.push(score);
-      }
-    }
     if(barkGrade){
       const grades=barkRingAges(pts,arc,nodeOf,nodeGrade,nodeGrade[s ? T.par[s] : 0]);
       for(let i=0;i<pts.length;i++){
@@ -743,10 +732,10 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
         const maturity=THREE.MathUtils.smoothstep(p.age,4,45);
         if(cherryAge) trunkGrid.cherryShoulder=trunkGrid.flute=maturity*cherryAge;
         // ケヤキは根の背を浅い筋として幹へ延ばす。谷は桜より浅く、なめらかにする。
-        if(p.species==='ケヤキ') trunkGrid.flute=.62*THREE.MathUtils.smoothstep(p.age,16,60)*(p.growthRelief??1);
+        if(p.species==='ケヤキ') trunkGrid.flute=.62*THREE.MathUtils.smoothstep(p.age,16,60);
         // スギは裾が大きく広がり、根の背が細い筋になって幹へ上がる。
         if(p.species==='スギ'){
-          trunkGrid.cedarFoot=THREE.MathUtils.smoothstep(p.age,12,55)*(p.growthRelief??1);
+          trunkGrid.cedarFoot=THREE.MathUtils.smoothstep(p.age,12,55);
           trunkGrid.flute=trunkGrid.cedarFoot;
         }
         formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)),load);
@@ -763,7 +752,7 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
       if(growFork && cherryAge){
         const years=T.young?.[s]??p.age;
         limb.cherryCollar=THREE.MathUtils.smoothstep(years,7,34)*
-          THREE.MathUtils.smoothstep(p.age,12,38)*THREE.MathUtils.clamp(p.growthRelief??1,0,1);
+          THREE.MathUtils.smoothstep(p.age,12,38);
       }
       joins.push(limb);
       if(main) for(let node=s;node>=0;node=T.cont[node]) limbAt.set(node,limb);
@@ -781,18 +770,17 @@ function buildBranches(T, p, {barkAtlas=true,barkStages=false}={}){
   }
   // 根（055-roots.js）
   T.rootInfo = null;
-  if (p.roots) appendRoots(T, p, FL0, { joins, pos, nor, idx, swa, swb, uvs, uv2, skI, skW, barkScore, barkGrade }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
+  if (p.roots) appendRoots(T, p, FL0, { joins, pos, nor, idx, swa, swb, uvs, uv2, skI, skW, barkGrade }, RG ? RG.ringSkin(0, T.px[0], T.py[0], T.pz[0], 1) : [0, 0, 0, 1]);
   const g = new THREE.BufferGeometry();
   const channels=[[swa,3],[swb,3],[uvs,2],[uv2,3]];
-  if(barkScore) channels.push([barkScore,1]);
   if(barkGrade) channels.push([barkGrade,1]);
   const tint=trunkGrid?.peel ? new Array(pos.length/3).fill(0) : null;
   if(tint){trunkGrid.peel.tint=tint; channels.push([tint,1]);}
   channels.push([skI,4],[skW,4]);
   if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, channels);
   if (g.userData.junctions) seatBranches(loose, pos, uvs, idx, g.userData.junctions.start, trunkGrid.tile);
+  if (g.userData.junctions && slim) weldBranches(loose, pos, nor, idx, channels, g.userData.junctions, trunkGrid.tile);
   if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],...channels]);
-  if(barkScore) g.userData.barkScore=Float32Array.from(barkScore);
   if(barkGrade) g.userData.barkGrade=Float32Array.from(barkGrade);
   if(tint && g.userData.junctions?.peel?.added){
     // 内皮の色だけを標準材質の頂点色へ。無地表示とベース画像には影響させない。

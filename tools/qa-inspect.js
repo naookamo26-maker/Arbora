@@ -215,7 +215,7 @@ function connectivity(){
 function materials(){
   const g=trunk.geometry, {position:p,uv:u}=g.attributes,ix=g.index.array;
   const a=V(),b=V(),c=V(),cross=V();
-  const bark=BARK2_OF[P.species],tileM=['sakura','keyaki'].includes(bark) ? .8:BARK2.tile(bark);
+  const bark=BARK2_OF[P.species],tileM=barkImageTile(bark);
   let area=0,uvArea=0,flipped=0,collapsed=0,stretch=0,validArea=0,inBand=0,trunkArea=0,down=0;
   for(let i=0;i<ix.length;i+=3){
     const x=ix[i],y=ix[i+1],z=ix[i+2];

@@ -36,10 +36,10 @@ def instrument(page):
            "qaTags.qa=true; channels.push([qaTags,2],[skI,4],[skW,4]);")
     inject("if(size===4) continue;",
            "if(attr.qa){const x=attr[2*a]; attr.push(x===attr[2*b]?x:0,-1);continue;} if(size===4) continue;")
-    inject("if(barkScore) g.userData.barkScore=",
+    inject("if(barkGrade) g.userData.barkGrade=",
            "if(qaTags.length!==pos.length/3*2) throw Error('QA tag count');"
            "g.userData.qaTags=Int32Array.from(qaTags);g.userData.qaRoots=qaRoots;"
-           "if(barkScore) g.userData.barkScore=")
+           "if(barkGrade) g.userData.barkGrade=")
     inject("mesh.userData = { cid, unit:", "mesh.userData = { qaNodes:Int32Array.from(order,i=>pack.node[i]), cid, unit:", 1)
     # Separate foliage from supporting stems at the fixed QA LOD.
     inject("if (L < 4) for (const [a, b, r]", "const qaEnd=S.pos.length/3; if (L < 4) for (const [a, b, r]", 1)
