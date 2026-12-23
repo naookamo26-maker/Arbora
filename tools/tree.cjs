@@ -13,6 +13,7 @@ const USAGE = `使い方: node tools/tree.cjs <命令> <樹種,..|all> [条件]
   shot    サクラ            撮影して1枚の画像に並べる
   diff    サクラ            前の版（--ref、標準は origin/main）と数値・画像を同じ視点で比べる
   pick    サクラ --at .5,.6 画像のその位置にある部位、番号、地面からの高さ（左上が 0,0、右下が 1,1）
+  parts   サクラ            手で直せる枝と樹冠の形の番号、位置、大きさ
   fit     サクラ --target 目標.glb  木部の面を目標の3Dモデルへ寄せる編集を作り、前後を測って並べる
   save    サクラ            アプリで開ける樹形データ（.json）を書き出す
 
@@ -196,7 +197,7 @@ const frameSize = (requested, columns) => {
     all: {type: 'boolean'}, out: {type: 'string'}, jobs: {type: 'string'}, help: {type: 'boolean'},
   }});
   if (o.help || !command) return console.log(USAGE);
-  if (!['info', 'measure', 'shot', 'diff', 'pick', 'fit', 'save'].includes(command)) fail('命令が不正です: ' + command + '\n' + USAGE);
+  if (!['info', 'measure', 'shot', 'diff', 'pick', 'parts', 'fit', 'save'].includes(command)) fail('命令が不正です: ' + command + '\n' + USAGE);
   const jobs = o.jobs ? integers(o.jobs)[0] : Math.max(1, Math.min(4, os.availableParallelism()));
   const views = list(o.views ?? (command === 'pick' ? 'root' : 'full,root'));
   for (const v of views) if (!VIEWS.includes(v)) fail(`撮る範囲が不正です: ${v}（${VIEWS.join('・')}）`);
@@ -317,6 +318,17 @@ const frameSize = (requested, columns) => {
       console.log(`目標との差（参考）: 前 ${gap(made.before)} → 後 ${gap(made.after)}`);
       for (const [tag, r] of [['前', before], ['後', after]]) console.log([tag, row(r), concerns(r).length ? '← ' + concerns(r).join('、') : ''].filter(Boolean).join(' | '));
       console.log(`画像: ${show(image)}\n編集した木: ${show(editFile)}（--edits とアプリの「開く」で使える）\n詳細: ` + report({case: c, options, gap: {before: made.before, after: made.after}, before, after}));
+    } else if (command === 'parts') {
+      if (cases.length !== 1) fail('parts は1本ずつ使います');
+      const page = await openPage(browser, file);
+      await generate(page, specOf(cases[0]), false);
+      const {limbs, crown} = await page.evaluate(() => arboraQA.parts()), at = v => `[${v.join(',')}]`;
+      console.log(labelOf(cases[0]) + '（枝は編集前の位置）');
+      for (const l of limbs) console.log(`${l.parent === null ? '主枝' : `  ${l.parent}の枝`} ${l.id} | 付け根${at(l.from)} 先${at(l.tip)} 長さ${l.lengthM}m 半径${l.radiusCm}cm`);
+      for (const c of crown) {
+        console.log(`樹冠 ${c.key} | 中心(x,z)${at(c.center)} 高さ${c.bottomM}〜${c.topM}m 半径（1行が1段、下から。左から +x、+x+z、+z … の8方位）`);
+        for (const r of c.radius) console.log('  ' + r.map(v => v.toFixed(1)).join(' '));
+      }
     } else if (command === 'pick') {
       const [x, y] = list(o.at ?? fail('--at x,y を指定してください')).map(Number);
       if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) fail('--at は 0〜1 で指定します');
