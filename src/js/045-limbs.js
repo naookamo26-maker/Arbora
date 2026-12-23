@@ -435,6 +435,27 @@ function taperCherryLimbs({rad,cont,px,py,pz,par,broken},age,thickness){
   for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
 }
 
+// 枝分かれのすぐ先から出る太めの枝。股の面に重なって付け根の襟ができず、管を差したように見えるので、一つ先の節へ移す。
+function freePineCrotches({n,px,py,pz,par,cont,rad,kids}){
+  const V=i=>new THREE.Vector3(px[i],py[i],pz[i]), shift=[];
+  for(let s=1;s<n;s++){
+    const q=par[s], o=par[q], next=cont[q];
+    if(rad[s]>=.05 && o>=0 && cont[o]!==q && next>=0 && next!==s && next<s && rad[q]>.08 &&
+      V(q).distanceTo(V(o))<1.1*(rad[o]+rad[q])+rad[s]){
+      kids[q].splice(kids[q].indexOf(s),1);
+      kids[next].push(s);
+      par[s]=next;
+      shift[s]=V(next).sub(V(q));
+    }
+  }
+  if(!shift.length) return;
+  for(let i=1;i<n;i++){
+    const up=shift[par[i]];
+    if(up) shift[i]=shift[i] ? shift[i].add(up) : up;
+  }
+  shift.forEach((v,i)=>{ px[i]+=v.x; py[i]+=v.y; pz[i]+=v.z; });
+}
+
 // 太い主枝が幹の曲がりの内側に残るとき、実際の幹の折れ線に対して出口を広げる。
 // 枝元は共有したまま、必要な変位を数節に分け、側枝にも引き継ぐ。
 function clearPineForks({n,px,py,pz,par,dx,dy,dz,cont,rad,kids}){
@@ -464,7 +485,7 @@ function clearPineForks({n,px,py,pz,par,dx,dy,dz,cont,rad,kids}){
         normal=delta;
         radius=THREE.MathUtils.lerp(rad[part.i],rad[part.j],u);
       }
-      const deficit=1.08*(radius+rad[i])-closest;
+      const deficit=1.32*(radius+rad[i])-closest;
       if(deficit>need && closest>1e-5 && pos.clone().sub(origin).dot(axis)>0){
         need=deficit;
         dir=normal.normalize();
@@ -838,10 +859,92 @@ function shortenPineLimbs({n,px,py,pz,par,cont,rad,dx,dy,dz},age,seed){
   for(let i=1;i<n;i++) rad[i]=Math.min(rad[i],rad[par[i]]);
 }
 
+// 写した枝を木に足す。at は付く節、root は元の枝の付け根、nodes はその枝の節（親が先）、turn は水平の回転、size は倍率。
+function graftPineTwigs(tree,add){
+  if(!add.length) return;
+  const {px,py,pz,par,dx,dy,dz,kids,order,young}=tree;
+  const rad=Array.from(tree.rad), tips=Array.from(tree.tips), cont=Array.from(tree.cont);
+  for(const {at,root,nodes,turn,size} of add){
+    const a=par[root], c=Math.cos(turn), s=Math.sin(turn), map=new Map([[a,at]]), cap=.42*rad[at];
+    for(const i of nodes){
+      const k=px.length, q=map.get(par[i]), x=(px[i]-px[a])*size, z=(pz[i]-pz[a])*size;
+      map.set(i,k);
+      px.push(px[at]+x*c-z*s); py.push(py[at]+(py[i]-py[a])*size); pz.push(pz[at]+x*s+z*c);
+      dx.push(dx[i]*c-dz[i]*s); dy.push(dy[i]); dz.push(dx[i]*s+dz[i]*c);
+      par.push(q); kids[q].push(k); kids.push([]);
+      rad.push(Math.min(cap,rad[i]*(1-(1-Math.pow(size,.8))*THREE.MathUtils.smoothstep(rad[i],.006,.02))));
+      order.push(order[i]); young.push(young[i]); tips.push(tips[i]); cont.push(-1);
+    }
+    for(const i of nodes) if(cont[i]>=0) cont[map.get(i)]=map.get(cont[i]);
+  }
+  tree.n=px.length;
+  tree.rad=Float32Array.from(rad); tree.tips=Int32Array.from(tips); tree.cont=Int32Array.from(cont);
+}
+
+// 枝先だけに葉が集まり、葉のまとまりが島のように離れるのを防ぐ。
+// 枝の外寄りで、いちばん近い葉から離れた裸の区間に、同じ木の小枝の塊を写して足す。幹に近い側は枝を見せる。
+function joinPineIslands(tree,p){
+  const {age,seed}=p, leafy=leafSpan(tree,p);
+  const {px,py,pz,par,rad,broken}=tree, n=tree.n;
+  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,28,50);
+  if(!amount) return;
+  const dist=(i,j)=>Math.hypot(px[i]-px[j],py[i]-py[j],pz[i]-pz[j]);
+  const reach=new Float64Array(n), run=new Float64Array(n), count=new Int32Array(n).fill(1), dead=new Uint8Array(n);
+  let top=0;
+  for(let i=n-1;i>0;i--){
+    const q=par[i];
+    reach[q]=Math.max(reach[q],reach[i]+dist(i,q)); count[q]+=count[i];
+    if(broken?.has(i)) dead[i]=1;
+    dead[q]|=dead[i]; top=Math.max(top,py[i]);
+  }
+  for(let i=1;i<n;i++) run[i]=rad[i]>.09 ? 0 : run[par[i]]+dist(i,par[i]);
+  const cell=.8, grid=new Map(), key=(x,y,z)=>`${Math.floor(x/cell)},${Math.floor(y/cell)},${Math.floor(z/cell)}`;
+  const put=(x,y,z)=>{ const k=key(x,y,z); if(!grid.has(k)) grid.set(k,[]); grid.get(k).push([x,y,z]); };
+  for(let i=1;i<n;i++) if(leafy.has(i)) put(px[i],py[i],pz[i]);
+  const clear=(x,y,z,r)=>{
+    let near=0;
+    for(let a=-1;a<2;a++) for(let b=-1;b<2;b++) for(let c=-1;c<2;c++)
+      for(const o of grid.get(key(x+a*cell,y+b*cell,z+c*cell))||[]) if(Math.hypot(o[0]-x,o[1]-y,o[2]-z)<r && ++near>2) return false;
+    return true;
+  };
+  const clumps=[];
+  for(let i=1;i<n;i++){
+    const l=reach[i]+dist(i,par[i]);
+    if(!dead[i] && l>.6 && l<1.15 && reach[par[i]]>1.15 && count[i]>=8 && count[i]<=70 && rad[i]<.025) clumps.push(i);
+  }
+  if(clumps.length<3) return;
+  // 塊ごとの向きと節。枝数の多い塊を優先して写す
+  clumps.sort((a,b)=>count[b]-count[a] || a-b);
+  clumps.length=Math.ceil(clumps.length*.5);
+  const slot=new Map(clumps.map(b=>[b,{root:b,nodes:[],x:0,z:0}])), owner=new Int32Array(n).fill(-1);
+  for(let i=1;i<n;i++){
+    const o=owner[i]=slot.has(i) ? i : owner[par[i]];
+    if(o<0) continue;
+    const e=slot.get(o), a=par[o];
+    e.nodes.push(i); e.x+=px[i]-px[a]; e.z+=pz[i]-pz[a];
+  }
+  // 裸の枝が目立つ梢から順に足す
+  const add=[], MOST=140, hosts=Array.from({length:n-1},(_,k)=>k+1).sort((a,b)=>py[b]-py[a] || a-b);
+  let side=1;
+  for(const i of hosts){
+    if(add.length>=MOST) break;
+    if(dead[i] || rad[i]>.07 || rad[i]<.006 || reach[i]<.45 || py[i]<.3*top) continue;
+    if(run[i]<.25*(1-smooth(py[i]/top,.5,.7))*(run[i]+reach[i])) continue;
+    const pick=rng(seed*53+i*17+11);
+    if(pick()>.35+.65*amount || !clear(px[i],py[i],pz[i],.36+.18*pick())) continue;
+    const q=par[i], ahead=Math.atan2(pz[i]-pz[q],px[i]-px[q]), e=slot.get(clumps[Math.floor(pick()*clumps.length)]);
+    side=-side;
+    const size=(.85+.45*pick())*amount, turn=ahead+side*(.75+.5*pick());
+    add.push({at:i,root:e.root,nodes:e.nodes,turn:turn-Math.atan2(e.z,e.x),size});
+    for(const d of [0,.2,.4,.6,.8]) put(px[i]+Math.cos(turn)*d*size,py[i],pz[i]+Math.sin(turn)*d*size);
+  }
+  graftPineTwigs(tree,add);
+}
+
 // 幹が長く裸になった所へ、同じ木のほかの枝を写して小さな枝を足し、段の間を詰める。
 // 成長シミュレーションは変えないので、もとの枝ぶりは残る。間が広いほど大きく育て、樹齢の途中で急に現れないようにする。
 function fillPineGaps(tree,age,seed){
-  const {px,py,pz,par,dx,dy,dz,kids,order,young,broken}=tree, n=tree.n;
+  const {px,py,pz,par,broken}=tree, n=tree.n;
   const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,14,30);
   if(!amount) return;
   const peak=Int32Array.from({length:n},(_,i)=>i), score=i=>py[i]-.15*Math.hypot(px[i],pz[i]);
@@ -865,7 +968,7 @@ function fillPineGaps(tree,age,seed){
   if(!donors.length || seen.length<2) return;
   const add=[], step=.075*top;
   // 老木の樹冠の上半分と、太さのわりに低い木は、枝の間を詰めて長めの枝を挿す。小さな葉の塊が離れて浮いて見えるのを防ぐ
-  const old=smooth(age,70,95), stout=old*smooth(25*tree.rad[0]/top,1.05,1.4);
+  const old=.85*smooth(age,38,58)+.15*smooth(age,70,95), stout=old*smooth(25*tree.rad[0]/top,1.05,1.4);
   const close=y=>Math.max(stout,old*smooth(y/top,.5,.68));
   const marks=[...seen.map(e=>({y:e.y,a:Math.atan2(e.z,e.x)})),{y:.93*top,a:0,end:true}];
   for(let k=1;k<marks.length;k++){
@@ -885,26 +988,10 @@ function fillPineGaps(tree,age,seed){
       const turn=last+2.4+.7*(pick()-.5);
       last=turn;
       const goal=top*(.28-.15*smooth(y/top,.35,.92))*(.75+.5*pick())*(1+.35*close(y)*(1-1.6*smooth(y/top,.72,.92)));
-      add.push({at,donor,turn:turn-Math.atan2(donor.z,donor.x),size:Math.min(1.4+.3*close(y),goal/donor.span)*(.35+.65*grown)});
+      add.push({at,root:donor.b,nodes:donor.nodes,turn:turn-Math.atan2(donor.z,donor.x),size:Math.min(1.4+.3*close(y),goal/donor.span)*(.35+.65*grown)});
     }
   }
-  if(!add.length) return;
-  const rad=Array.from(tree.rad), tips=Array.from(tree.tips), cont=Array.from(tree.cont);
-  for(const {at,donor,turn,size} of add){
-    const a=par[donor.b], c=Math.cos(turn), s=Math.sin(turn), map=new Map([[a,at]]), cap=.42*rad[at];
-    for(const i of donor.nodes){
-      const k=px.length, q=map.get(par[i]), x=(px[i]-px[a])*size, z=(pz[i]-pz[a])*size;
-      map.set(i,k);
-      px.push(px[at]+x*c-z*s); py.push(py[at]+(py[i]-py[a])*size); pz.push(pz[at]+x*s+z*c);
-      dx.push(dx[i]*c-dz[i]*s); dy.push(dy[i]); dz.push(dx[i]*s+dz[i]*c);
-      par.push(q); kids[q].push(k); kids.push([]);
-      rad.push(Math.min(cap,rad[i]*(1-(1-Math.pow(size,.8))*smooth(rad[i],.006,.02))));
-      order.push(order[i]); young.push(young[i]); tips.push(tips[i]); cont.push(-1);
-    }
-    for(const i of donor.nodes) if(cont[i]>=0) cont[map.get(i)]=map.get(cont[i]);
-  }
-  tree.n=px.length;
-  tree.rad=Float32Array.from(rad); tree.tips=Int32Array.from(tips); tree.cont=Int32Array.from(cont);
+  graftPineTwigs(tree,add);
 }
 
 // 松の枝棚。枝先の小枝のまとまり（広がり約1m以内）を、付け根の高さを底にして平たく広げる。
