@@ -471,7 +471,7 @@ function growRoots(T, p, FL){
       }
     }
   }
-  if(FL.rootTuck && !S.rock) tuckRootTips(roots,R0,FL.rootTuck,FL.rootReach,FL.rootTip);
+  if(FL.rootTuck && !S.rock) tuckRootTips(roots,R0,FL.rootTuck,FL.rootReach,FL.rootTip,FL.rootBuried);
   shapeRoots(roots,p,R0,S);
   // 根の編集後の方向で受け持ちを決める。地表の経路・分岐数は維持。
   if(FL.load && !S.rock) for(const rt of mains){
@@ -588,8 +588,8 @@ function easeRootPaths(roots,R0,strength){
 
 // ケヤキの根は、先へ向かって細くなりながら土へ浅く潜る。地表に出ている区間の後ろ側で断面を絞り、背の線を
 // なだらかに地面の下まで導く（太いまま急に潜ると、丸い端が地面に載って見える）。平面上の経路と分岐は変えない。
-// tip：背が隠れる所での太さの割合。小さいほど先がとがる
-function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1){
+// tip：背が隠れる所での太さの割合。小さいほど先がとがる。buried：側根をすべて土の中に通す（スギ）
+function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1,buried=false){
   if(!strength) return;
   const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, crest=.84;
   const drop=new Map(), slim=new Map();   // 根ごとの、各行を下げた量と細くした割合。子の根を同じだけ下げ、細くする
@@ -599,14 +599,14 @@ function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1){
     const ratio=new Float64Array(pts.length).fill(1);
     drop.set(root.id,moved); slim.set(root.id,ratio);
     const line=before.get(root.parent);
-    let twig=!root.y0 && !root.surfaceFork;
+    let twig=!root.y0 && (buried || !root.surfaceFork);
     if(line){
       const row=root.forkRow ?? line.findIndex(v=>v.distanceToSquared(root.pts[0])<1e-9);
       const shift=row>=0 ? drop.get(root.parent)[row] : 0;
       if(shift) for(let i=0;i<pts.length;i++){ pts[i].y-=shift; moved[i]=shift; }
       const thin=row>=0 ? slim.get(root.parent)[row] : 1;
       if(thin<1) for(let i=0;i<pts.length;i++){ rs[i]*=thin; ratio[i]=thin; }
-      if(root.surfaceFork && row>=0) twig=rs[1]<.42*parents.get(root.parent).rs[row];
+      if(root.surfaceFork && row>=0 && !buried) twig=rs[1]<.42*parents.get(root.parent).rs[row];
     }
     if(twig){
       // 根の先から出る細い根と、親に比べて細すぎる側根は土の中だけを通す。地表へ抜けると、とげや小さな輪に見える。
@@ -630,7 +630,7 @@ function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1){
       // 主根は裾の広がりが終わる所から背を下げ始め、span（幹の半径の何倍か）の所までに土に隠れる。
       // 太さを先に絞ってから長くかけて沈めるので、先は細く残る。届く距離は根ごとに変える。
       const reach=R0*(span[0]+span[1]*(.5+.5*Math.sin(root.id*2.7+R0*31))**2);
-      from=Math.min(from,along[first]); to=Math.min(to,Math.max(from+4*rs[first],along[first]+reach-1.5*R0));
+      from=Math.min(from,along[first]); to=Math.min(to,Math.max(from+(buried ? 2 : 4)*rs[first],along[first]+reach-1.5*R0));
     }
     const at=along.findIndex(d=>d>=from);
     if(at<0) continue;
