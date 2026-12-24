@@ -441,6 +441,8 @@ function draftRoots(T, p, FL){
   }
   if(!S.rock) for(const rt of roots) retainRootSection(rt,R0,rMin);
   if(FL.rootTuck && !S.rock) easeRootPaths(roots,R0,FL.rootTuck,FL.rootCreep);
+  // 桜は蛇行を少し残して均す。幹を出てすぐ横へ折れると、幹から続く稜線がそこで途切れて見える
+  if(p.species==='サクラ' && !S.rock) easeRootPaths(roots,R0,.8*THREE.MathUtils.smoothstep(R0,.06,.2),false);
   // 主根の太さとその方向に張り出す枝の荷重から、幅広い支持根と細い根を分ける。
   const mains=roots.filter(rt=>rt.y0);
   for(const rt of mains){
@@ -566,7 +568,7 @@ function guideCherryForks(roots,maturity){
   }
 }
 
-// ケヤキの根の平面の経路を、付け根の向きを軸にした緩い蛇行へ均す。避け合いと横振りが重なると、
+// 根の平面の経路を、付け根の向きを軸にした緩い蛇行へ均す。避け合いと横振りが重なると、
 // 根が横へ折れてから戻り、かぎ形や輪に見える。各歩の長さ・高さ・太さと、分岐の行は変えない。
 function easeRootPaths(roots,R0,strength,creep){
   const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), clamp=THREE.MathUtils.clamp;
@@ -791,7 +793,33 @@ function settleCherryTips(state,rt,S,A,pts,rs,base,seg,offset,strength){
   return true;
 }
 
-// 主根は幹の頂点を引き継ぎ、側根と地下根は独自の断面から開始する。
+// 幹の列は隣の主根と分け合うので、主根が混み合うと、付け根を根の真上まで寄せられない（047 の spreadColumns）。
+// 残ったずれを出口の1歩で埋めると根が横へ折れるので、付け根から先へ向かって少しずつ戻す。
+// 主根から出た側根・沈下根も同じように回し、分岐を保つ。1本の編集で隣の主根の経路が動かないよう、元の根は変えずに写しを返す。
+function leadRootExits(roots,sectors,pos,R,S){
+  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), swing=new Map();
+  for(const {root,ring} of sectors){
+    const x=ring.reduce((a,v)=>a+pos[3*v],0), z=ring.reduce((a,v)=>a+pos[3*v+2],0), r=Math.hypot(x,z)/ring.length;
+    const v=root.pts.find(v=>Math.hypot(v.x,v.z)>=r) ?? root.pts.at(-1);
+    swing.set(root.id,{r,a:wrap(Math.atan2(z,x)-Math.atan2(v.z,v.x))});
+  }
+  return roots.map(root=>{
+    const s=swing.get(root.id) ?? swing.get(root.parent);
+    if(!s) return root;
+    swing.set(root.id,s);
+    const pts=root.pts.map(({x,y,z})=>{
+      const a=s.a*(1-THREE.MathUtils.smoothstep(Math.hypot(x,z),s.r,s.r+3*R)), c=Math.cos(a), n=Math.sin(a);
+      const v=new THREE.Vector3(x*c-z*n,y,x*n+z*c);
+      if(S.height) v.y+=S.height(v.x,v.z)-S.height(x,z);
+      return v;
+    });
+    const copy={...root,pts,nrm:pts.map(v=>surfNormal(S,v.x,v.y,v.z))};
+    const sector=sectors.find(s=>s.root===root);
+    if(sector) sector.root=copy;
+    return copy;
+  });
+}
+
 function appendRoots(T, p, FL, A, sk){
   const roots = FL && FL.roots ? FL.roots : growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
   // 地表の二股を親の断面に対応付ける。子の向きは手動編集後の中心線から取る。
@@ -819,10 +847,6 @@ function appendRoots(T, p, FL, A, sk){
       }
       pts.unshift(center); rs.unshift(rt.rs[0]); nrm.unshift(nrm[0]);
     }
-    // サクラの成木では主根の背を丸くする。接合輪と根の中心線は動かさない。
-    const smooth=THREE.MathUtils.smoothstep;
-    const cherry=ring && !S.rock && p.species==='サクラ'
-      ? smooth(p.age,12,48)*smooth(R0,.08,.27) : 0;
     const child=forks.get(rt.id);
     let forkAlong=0, forkDirection;
     if(child){
@@ -883,10 +907,6 @@ function appendRoots(T, p, FL, A, sk){
         profile[i]=shape*(.39*hump(peak,1.05)-.34*hump(peak+1.22,.86)
           +.31*hump(peak+2.5,1.08)+.10*fork);
       }
-      // 曲がりの急な断面と二股を避け、土に潜る前に元の形へ戻す。
-      const back=cherry ? cherry*smooth(along/R0,0,1.15)*(1-smooth(along/R0,1.5,4.6))
-        *smooth(rs[i]/R0,.12,.36)*smooth(N.y,.55,.95)*(1-.6*fork)
-        *(.55-.15*rt.load)*Math.min(rs[i],.65*R0) : 0;
       const grain=relief*THREE.MathUtils.smoothstep(rs[i],.035,.115)
         *THREE.MathUtils.smoothstep(t,0,1.15)*THREE.MathUtils.smoothstep(fC[i]/Math.max(.001,rs[i]),-1,0);
       for (let j = 0; j <= seg; j++) {
@@ -903,8 +923,6 @@ function appendRoots(T, p, FL, A, sk){
         // 下側：幹の近くで地面より上を通る主根は、断面の下側を地面まで伸ばす（板根。根の下にすき間を作らない。ユーザーの指摘）
         const syj = c >= 0 ? Math.max(0.8, Math.min(syE, (Htop - pts[i].y) / Math.max(1e-3, rr))) : Math.max(1, 1 + (fC[i] / Math.max(1e-3, rr) + 0.2 - 1) * wB * flat);
         let px = pts[i].x + (N.x * c * syj + B.x * sn * sx) * rr, py = pts[i].y + (N.y * c * syj + B.y * sn * sx) * rr, pz = pts[i].z + (N.z * c * syj + B.z * sn * sx) * rr;
-        // 幅と接地線を固定し、側面から中央へ滑らかに高さを足す。
-        if(back && c>0) py+=back*c*c*smooth(S.f(px,py,pz),0,.32*rs[i]);
         let nx = N.x * c / syj + B.x * sn / sx, ny = N.y * c / syj + B.y * sn / sx, nz = N.z * c / syj + B.z * sn / sx; const nl = Math.hypot(nx, ny, nz) || 1;
         // 地面より上を通る主根は、下を向いた面をまっすぐ下へ（世界の鉛直に）地面まで下ろす。根が幹の高い所から出て
         // 斜めに降りると、根の下と幹・地面の間に隙間ができ、横から透けた（ユーザーの指摘）。断面の「縦」の向きで伸ばすと

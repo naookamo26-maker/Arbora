@@ -54,7 +54,7 @@ function collar(roots,load,pineSupport=0,cherryShoulder=0){
     pos.push(.32*Math.cos(a),v.y,.32*Math.sin(a));
   }
   formRootCollar({base:0,pts,seg,pineSupport,cherryShoulder},roots,pos,.32,1,load);
-  return (j,i=7)=>pos[3*(i*(seg+1)+j)];
+  return (j,i=7,k=0)=>pos[3*(i*(seg+1)+j)+k];
 }
 const neutral=collar(original,null), biased=collar(supported,long);
 assert.ok(biased(0)>neutral(0));
@@ -64,18 +64,23 @@ const pine=collar(supported,long,1);
 const rise=Array.from({length:40},(_,j)=>{
   assert.equal(pine(j,6),biased(j,6),'主根の出口を維持');
   assert.equal(pine(j,12),biased(j,12),'下幹の上で減衰');
-  return Math.abs(pine(j,8))-Math.abs(biased(j,8));
+  return Math.hypot(pine(j,8),pine(j,8,2))-Math.hypot(biased(j,8),biased(j,8,2));   // 列は根の向きへ回るので、軸からの距離で比べる
 });
 assert.ok(Math.min(...rise)>=-1e-9 && Math.max(...rise)>.03+Math.min(...rise));
 console.log('マツの支持根から下幹への非対称な隆起 OK');
 
 const cherry=collar(supported,long,0,1), young=collar(supported,long,0,.25);
 const shoulders=Array.from({length:40},(_,j)=>{
-  assert.equal(cherry(j,6),biased(j,6),'サクラの共有輪を維持');
   assert.equal(cherry(j,12),biased(j,12),'サクラの下幹より上を維持');
-  const gain=Math.abs(cherry(j,8))-Math.abs(biased(j,8));
-  assert.ok(Math.abs(Math.abs(young(j,8))-Math.abs(biased(j,8))-.25*gain)<1e-8);
+  const radius=at=>Math.hypot(at(j,8),at(j,8,2)), gain=radius(cherry)-radius(biased);
+  for(const k of [0,2]) assert.ok(Math.abs(young(j,8,k)-biased(j,8,k)-.25*(cherry(j,8,k)-biased(j,8,k)))<1e-8);
   return gain;
 });
 assert.ok(Math.min(...shoulders)>=-1e-9 && Math.max(...shoulders)>.04);
-console.log('サクラの主根の肩・樹齢差・共有輪の維持 OK');
+// 地際の輪も肩と一緒に太る。輪の上だけが太ると、幹が根の上に棚のように張り出す
+const widest=i=>Math.max(...Array.from({length:40},(_,j)=>{
+  const radius=at=>Math.hypot(at(j,i),at(j,i,2));
+  return radius(cherry)-radius(biased);
+}));
+assert.ok(widest(6)>.7*widest(7),'サクラの肩が地際の輪まで続く');
+console.log('サクラの主根の肩・樹齢差・地際の輪までの連続 OK');
