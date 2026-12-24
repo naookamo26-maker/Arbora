@@ -1,6 +1,6 @@
 /* ---------- 書き出す形の用意 ----------
    葉・花：形（110 の5段階）と量を別々に選ぶ。画面で見える形は、どれも同じ形で書き出せる。
-   木部：画面と同じ形か、面を減らした形（133-lod.js の LOD2）。画面と同じ形のときは、根を地表から選んだ深さまで残す（地面の起伏に沿って測る）。
+   木部：画面と同じ形か、面を減らした形（133-lod.js の far）。画面と同じ形のときは、根を地表から選んだ深さまで残す（地面の起伏に沿って測る）。
    LOD をまとめて書き出すときは、画面で確かめられる段（133・134）と同じ形を、段ごとに用意する。 */
 // 根を残す深さ（m）。傾いた地面や掘り下げた所に置いても根が途切れて見えないよう、標準は少し地中まで残す
 const ROOT_DEPTHS = { '地表まで': 0.06, '30cm下まで（標準）': 0.3, '1m下まで': 1, 'すべて': Infinity };
@@ -29,27 +29,27 @@ const countParts = parts => parts.reduce((s, { source: g }) => s + triangleCount
 // level：葉・花の形の段。amount：残す小枝の割合。far：木部の面を減らすか。depth：残す根の深さ
 async function exportParts({ level, amount = 1, far = false, depth }){
   const leaves = P.leaves ? finishedLeaves() : null, moss = far ? null : mossMesh;
-  const wood = far ? (await lodWood.get())?.[1] : exportWood(trunk.geometry, depth);
+  const wood = far ? (await lodWood.get())?.far : exportWood(trunk.geometry, depth);
   if (!wood) throw Error('木が作り直されました。もう一度書き出してください。');
   const canopy = leaves && exportCanopy(leaves, pickSprigs(leaves, level, amount), bloomTones(leaves));
   return { wood: { geometry: wood }, canopy, moss, counts: { wood: triangleCount(wood), canopy: canopy ? triangleCount(canopy.geometry) * canopy.count : 0, moss: moss ? triangleCount(moss.geometry) : 0 } };
 }
 // LOD の全部の段。近くの段から順に { name, parts:[{source, mats}], screen, triangles }
-async function exportLods({ level, depth }, progress = () => {}){
-  const about = trunk, leaves = P.leaves ? finishedLeaves() : null, tones = leaves && bloomTones(leaves), foliage = P.species === 'サクラ' && P.blossom ? 'Blossoms' : 'Leaves';
+async function exportLods({ depth }, progress = () => {}){
+  const about = trunk, list = lodSettings.steps(), leaves = P.leaves ? finishedLeaves() : null, tones = leaves && bloomTones(leaves), foliage = P.species === 'サクラ' && P.blossom ? 'Blossoms' : 'Leaves';
   progress('LODモデルを作っています'); const woods = await lodWood.get();
-  progress('LODモデルを作っています'); const card = woods && await impostor.get();
-  if (!card || about !== trunk) throw Error('木が作り直されました。もう一度書き出してください。');
-  return LOD_STEPS.map((step, i) => {
+  progress('LODモデルを作っています'); const card = woods && list.at(-1).card && await impostor.get();
+  if (!woods || card === null || about !== trunk) throw Error('木が作り直されました。もう一度書き出してください。');
+  return list.map((step, i) => {
     const parts = [];
-    if (!step.screen) parts.push({ source: { geometry: card.geometry }, mats: ['Impostor'] });
+    if (step.card) parts.push({ source: { geometry: card.geometry }, mats: ['Impostor'] });
     else {
-      parts.push({ source: { geometry: i ? woods[i - 1] : exportWood(trunk.geometry, depth) }, mats: [...FBX_BARKS, ...FBX_MOSS] });
-      if (!i && mossMesh) parts.push({ source: { geometry: mossMesh.geometry }, mats: FBX_MOSS });
-      const canopy = leaves && exportCanopy(leaves, i ? sprigsFor(leaves, step) : pickSprigs(leaves, level, 1), tones);
+      parts.push({ source: { geometry: step.tris ? woods.steps[i] : exportWood(trunk.geometry, depth) }, mats: [...FBX_BARKS, ...FBX_MOSS] });
+      if (!step.tris && mossMesh) parts.push({ source: { geometry: mossMesh.geometry }, mats: FBX_MOSS });
+      const canopy = leaves && exportCanopy(leaves, step.tris ? sprigsFor(leaves, step) : pickSprigs(leaves, lodSettings.value.shape, 1), tones);
       if (canopy) parts.push({ source: canopy, mats: [foliage] });
     }
-    return { name: step.name, screen: step.screen, parts, triangles: countParts(parts) };
+    return { name: step.name, screen: step.screen, from: step.from, parts, triangles: countParts(parts) };
   });
 }
 /* 画素から PNG を作る。canvas を通すと、透明な所の色（134 の bleed で広げた色）が失われるので、自分で書く */
@@ -70,8 +70,8 @@ async function encodePNG(size, channels, at){
 }
 /* インポスター（134）を、FBX と一緒に ZIP へ入れるファイル { 名前: 中身 }。
    絵を選んで混ぜる計算は FBX の材質に書けないので、画面と同じ計算（IMPOSTOR_CORE）を HLSL のファイルで添える */
-async function impostorFiles({ size, color, normal, mask, center, radius }){
-  const n = x => x.toFixed(4), map = (channels, data) => encodePNG(size, channels, (o, c) => data[o+c]);
+async function impostorFiles({ color, normal, mask, center, radius }){
+  const n = x => x.toFixed(4), map = (channels, data) => encodePNG(Math.sqrt(data.length / 4), channels, (o, c) => data[o+c]);
   const shader = `// Arbora：多方向から焼いた木を、カメラを向く板1枚に映す計算（octahedral impostor）。使い方は「使い方.txt」。
 // この木の値。座標は木の根元が原点、Y が上、右手系、メートル
 #define ARBORA_CENTER float3(${[center.x, center.y, center.z].map(n).join(', ')})
@@ -104,24 +104,26 @@ void ArboraPixel(float3 view, float3 from, float3 ray, out float4 color, out flo
   arboraImpostor(normalize(view), from, ray, color, normal, mask);
 }
 `;
-  const guide = `Arbora のゲーム用の書き出し
+  const last = lodSettings.value.steps.length, guide = `Arbora のゲーム用の書き出し
 
 FBX
-  Arbora_LOD0〜LOD${LOD_STEPS.length - 2}：近くから順に使う形。Arbora_LOD${LOD_STEPS.length - 1}：いちばん遠くで使うインポスターの板。
+  Arbora_LOD0〜LOD${last - 1}：近くから順に使う形。Arbora_LOD${last}：いちばん遠くで使うインポスターの板。
 
 インポスター
   木を上半分の ${CARD.grid}×${CARD.grid} 方向から焼いた絵を並べた画像と、見る向きに近い3枚を混ぜる計算です。
-  FBX の材質だけでは映らないので、エンジンで材質を1つ作り、ArboraImpostor.hlsl を組み込んで LOD${LOD_STEPS.length - 1} の板に付けてください。
+  FBX の材質だけでは映らないので、エンジンで材質を1つ作り、ArboraImpostor.hlsl を組み込んで LOD${last} の板に付けてください。
 
   1. 画像を読み込む
      Impostor_BaseColor.png：sRGB。A は切り抜き
      Impostor_Normal.png：リニア（法線マップとしては扱わない）。RGB は木の座標での向き、A は奥行き
      Impostor_Mask.png：リニア。R 遮蔽、G 葉・花の所、B 粗さ
-     どれも端は Clamp、ミップマップは有り。ミップマップは5段までにすると、隣の向きの絵がにじみません
+     どれも端は Clamp、ミップマップは有り。ミップマップは BaseColor を5段、ほかを4段までにすると、隣の向きの絵がにじみません
      UV は下が 0 です。上が 0 のエンジンでは、画像を読むときに v を 1 - v（dx・dy の y は符号を反対）にする
   2. 頂点シェーダーで ArboraVertex、ピクセルシェーダーで ArboraPixel を呼ぶ
      camera は木の座標でのカメラの位置です。影を描くときは、カメラの代わりに光の側の遠い点を渡す
      座標は、根元が原点、Y が上、右手系、メートル。エンジンの軸が違うときは、渡す前にこの座標へ直し、position と normal は戻す
+     GPU のメモリは、BC7 などの1画素1バイトの圧縮で、木1本の種類につき約 8.4MB（BaseColor 5.6、Normal 1.4、Mask 1.4）。同じ木を何本並べても増えない
+     種類が多いときは、読み込みの設定で BaseColor も 1024 にすると、約 4.2MB になる
   3. アルファの切り抜き（しきい値 ${CARD.cut}）、不透明、片面で描く
 
   この木の中心：${[center.x, center.y, center.z].map(n).join(', ')}　半径：${n(radius)}
