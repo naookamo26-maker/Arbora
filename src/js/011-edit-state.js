@@ -12,7 +12,7 @@ const treeProject = (() => {
   });
 
   // 保存データの形式。値を増減・変更したら上げる。古い形式のファイルは読み込まない
-  const VERSION=5;
+  const VERSION=6;
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
@@ -70,7 +70,7 @@ const treeProject = (() => {
       check(Array.isArray(cuts) && cuts.length>0 && cuts.length<=CUT_MAX);
       const places=new Set();
       return {seed,saw,cuts:cuts.map(c=>{
-        check(Array.isArray(c) && c.length>=2 && c.length<=64 && Number.isInteger(c[0]) && c[0]>=0 && range(c[1],0,1) && c.slice(2).every(v=>Number.isInteger(v) && range(v,0,1e5)));
+        check(Array.isArray(c) && c.length>=3 && c.length<=64 && Number.isInteger(c[0]) && c[0]>=0 && range(c[1],0,1) && Number.isInteger(c[2]) && range(c[2],0,CUT_YEARS) && c.slice(3).every(v=>Number.isInteger(v) && range(v,0,1e5)));
         const place=cutPlace(c); check(!places.has(place)); places.add(place);
         return c.slice();
       })};

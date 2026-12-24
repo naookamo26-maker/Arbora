@@ -122,12 +122,14 @@
     });
     return out;
   }
-  // cuts（枝を切る所）の短い形 {saw, list:[{id, keep}, {at:[x,y,z]}]} を、保存する形に直す。
-  // id と keep は parts() の枝の番号と、残す長さの割合。at は切る所の位置で、いちばん近い枝を選ぶ
+  // cuts（枝を切る所）の短い形 {saw, list:[{id, keep, years}, {at:[x,y,z], years}]} を、保存する形に直す。
+  // id と keep は parts() の枝の番号と、残す長さの割合。at は切る所の位置で、いちばん近い枝を選ぶ。
+  // years は切ってからの年数（省くと 0）
   const shortCuts=edits=>Array.isArray(edits?.cuts?.list);
   function fillCuts({saw=false,list}){
     const B=tree.shapeBase, limbs=new Map(mainLimbs(B).map(l=>[l.id,l]));
-    const cuts=list.map(({id,keep,at})=>{
+    const cuts=list.map(({id,keep,at,years=0})=>{
+      if(!Number.isInteger(years) || !valid(years,0,CUT_YEARS)) throw Error('years must be an integer from 0 to '+CUT_YEARS);
       if(vec(at)){
         let best=-1, near=Infinity, u=0;
         for(let i=1;i<B.n;i++){
@@ -137,13 +139,13 @@
           if(gap<near){ near=gap; best=i; u=t; }
         }
         if(best<0||near>.3) throw Error('No branch at '+at);
-        return cutAddress(B,best,u);
+        return cutAddress(B,best,u,years);
       }
       const limb=limbs.get(id);
       if(!limb) throw Error('Unknown branch; use parts(): '+id);
       if(!valid(keep,0,1)) throw Error('keep must be 0 to 1');
       const k=Math.max(1,limb.at.findIndex(v=>v>=keep));
-      return cutAddress(B,limb.nodes[k],(keep-limb.at[k-1])/(limb.at[k]-limb.at[k-1]||1));
+      return cutAddress(B,limb.nodes[k],(keep-limb.at[k-1])/(limb.at[k]-limb.at[k-1]||1),years);
     });
     return [{seed:P.seed,saw,cuts}];
   }
