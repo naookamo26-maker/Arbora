@@ -23,7 +23,7 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   const plain=a.make(), B=plain.shapeBase, limbs=mainLimbs(B), leaves=a.leaves(plain);
   assert.ok(limbs.length>=5,'選べる主枝が少ない');
   assert.equal(new Set(limbs.map(l=>l.id)).size,limbs.length,'主枝の番号が重なる');
-  const edit=(l,{bend,...more})=>({seed,id:l.id,seat:null,turn:0,hold:false,points:a.LIMB_AT.map((at,k)=>({at,move:bend?.[k] || [0,0,0],thick:1,sharp:0,pin:false})),length:1,thick:1,foot:1,...more});
+  const edit=(l,{bend,...more})=>({seed,id:l.id,seat:null,turn:0,hold:false,points:a.LIMB_AT.map((at,k)=>({at,move:bend?.[k] || [0,0,0],thick:1,sharp:0,pin:false})),length:1,thick:1,foot:1,leaf:1,twig:1,...more});
   const l=limbs.slice().sort((x,y)=>y.length-x.length).find(x=>x.nodes.length>4);
   const below=new Uint8Array(B.n);
   for(let i=1;i<B.n;i++) below[i]=i===l.start || below[B.par[i]] ? 1 : 0;
@@ -79,6 +79,21 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   assert.deepEqual(a.limbPull(bent,2,0,false),[0,0,1,0]);
   assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===1})),2,1,true),[0,0,1,1]);
   assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===2})),1,1,true).slice(1),[1,0,0]);
+
+  /* 選んだ枝だけ花・葉と小枝を減らす：ほかの枝は変わらず、割合を下げるほど落ちる小枝が増えるだけ。切り口はできない */
+  const held=new Uint8Array(B.n); for(let i=l.start;i<B.n;i++) held[i]=i===l.start || held[B.par[i]];
+  const thinned=v=>{ P.limbEdits=[edit(l,v)]; M=shapeMove(B,P); for(let i=1;i<B.n;i++) assert.ok(held[i] || (!M.gone[i] && M.gain[i]===1),'ほかの枝の小枝か葉が減る'); return M; };
+  let less=null;
+  for(const twig of [.7,.35,0]){
+    const {gone,cuts}=thinned({twig}), count=gone.reduce((s,x)=>s+x,0);
+    assert.ok(count>(less?.count || 0) && !cuts.size && (!less || less.gone.every((x,i)=>!x || gone[i])),'小枝の減り方');
+    assert.ok(l.nodes.every(i=>!gone[i]),'選んだ枝そのものが落ちる');
+    less={gone,count};
+  }
+  { const t=a.make(); sound(t,'小枝'); a.wood(t); assert.equal(t.n,B.n-less.count); }
+  thinned({leaf:.3}); { const t=a.make(), few=a.leaves(t); assert.ok(few<leaves && t.n===plain.n,'葉が減らない'); thinned({leaf:0}); assert.ok(a.leaves(a.make())<few,'葉が0にならない'); }
+  P.limbEdits=[edit(l,{leaf:.5,twig:.5})]; { const file=a.treeProject.save(), t=a.make(), other=fresh(); other.treeProject.restore(file); same(t,other.make()); assert.equal(a.leaves(t),other.leaves(other.make())); }
+  P.limbEdits=[];
 
   /* 幹：地面から分かれ目までを、枝と同じように曲げる。根元は動かず、先の枝は一緒に運ばれる */
   const stem=a.trunkLimb(B);

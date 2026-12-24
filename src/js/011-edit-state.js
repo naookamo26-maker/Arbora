@@ -56,13 +56,13 @@ const treeProject = (() => {
   function limbList(list){
     check(Array.isArray(list) && list.length<=256);
     const seen=new Set();
-    return list.map(({seed,id,seat,turn,hold,points,length,thick,foot=1})=>{
+    return list.map(({seed,id,seat,turn,hold,points,length,thick,foot=1,leaf=1,twig=1})=>{
       check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(id) && id>=0);
       check(!seen.has(seed+'-'+id)); seen.add(seed+'-'+id);
-      check((seat===null || address(seat)) && range(turn,-180,180) && typeof hold==='boolean' && range(length,.4,1.8) && range(thick,.4,2.5) && range(foot,...POINT_THICK));
+      check((seat===null || address(seat)) && range(turn,-180,180) && typeof hold==='boolean' && range(length,.4,1.8) && range(thick,.4,2.5) && range(foot,...POINT_THICK) && range(leaf,0,2) && range(twig,0,1));
       check(Array.isArray(points) && points.length>0 && points.length<=LIMB_POINTS && points.at(-1)?.at===1);
       check(points.every((q,k)=>typeof q?.pin==='boolean' && range(q.thick,...POINT_THICK) && range(q.sharp,0,1) && Number.isFinite(q.at) && q.at>=(k ? points[k-1].at : 0)+LIMB_GAP-1e-3));
-      return {seed,id,seat:seat && seat.slice(),turn,hold,points:points.map(({at,move,thick,sharp,pin})=>({at,move:triple(move,3),thick,sharp,pin})),length,thick,foot};
+      return {seed,id,seat:seat && seat.slice(),turn,hold,points:points.map(({at,move,thick,sharp,pin})=>({at,move:triple(move,3),thick,sharp,pin})),length,thick,foot,leaf,twig};
     });
   }
   function addList(list){

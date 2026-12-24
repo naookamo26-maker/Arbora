@@ -2,7 +2,7 @@
    生成の仕上げ（040 の generate）の最後に、骨格へ掛ける。成長の計算はやり直さないので、直した所以外は動かない。
    画面（157-modeler.js）のドラッグ中も、本番の生成も、API も、同じ shapeMove を使う。
 
-   P.limbEdits：主枝ごとの編集。{ seed, id, seat, turn, hold, points, length, thick, foot }
+   P.limbEdits：主枝ごとの編集。{ seed, id, seat, turn, hold, points, length, thick, foot, leaf, twig }
      id     枝の番号（0 は幹）。広葉樹とマツは成長計算の節の番号（src）、スギは枝の出た年と順番（030 の limb）
      seat   付け根を付け替える所（cutAddress の形。元の所のままなら null）、turn は付けた所のまわりに回す角度（度）。044 が枝を付け替える
      points 操作点の並び { at, move, thick, sharp, pin }。at は付け根（0）から先（1）までの割合、move はずれ [x,y,z]。
@@ -10,6 +10,7 @@
             thick はその点での太さの倍率、sharp は角ばり（0：なめらかに曲がる、1：点の間はまっすぐで、点の所で折れる）
      pin と hold は、点と付け根を固定する印。画面で動かすときだけに使い、形には効かない
      length 長さの倍率、thick 太さの倍率、foot は付け根（幹では根元）での太さの倍率
+     leaf 花・葉の量の倍率、twig 残す小枝の割合。その先の枝にも効く（044-limb-thin）
    P.branchCuts：枝を切る所。{ seed, cuts }。cuts は [番号, 割合, 道順…] の並び（cutAddress）。どの枝のどこでも切れる
    P.crownEdits：樹冠の形の編集。{ seed, key, rise, swell, leaf }
      key は葉のまとまりの番号（crownShells）、rise は下端・5本の輪・上端の高さのずれ（形の高さに対する比）、
@@ -35,7 +36,7 @@ function curveSpots(pts,along,length,root=0){
   }
   return picked.slice(1).map(i=>i===last ? 1 : +along[i].toFixed(4));
 }
-const limbBlank=(seed,id,spots=LIMB_AT)=>({seed,id,seat:null,turn:0,hold:false,points:spots.map(at=>({at,move:[0,0,0],thick:1,sharp:0,pin:false})),length:1,thick:1,foot:1});
+const limbBlank=(seed,id,spots=LIMB_AT)=>({seed,id,seat:null,turn:0,hold:false,points:spots.map(at=>({at,move:[0,0,0],thick:1,sharp:0,pin:false})),length:1,thick:1,foot:1,leaf:1,twig:1});
 const LIMB_TURN=1.2;   // 付け根の向きを変えずに、根元側の点を振れる角度（ラジアン。約70度）
 const POINT_THICK=[.4,2.5];   // 点ごとの太さの倍率の幅（幹のパスと共通）
 const STEM_LEAN=.2;
@@ -335,6 +336,7 @@ function shapeMove(base,p){
   if(limbs.length) bendLimbs(B,M,limbs);
   if(crowns.length) warpCrown(B,M,crowns,shellsFor(B,limbs,M));
   if(cuts.length) cutBranches(B,M,cuts);
+  if(limbs.length) thinLimbs(B,M,limbs);
   // 伸びた枝は支えられるように太くし、親が子より細くならないように根元へ伝える
   const before=new Float32Array(n), after=new Float32Array(n);
   for(let i=n-1;i>0;i--){

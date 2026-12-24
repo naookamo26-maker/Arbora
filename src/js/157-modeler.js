@@ -612,7 +612,7 @@ const modeler=(()=>{
         let i=pack.node[j];
         while(i>=(tree.liveNodeCount ?? tree.n)) i=tree.par[i];   // 古木の表現で足した小枝は、元の枝に合わせる
         const raw=tree.home ? tree.home[i] : i, h=spotOf(M,raw), c=spotOf(C,raw), o=j*16;
-        if(h===undefined || h>=B.n || M.gone?.[h]) leaves.fill(0,o,o+12);
+        if(h===undefined || h>=B.n || M.gone?.[h] || (j*.618034)%1>=(M.gain?.[h] ?? 1)/((C.gain?.[c] ?? 1) || 1)) leaves.fill(0,o,o+12);
         else { leaves[o+12]+=M.px[h]-C.px[c]; leaves[o+13]+=M.py[h]-C.py[c]; leaves[o+14]+=M.pz[h]-C.pz[c]; }
       }
     }
@@ -630,7 +630,7 @@ const modeler=(()=>{
   const hint=K.el('p',{className:'hint'}), pane={};
   pane.branch=K.el('div',{className:'tool'}); pane.crown=K.el('div',{className:'tool'}); pane.cut=K.el('div',{className:'tool'}); pane.root=rootEditUI;
   shapeUI.append(tabs,hint,pane.branch,pane.cut,pane.crown,pane.root);
-  const state={length:100,thick:100,wide:100,high:0,leaf:100,years:0,turn:0}, carry={value:true}, reach={value:50}, ease={value:true};
+  const state={length:100,thick:100,wide:100,high:0,leaf:100,years:0,turn:0,bloom:100,twig:100}, carry={value:true}, reach={value:50}, ease={value:true};
   // スライダーは、動かしている間も形を見せる。離したときに1手として残す
   function live_(parent,key,label,min,max,write,step=5,normal=100){
     let from=null;
@@ -664,6 +664,9 @@ const modeler=(()=>{
     live_(limbBox,'thick','太さ（%）',40,250,x=>eachLimb(e=>({...e,thick:x/100}))));
   const thickCtl=ctls.at(-1);   // 幹全体の太さは「幹」のページで変える
   const turnCtl=live_(limbBox,'turn','付け根の向き（°）',-180,180,x=>eachLimb(e=>({...e,turn:x})),5,0); ctls.push(turnCtl);
+  // 選んだ枝とその先だけの花・葉と小枝。木全体の量は「葉の量」（leafAmount）で変える
+  const thinCtls=[live_(limbBox,'bloom','花・葉の量（%）',0,200,x=>eachLimb(e=>({...e,leaf:x/100}))),live_(limbBox,'twig','小枝の量（%）',0,100,x=>eachLimb(e=>({...e,twig:x/100})))];
+  ctls.push(...thinCtls);
   // 0% にすると、選んだ1点だけが動く。先側も止めるが、下の切り替えで先側だけ動かすように戻せる
   K.slider(limbBox,reach,'value',{min:0,max:100,step:5,label:'一緒に動く範囲（%）',def:()=>50,onChange:x=>{ if(!x) carry.value=false; carryCtl.update(); }});
   const carryCtl=K.toggle(limbBox,carry,'value',{label:'点より先も一緒に動かす'});
@@ -765,7 +768,8 @@ const modeler=(()=>{
     limbBox.hidden=!l; $('tcpanel').hidden=look.stage!=='trunk';
     if(l){
       state.length=Math.round((e?.length??1)*100); state.turn=e?.turn??0; state.thick=Math.round((e?.thick??1)*100);
-      limbReset.show(!!e); thickCtl.show(!l.trunk);
+      state.bloom=Math.round((e?.leaf??1)*100); state.twig=Math.round((e?.twig??1)*100);
+      limbReset.show(!!e); for(const c of [thickCtl,...thinCtls]) c.show(!l.trunk);
     }
     const s=shellOn(), many=shells().length, c=s && (crownEdit(s.key) || crownBlank(P.seed,s.key));
     crownName.textContent=!live ? '木を作っています…' : (many>1 ? (s.key ? '離れた枝の葉' : '本体の樹冠')+'：' : '')+
