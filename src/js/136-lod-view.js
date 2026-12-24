@@ -43,6 +43,8 @@ const lodView = (() => {
       .finally(() => { waiting = false; invalidate(); });
   }
   const share = () => height() / (2 * Math.max(.1, camera.position.distanceTo(V3(0, height() / 2, 0))) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  // 距離で切り替える間は、木がインポスターの大きさ（画面の3%）に写る所まで離れられるようにする
+  const REACH = controls.maxDistance, reach = on => { controls.maxDistance = on ? Math.max(REACH, height() / (.06 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))) : REACH; };
   // 画面に写る木の高さの割合から段を選ぶ。境目で行き来しないよう、細かくするときは少し待つ
   function byDistance(){
     const s = share(); let L = LOD_STEPS.findIndex(e => s >= e.screen);
@@ -57,6 +59,9 @@ const lodView = (() => {
   // 毎コマ、葉の細かさを決める前に呼ぶ（180-loop.js）
   function update(){
     const on = state.mode !== LOD_OFF;
+    reach(state.mode === LOD_AUTO && tree);
+    // 見上げる向きのまま離れると地面の下に出て、木が空に浮いて見える
+    if (state.mode === LOD_AUTO) camera.position.y = Math.max(camera.position.y, .02 * camera.position.distanceTo(controls.target));
     if (!on || !usable()) {
       if (shown !== -1 || set) { clear(); hideTree(false); leafView.level = -1; shadowDirty = true; }
       tell(on ? '木ができると表示します。' : ''); return;
