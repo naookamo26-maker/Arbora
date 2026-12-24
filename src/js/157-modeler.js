@@ -663,10 +663,10 @@ const modeler=(()=>{
   ctls.push(live_(limbBox,'length','長さ（%）',40,180,x=>eachLimb(e=>({...e,length:x/100}))),
     live_(limbBox,'thick','太さ（%）',40,250,x=>eachLimb(e=>({...e,thick:x/100}))));
   const thickCtl=ctls.at(-1);   // 幹全体の太さは「幹」のページで変える
-  const turnCtl=live_(limbBox,'turn','付け根の向き（°）',-180,180,x=>eachLimb(e=>({...e,turn:x})),5,0); ctls.push(turnCtl);
   // 選んだ枝とその先だけの花・葉と小枝。木全体の量は「葉の量」（leafAmount）で変える
   const thinCtls=[live_(limbBox,'bloom','花・葉の量（%）',0,200,x=>eachLimb(e=>({...e,leaf:x/100}))),live_(limbBox,'twig','小枝の量（%）',0,100,x=>eachLimb(e=>({...e,twig:x/100})))];
   ctls.push(...thinCtls);
+  const turnCtl=live_(limbBox,'turn','付け根の向き（°）',-180,180,x=>eachLimb(e=>({...e,turn:x})),5,0); ctls.push(turnCtl);
   // 0% にすると、選んだ1点だけが動く。先側も止めるが、下の切り替えで先側だけ動かすように戻せる
   K.slider(limbBox,reach,'value',{min:0,max:100,step:5,label:'一緒に動く範囲（%）',def:()=>50,onChange:x=>{ if(!x) carry.value=false; carryCtl.update(); }});
   const carryCtl=K.toggle(limbBox,carry,'value',{label:'点より先も一緒に動かす'});
