@@ -2,7 +2,7 @@
 const treeProject = (() => {
   const empty = () => ({
     rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
-    limbEdits:[], crownEdits:[], woodSculpt:null
+    limbEdits:[], branchCuts:[], crownEdits:[], woodSculpt:null
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
   for (const key of Object.keys(empty())) Object.defineProperty(P,key,{
@@ -12,7 +12,7 @@ const treeProject = (() => {
   });
 
   // 保存データの形式。値を増減・変更したら上げる。古い形式のファイルは読み込まない
-  const VERSION=4;
+  const VERSION=5;
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
@@ -33,7 +33,7 @@ const treeProject = (() => {
       edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
-        limbs:P.limbEdits, crown:P.crownEdits, sculpt:P.woodSculpt
+        limbs:P.limbEdits, cuts:P.branchCuts, crown:P.crownEdits, sculpt:P.woodSculpt
       }
     },null,2);
   }
@@ -54,11 +54,26 @@ const treeProject = (() => {
   function limbList(list){
     check(Array.isArray(list) && list.length<=256);
     const seen=new Set();
-    return list.map(({seed,id,bend,length,thick,cut})=>{
+    return list.map(({seed,id,bend,length,thick})=>{
       check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(id) && id>=0);
       check(!seen.has(seed+'-'+id)); seen.add(seed+'-'+id);
-      check(Array.isArray(bend) && bend.length===LIMB_AT.length && range(length,.4,1.8) && range(thick,.4,2.5) && (cut===null || range(cut,0,1)));
-      return {seed,id,bend:bend.map(v=>triple(v,3)),length,thick,cut};
+      check(Array.isArray(bend) && bend.length===LIMB_AT.length && range(length,.4,1.8) && range(thick,.4,2.5));
+      return {seed,id,bend:bend.map(v=>triple(v,3)),length,thick};
+    });
+  }
+  function cutList(list){
+    check(Array.isArray(list) && list.length<=256);
+    const seen=new Set();
+    return list.map(({seed,cuts,saw})=>{
+      check(typeof saw==='boolean');
+      check(Number.isInteger(seed) && range(seed,1,9999) && !seen.has(seed)); seen.add(seed);
+      check(Array.isArray(cuts) && cuts.length>0 && cuts.length<=CUT_MAX);
+      const places=new Set();
+      return {seed,saw,cuts:cuts.map(c=>{
+        check(Array.isArray(c) && c.length>=2 && c.length<=64 && Number.isInteger(c[0]) && c[0]>=0 && range(c[1],0,1) && c.slice(2).every(v=>Number.isInteger(v) && range(v,0,1e5)));
+        const place=cutPlace(c); check(!places.has(place)); places.add(place);
+        return c.slice();
+      })};
     });
   }
   function crownList(list){
@@ -76,7 +91,7 @@ const treeProject = (() => {
     check(d?.format==='Arbora' && d.version===VERSION && d.units==='m' && d.axes==='XYZ-Y-up' && d.origin==='root');
     check(base && layers.has(base.species) && t?.rootLocked===true);
     const edit={rootEdits:d.edits.roots,trunkProfile:t.profile,trunkPins:t.pins,trunkLocal:t.local,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
-      useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null};
+      useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),branchCuts:cutList(d.edits.cuts),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null};
     for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
