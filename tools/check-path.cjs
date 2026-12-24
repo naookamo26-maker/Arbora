@@ -24,10 +24,23 @@ for(const species of ['マツ','サクラ','ケヤキ','スギ']){
   }
   const a=leafMatrices(original,p), b=leafMatrices(moved,p);
   assert.equal(a.length,b.length);
+  // 満開の桜の枝先に付く1つ目の花の小枝だけは、曲げた後の枝の延長へ向く（060）。ほかは向きも大きさも変わらない
+  const tips=new Set(); let straight=1;
+  if(p.blossom && species==='サクラ') a.forEach((m,i)=>{ if(!original.kids[m.node].length && a[i-1]?.node!==m.node) tips.add(i); });
   for(let i=0;i<a.length;i++){
     assert.equal(a[i].node,b[i].node);
-    for(let k=0;k<12;k++) assert.equal(a[i].elements[k],b[i].elements[k]);
+    if(tips.has(i)) for(const [tree,{node,elements:e}] of [[original,a[i]],[moved,b[i]]]){
+      const q=tree.par[node], v=['px','py','pz'].map(key=>tree[key][node]-tree[key][q]);
+      straight=Math.min(straight,(e[4]*v[0]+e[5]*v[1]+e[6]*v[2])/Math.hypot(...v)/Math.hypot(e[4],e[5],e[6]));
+      for(const k of [0,4,8]) assert.ok(Math.abs(Math.hypot(...e.slice(k,k+3))-Math.hypot(...a[i].elements.slice(k,k+3)))<1e-7);
+    }
+    else for(let k=0;k<12;k++) assert.equal(a[i].elements[k],b[i].elements[k]);
     assert.ok(b[i].elements.every(Number.isFinite));
+  }
+  if(species==='サクラ'){
+    console.log('枝先の花の小枝',tips.size,'枝の延長とのずれ',(Math.acos(straight)*180/Math.PI).toFixed(0)+'度まで');
+    // 横への開き .2 と垂れ leafDroop が重なっても、ずれは asin(.2+leafDroop) まで
+    assert.ok(tips.size>0 && straight>Math.sqrt(1-(.2+p.leafDroop)**2)-1e-6,'枝先の花の小枝が、曲げた後の枝の延長を向いていない');
   }
   const spin=generate(derive({...settings,trunkCurveRest:rest,trunkCurve:rest,
     trunkProfile:[[0,0,0],[0,75,0],[0,-45,0],[0,35,0]]}));
@@ -39,7 +52,8 @@ for(const species of ['マツ','サクラ','ケヤキ','スギ']){
     assert.equal(a[i].node,leaves[i].node);
     assert.ok(y.every(Number.isFinite));
     for(const k of [0,4,8]){
-      assert.equal(y[k+1],x[k+1]);
+      if(tips.has(i)) assert.ok(Math.abs(y[k+1]-x[k+1])<1e-7);   // 枝の向きを回して戻すので、丸めの分だけ違う
+      else assert.equal(y[k+1],x[k+1]);
       assert.ok(Math.abs(Math.hypot(y[k],y[k+2])-Math.hypot(x[k],x[k+2]))<1e-7);
     }
     if(Math.abs(x[0]-y[0])>1e-6) turned++;
