@@ -365,15 +365,15 @@ function fillCherryCrown(T,p){
     if(cont[q]!==i && whole[i] && count[i]>=25 && count[i]<=600 && span>.8*reach[i]) donors.push({root:i,span});
   }
   if(!donors.length) return;
-  const pick=rng(p.seed*53+19), goals=[[0,0,1]], turn=pick()*6.283;
-  // 半径、本数、高さ（傘の面に対する比）。中ほどの高さにも置き、分かれた大枝の間に丸い穴が開かないようにする
+  const pick=rng(p.seed*53+19), inner=rng(p.seed*61+23), late=smooth(p.age,36,44), goals=[[0,0,1]], turn=pick()*6.283;
+  // 半径、本数、高さ（傘の面に対する比）。36年を過ぎた木では中ほどの高さにも置き、分かれた大枝の間に丸い穴が開かないようにする
   for(const [r,m,h] of [[.36,6,1],[.66,10,1],[.2,4,.68],[.45,7,.62]]) for(let k=0;k<m;k++) goals.push([r*wide,turn+r*9+k*2*Math.PI/m,h]);
   const usual=ends.length*.24**2, spots=ends.map(i=>[px[i],py[i],pz[i]]), used=[], add=[];
   for(const [r,a,h] of goals){
     const x=cx+r*Math.cos(a), z=cz+r*Math.sin(a), y=base+1.16*h*(top-base)*Math.sqrt(1-.85*(r/wide)**2);
     let near=0;
     for(const v of spots) if((h<1 ? Math.abs(v[1]-y)<.24*(top-base) : v[1]>base+.6*(y-base)) && Math.hypot(v[0]-x,v[2]-z)<.24*wide) near++;
-    const empty=1-smooth(near/usual,.2,.7), u=[pick(),pick(),pick()];
+    const draw=h<1 ? inner : pick, empty=(h<1 ? late : 1)*(1-smooth(near/usual,.2,.7)), u=[draw(),draw(),draw()];
     if(empty<.15) continue;
     let at=-1, best=1e9;
     for(let i=1;i<n;i++){
