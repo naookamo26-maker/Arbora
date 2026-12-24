@@ -32,6 +32,8 @@ const lodView = (() => {
   function hideTree(on){
     for (const m of [trunk, mossMesh, closeUp, ...leafChunks]) if (m) m.layers.set(on ? HIDDEN : 0);
   }
+  // 元の木の表示に戻す。高品質の静止画（176）を開くときにも呼ぶ。次の update で、選んだ段に戻る
+  function pause(){ if (shown !== -1 || set) { clear(); hideTree(false); leafView.level = -1; shadowDirty = true; } }
   const usable = () => trunk && tree && trunk.visible && !held && !growthShow.running && !leavesVeiled();
   function prepare(){
     if (waiting) return;
@@ -62,7 +64,7 @@ const lodView = (() => {
     // 見上げる向きのまま離れると地面の下に出て、木が空に浮いて見える
     if (state.mode === LOD_AUTO) camera.position.y = Math.max(camera.position.y, .02 * camera.position.distanceTo(controls.target));
     if (!on || !usable()) {
-      if (shown !== -1 || set) { clear(); hideTree(false); leafView.level = -1; shadowDirty = true; }
+      pause();
       tell(on ? '木ができると表示します。' : ''); return;
     }
     if (set && (set.trunk !== trunk || set.leaves !== (P.leaves && leaves) || set.key !== MAT.key)) { clear(); hideTree(false); }
@@ -86,5 +88,5 @@ const lodView = (() => {
     ctl = K.select(parent, state, 'mode', { label: '表示する段', options: { 'いつもの表示': LOD_OFF, '距離で切り替え': LOD_AUTO, ...Object.fromEntries(LOD_STEPS.map((s, i) => [s.name, i])) }, onChange: () => invalidate() });
     status = K.el('p', { className: 'hint' }); parent.append(status);
   }
-  return { update, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
+  return { update, pause, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
 })();

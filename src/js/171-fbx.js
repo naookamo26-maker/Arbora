@@ -394,14 +394,19 @@ async function fbxTextures(mat,tint,rows){
       let data=await treeFBX(parts?.wood,parts?.canopy,{
         barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts?.moss,lods
       },progress);
-      if(lods){ progress('ZIP'); data=await makeZip({[name]:data,...await impostorFiles(await impostor.get())}); }
-      const file=lods ? name.replace(/fbx$/,'zip') : name, a=document.createElement('a'),url=URL.createObjectURL(data);
-      a.href=url;a.download=file;document.body.appendChild(a);a.click();a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),60000);
-      message.textContent=file+' のダウンロードを開始しました（静止メッシュ'+
+      // Artifact の中では用意されている保存の仕組みを使う。FBX は受け付けないので、ZIP に入れる
+      const downloads=await window.claude?.use?.('downloads')??null, zip=lods || downloads, file=zip ? name.replace(/fbx$/,'zip') : name;
+      if(zip){ progress('ZIP'); data=await makeZip({[name]:data,...lods && await impostorFiles(await impostor.get())}); }
+      if(downloads) await downloads.save({filename:file,data});
+      else{
+        const a=document.createElement('a'),url=URL.createObjectURL(data);
+        a.href=url;a.download=file;document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+      }
+      message.textContent=file+(downloads?' を保存しました':' のダウンロードを開始しました')+'（静止メッシュ'+
         (textures.Bark||textures.Leaves?'・テクスチャ埋め込み':'')+'）';
     }catch(e){
-      message.textContent='FBXの書き出しに失敗しました。'+e.message;
+      message.textContent=e?.code==='declined' ? '保存を取り消しました。' : 'FBXの書き出しに失敗しました。'+e.message;
     }finally{button.disabled=false;}
   };
 }

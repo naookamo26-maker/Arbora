@@ -157,7 +157,7 @@ const impostor = (() => {
     await Promise.all([...imageBarkPending.values()]);
     await Promise.all([...surfaceTextures].map(t => t.userData.ready));
     if (mossMesh) await readyMoss(mossMesh.userData.barkStage).then(syncMossMaterial).catch(() => {});
-    // 1方向は 128 画素で、LOD2 を使う大きさと同じくらいなので、LOD2 の形で足りる
+    // 1方向の 128 画素は LOD2 を使う大きさと同じくらいなので、LOD2 の形で焼く。針葉だけは LOD3 で目立って濃くなるので、切り替わりに合わせて LOD3 の形にする
     const woods = await lodWood.get(); if (!woods || made !== mine) return null;
     const canopy = P.leaves ? finishedLeaves() : null, geo = mossColors(woods[1]), box = [];
     // 木の全体が入る球。地中の根は写さない
@@ -169,7 +169,7 @@ const impostor = (() => {
 
     const sphere = new THREE.Vector4(center.x, center.y, center.z, radius), mats = new Map(), swap = m => Array.isArray(m) ? m.map(swap) : mats.get(m) ?? mats.set(m, bakeMaterial(m, sphere)).get(m);
     const stage = new THREE.Scene(), wood = new THREE.Mesh(geo, swap(LOD_WOOD_MATS)); wood.frustumCulled = false; stage.add(wood);
-    const crown = canopy && sprigMesh(canopy, sprigsFor(canopy, LOD_STEPS[2]), swap(leafMat)); if (crown) stage.add(crown);
+    const crown = canopy && sprigMesh(canopy, sprigsFor(canopy, LOD_STEPS[SPECIES[P.species].needle ? 3 : 2]), swap(leafMat)); if (crown) stage.add(crown);
     // 1行ずつ、横に並べて描く
     const { grid, cell } = CARD, over = Math.min(CARD.over, Math.floor(renderer.capabilities.maxTextureSize / (CARD.grid * CARD.cell))), N = grid * cell, big = cell * over, W = grid * big, maps = [0, 1, 2].map(() => new Uint8Array(N * N * 4));
     const target = new THREE.WebGLRenderTarget(W, big, { count: 3, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), px = maps.map(() => new Uint8Array(W * big * 4));
