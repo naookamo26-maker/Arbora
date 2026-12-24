@@ -3,7 +3,7 @@
 const fs=require('node:fs'), assert=require('node:assert/strict');
 const dir=__dirname+'/../src/js/';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
-const fresh=()=>new Function('THREE',src+`\nreturn {P,LIMB_AT,treeProject,speciesDefaults,mainLimbs,crownBlank,crownNow,cutAddress,cutNode,ringAt,shellPoint,shapeMove,
+const fresh=()=>new Function('THREE',src+`\nreturn {P,LIMB_AT,treeProject,speciesDefaults,mainLimbs,crownBlank,crownNow,cutAddress,cutNode,ringAt,shellPoint,shapeMove,seated,limbPull,limbPointAdd,limbPointDrop,limbOffset,cutSpot,seatOf,
   make:()=>generate(derive(P)),leaves:t=>leafMatrices(t,derive(P)).length,wood:t=>woodMaterialGeometry(t,derive(P))}`)(require('three'));
 const KEYS=['n','px','py','pz','par','rad','cont'];
 const same=(a,b)=>{ for(const k of KEYS) assert.deepEqual(a[k],b[k],k); };
@@ -23,7 +23,7 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   const plain=a.make(), B=plain.shapeBase, limbs=mainLimbs(B), leaves=a.leaves(plain);
   assert.ok(limbs.length>=5,'選べる主枝が少ない');
   assert.equal(new Set(limbs.map(l=>l.id)).size,limbs.length,'主枝の番号が重なる');
-  const edit=(l,more)=>({seed,id:l.id,bend:a.LIMB_AT.map(()=>[0,0,0]),length:1,thick:1,...more});
+  const edit=(l,{bend,...more})=>({seed,id:l.id,slide:0,turn:0,hold:false,points:a.LIMB_AT.map((at,k)=>({at,move:bend?.[k] || [0,0,0],pin:false})),length:1,thick:1,...more});
   const l=limbs.slice().sort((x,y)=>y.length-x.length).find(x=>x.nodes.length>4);
   const below=new Uint8Array(B.n);
   for(let i=1;i<B.n;i++) below[i]=i===l.start || below[B.par[i]] ? 1 : 0;
@@ -37,6 +37,37 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   P.limbEdits=[edit(l,{length:1.5})]; M=shapeMove(B,P);
   const long=l.nodes.slice(1).reduce((s,i)=>s+dist([M.px[i],M.py[i],M.pz[i]],[M.px[B.par[i]],M.py[B.par[i]],M.pz[B.par[i]]]),0);
   assert.ok(Math.abs(long/l.length-1.5)<.02,'長さの倍率');
+  P.limbEdits=[];
+
+  /* 操作点：足しても消しても形が大きく変わらない。範囲0なら1点だけ、固定した点とその先は動かない */
+  const bent=edit(l,{bend:[[.02,.05,0],[.05,-.1,0],[-.08,.2,0],[.1,.3,0]]}).points;
+  const apart=(x,y)=>Math.max(...Array.from({length:101},(_,k)=>dist(a.limbOffset(x,k/100),a.limbOffset(y,k/100))));
+  let more=bent; for(const at of [.12,.37,.62,.9]){ const next=a.limbPointAdd(more,at); assert.ok(apart(more,next)<.02,'点を足すと形が変わる'); more=next; }
+  assert.equal(a.limbPointAdd(more,.38),null); assert.equal(a.limbPointDrop(more,more.length-1),null);
+  assert.ok(apart(a.limbPointDrop(more,2),more)<.02,'足した点を消すと形が変わる');
+  assert.deepEqual(a.limbPull(bent,2,0,false),[0,0,1,0]);
+  assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===1})),2,1,true),[0,0,1,1]);
+  assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===2})),1,1,true).slice(1),[1,0,0]);
+
+  /* 付け根：親の筋の上へ付け替わり、枝は形を保って運ばれ、ほかの枝は動かない */
+  const loose=limbs.filter(x=>a.seatOf(B,x.id)).slice(0,2);
+  assert.ok(loose.length,'付け根を動かせる枝がない');
+  for(const [k,x] of loose.entries()){
+    const [slide,turn]=k%2 ? [.11,50] : [-.1,0];
+    P.limbEdits=[edit(x,{slide,turn})];
+    const S=a.seated(B,P), rail=a.seatOf(B,x.id), start=S.to[x.start], t=a.make(), carried=new Uint8Array(B.n); sound(t,'付け根');
+    assert.equal(S.key[start],x.id); assert.ok(S.par[start]<start);
+    assert.ok(rail.nodes.includes(S.from[S.par[start]]),'親の筋から外れた');
+    for(let i=1;i<B.n;i++){
+      carried[i]=i===x.start || carried[B.par[i]] ? 1 : 0;
+      const k=S.to[i], q=B.par[i];
+      if(carried[i]) assert.ok(Math.abs(dist([S.px[k],S.py[k],S.pz[k]],[S.px[S.par[k]],S.py[S.par[k]],S.pz[S.par[k]]])-dist([B.px[i],B.py[i],B.pz[i]],[B.px[q],B.py[q],B.pz[q]]))<1e-4,'枝の形が変わった');
+      else assert.ok(Math.abs(S.px[k]-B.px[i])+Math.abs(S.py[k]-B.py[i])+Math.abs(S.pz[k]-B.pz[i])<1e-6,'ほかの枝が動いた');
+    }
+    for(let i=1;i<S.n;i+=7){ const c=a.cutSpot(S,cutAddress(S,i,.5)); assert.ok(c.i===i && Math.abs(c.u-.5)<.05,'付け根を動かすと、切る所がずれる'); }
+    if(!k) assert.ok(a.wood(t).attributes.position.array.every(Number.isFinite),'付け根：枝の面が作れない');
+    assert.ok(Math.abs(a.leaves(t)-leaves)<.02*leaves,'付け根：葉の量が変わった');
+  }
   P.limbEdits=[];
 
   /* 枝を切る：どの節も道順から見つかる。切った先だけがなくなり、残りは動かない */
@@ -117,7 +148,7 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   P.limbEdits=[];
 
   /* 全部を重ねて、枝の面を作る・保存して同じ形に戻す */
-  P.limbEdits=[edit(l,{bend:[[0,.02,0],[0,.05,0],[0,.1,0],[0,.15,0]],length:1.2,thick:1.3})];
+  P.limbEdits=[edit(l,{bend:[[0,.02,0],[0,.05,0],[0,.1,0],[0,.15,0]],length:1.2,thick:1.3}),edit(loose[0]===l ? loose[1] : loose[0],{slide:.05,turn:-30,hold:true})];
   { const x=limbs.find(x=>x!==l && !below[x.start]) || limbs[0]; cutAt(cutAddress(B,x.nodes[x.nodes.length>>1],.5,4),cutAddress(B,B.n-1,.5)); }
   crown(e=>{ e.swell[2].fill(1.3); e.swell[1][3]=.7; e.rise[6]=.1; e.leaf=1.2; });
   t=a.make(); sound(t,'全部');
@@ -134,7 +165,7 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   // 若い木・老いた木にしても壊れない
   for(const y of [3,8,age+30]){ P.age=y; const u=a.make(); sound(u,y+'年'); crownNow(u.shapeBase,P); mainLimbs(u.shapeBase); }
   P.age=age;
-  for(const spoil of [d=>d.edits.limbs[0].bend.pop(),d=>{d.edits.limbs[0].length=9;},d=>{d.edits.cuts[0].cuts[0][1]=2;},d=>{d.edits.cuts[0].cuts[0][2]=11;},d=>{d.edits.cuts[0].cuts.push(d.edits.cuts[0].cuts[0]);},d=>{d.edits.cuts[0].cuts=[];},d=>{delete d.edits.cuts;},d=>{delete d.edits.cuts[0].saw;},d=>{d.edits.limbs.push(d.edits.limbs[0]);},d=>{delete d.edits.limbs;},
+  for(const spoil of [d=>d.edits.limbs[0].points.pop(),d=>{d.edits.limbs[0].points[1].at=.25;},d=>{d.edits.limbs[0].slide=2;},d=>{d.edits.limbs[0].length=9;},d=>{d.edits.cuts[0].cuts[0][1]=2;},d=>{d.edits.cuts[0].cuts[0][2]=11;},d=>{d.edits.cuts[0].cuts.push(d.edits.cuts[0].cuts[0]);},d=>{d.edits.cuts[0].cuts=[];},d=>{delete d.edits.cuts;},d=>{delete d.edits.cuts[0].saw;},d=>{d.edits.limbs.push(d.edits.limbs[0]);},d=>{delete d.edits.limbs;},
     d=>{d.edits.crown[0].swell[0][0]=9;},d=>{d.edits.crown[0].swell.pop();},d=>{d.edits.crown[0].rise[0]='1';},d=>{d.edits.crown[0].key=-1;},d=>{d.edits.crown.push(d.edits.crown[0]);},d=>{d.edits.crown={};}]){
     const d=JSON.parse(file); spoil(d);
     assert.throws(()=>a.treeProject.restore(JSON.stringify(d)));

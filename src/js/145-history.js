@@ -11,7 +11,7 @@ const editHistory = (() => {
   const seeds = {};   // 樹種ごとに最近使ったシード（新しい順）
 
   /* ---------- 保存先 ---------- */
-  const KEY = 'arbora.autosave.v1', VERSION = 6;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
+  const KEY = 'arbora.autosave.v1', VERSION = 7;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
   // スマホ（狭い画面）では自動保存しない。大まかな確認用なので、開くたびに最初から
   const store = (() => {
     let ls = null;

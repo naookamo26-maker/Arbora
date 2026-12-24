@@ -152,7 +152,10 @@ function dropBareTwigs(T,p){
 function dropNodes(T,drop){
   const n=T.n, map=new Int32Array(n).fill(-1), keep=[];
   for(let i=0;i<n;i++) if(!drop[i]){ map[i]=keep.length; keep.push(i); }
-  if(keep.length===n) return;
+  if(keep.length!==n) pickNodes(T,keep,map);
+}
+// 節を keep の並びに入れ替える。map は元の番号から新しい番号（なくなる節は -1）
+function pickNodes(T,keep,map){
   const pick=a=>a.constructor.from(keep,i=>a[i]);
   for(const k of ['px','py','pz','dx','dy','dz','rad','order','young','light','leafy','src','leafYaw','leafGain','home']) if(T[k]) T[k]=pick(T[k]);
   if(T.leafRest) for(const k in T.leafRest) T.leafRest[k]=pick(T.leafRest[k]);
@@ -163,6 +166,9 @@ function dropNodes(T,drop){
   for(const k of ['broken','deadWood','deadWear']) if(T[k]) T[k]=new Map([...T[k]].filter(([i])=>map[i]>=0).map(([i,v])=>[map[i],v]));
   T.scars=remapScars(T,map);
   T.n=keep.length;
+  countTips(T);
+}
+function countTips(T){
   T.tips=new Int32Array(T.n);
   for(let i=T.n-1;i>=0;i--){ if(!T.kids[i].length) T.tips[i]=1; if(i) T.tips[T.par[i]]+=T.tips[i]; }
 }

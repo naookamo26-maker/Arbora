@@ -12,7 +12,7 @@ const treeProject = (() => {
   });
 
   // 保存データの形式。値を増減・変更したら上げる。古い形式のファイルは読み込まない
-  const VERSION=6;
+  const VERSION=7;
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
@@ -54,11 +54,13 @@ const treeProject = (() => {
   function limbList(list){
     check(Array.isArray(list) && list.length<=256);
     const seen=new Set();
-    return list.map(({seed,id,bend,length,thick})=>{
+    return list.map(({seed,id,slide,turn,hold,points,length,thick})=>{
       check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(id) && id>=0);
       check(!seen.has(seed+'-'+id)); seen.add(seed+'-'+id);
-      check(Array.isArray(bend) && bend.length===LIMB_AT.length && range(length,.4,1.8) && range(thick,.4,2.5));
-      return {seed,id,bend:bend.map(v=>triple(v,3)),length,thick};
+      check(range(slide,-1,1) && range(turn,-180,180) && typeof hold==='boolean' && range(length,.4,1.8) && range(thick,.4,2.5));
+      check(Array.isArray(points) && points.length>0 && points.length<=LIMB_POINTS && points.at(-1)?.at===1);
+      check(points.every((q,k)=>typeof q?.pin==='boolean' && Number.isFinite(q.at) && q.at>=(k ? points[k-1].at : 0)+LIMB_GAP-1e-3));
+      return {seed,id,slide,turn,hold,points:points.map(({at,move,pin})=>({at,move:triple(move,3),pin})),length,thick};
     });
   }
   function cutList(list){

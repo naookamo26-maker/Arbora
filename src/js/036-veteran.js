@@ -123,6 +123,24 @@ function witherLimbs(T,p){
   for(const [i,year] of T.deadWood) T.deadWear.set(i,smooth(p.age-year,0,7));
 }
 
+// 上に茂みのない所へ出た枯れ枝は、風で折れて短くなる。長いまま残すと、花や葉の外へ裸の枝が針のように突き出す。
+// 節の数と番号は変えないので、葉と花の付き方は変わらない
+function snapExposed(T){
+  if(!T.deadWood.size) return;
+  const {n,px,py,pz,par}=T, cell=.6, roof=new Map(), crest=new Map(), base=new Int32Array(n);
+  const spot=(i,x=0,z=0)=>(Math.floor(px[i]/cell)+x)*4096+Math.floor(pz[i]/cell)+z;
+  for(let i=1;i<n;i++){
+    if(!T.deadWood.has(i)){ roof.set(spot(i),Math.max(roof.get(spot(i)) ?? 0,py[i])); continue; }
+    const b=base[i]=base[par[i]] || i;
+    if(!(py[crest.get(b)]>=py[i])) crest.set(b,i);
+  }
+  const bare=new Set([...crest].filter(([,c])=>{
+    for(let x=-1;x<=1;x++) for(let z=-1;z<=1;z++) if((roof.get(spot(c,x,z)) ?? 0)>py[c]+.1) return false;
+    return true;
+  }).map(([b])=>b));
+  for(let i=1;i<n;i++) if(bare.has(base[i])) for(const a of [px,py,pz]){ const o=a[par[base[i]]]; a[i]=o+(a[i]-o)*.25; }
+}
+
 // 枯れた側枝の本数（統計の表示用）
 const witheredLimbs=T=>[...T.deadWood||[]].filter(([i])=>i<T.liveNodeCount && !T.deadWood.has(T.par[i])).length;
 
@@ -156,6 +174,7 @@ function agedWood(T,p){
   const deadWood=T.deadWood??=new Map(), deadWear=T.deadWear??=new Map();
   const sites=T.wounds=[];
   T.liveNodeCount=T.n;
+  snapExposed(T);
   if(!rates) return;
   const cuts=T.scars.slice().sort((a,b)=>a.year-b.year || a.id-b.id);
   for(const a of cuts){
