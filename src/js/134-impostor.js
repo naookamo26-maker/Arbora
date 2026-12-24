@@ -254,7 +254,9 @@ function cardPatch(sh){
       diffuseColor.a = cardC.a;
     #endif`);
 }
-const impostorMat = new THREE.MeshStandardMaterial({ alphaTest: CARD.cut, alphaToCoverage: true });
+// 縁は、画素の中の写る割合（alphaToCoverage）でなめらかにする。画面のキャンバスの透明度まで書き換えると縁が白く抜けるので、色だけを書く
+const impostorMat = new THREE.MeshStandardMaterial({ alphaTest: CARD.cut, alphaToCoverage: true, shadowSide: THREE.DoubleSide,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
 impostorMat.onBeforeCompile = sh => {
   Object.assign(sh.uniforms, { uTrans: U.uTrans, uGlow: U.uGlow, uBloom: U.uBloom, uPlain: U.uPlain, uAOs: U.uAOs });
   cardPatch(sh);
