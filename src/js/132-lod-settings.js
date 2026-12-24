@@ -8,7 +8,7 @@ const LOD_STANDARD = [
   { tris: null, screen: .55 }, { tris: 280000, screen: .28 }, { tris: 76000, screen: .12 },
   { tris: 20000, screen: .06 }, { tris: 8000, screen: .035 }, { tris: 3000, screen: .02 }];
 // インポスターで選べる、1辺に並べる向きの数と、色の画像の1辺
-const CARD_GRIDS = [8, 16, 32], CARD_SIZES = [1024, 2048, 4096];
+const CARD_GRIDS = [8, 12, 16, 32], CARD_SIZES = [1024, 2048, 4096];
 // 3枚の画像（法線と mask は1辺が半分）が GPU で使うメモリ。1画素1バイトの圧縮で、ミップマップを含む
 const cardMemory = size => (size * size * 1.5 * 4 / 3 / 1e6).toFixed(1) + 'MB';
 const lodSettings = (() => {
