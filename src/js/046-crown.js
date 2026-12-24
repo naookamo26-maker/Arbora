@@ -457,6 +457,45 @@ function taperCherry(T,amount){
   }
 }
 
+// 桜の老木の側枝を、親の枝の周りへ散らす。重さと光で枝がどれも同じ側へ出て同じ向きに垂れ、櫛の歯のように平行に並ぶため。
+// 側枝ごとに、親の枝を軸に回し、開く角度も少し変える。先に付く枝は、付いている枝と一緒に回る。
+// 向きは節の番号（src）で決めるので、樹齢が進んでも同じ枝は同じ側に残る。回して今より垂れる側へは回さない。
+function fanTwigs(T,amount,seed){
+  if(!amount) return;
+  const {n,px,py,pz,par,dx,dy,dz,cont,rad,src}=T, smooth=THREE.MathUtils.smoothstep;
+  const X=px.slice(), Y=py.slice(), Z=pz.slice(), turn=new Array(n).fill(null), far=Int32Array.from({length:n},(_,i)=>i);
+  for(let i=n-1;i>0;i--) if(cont[par[i]]===i) far[par[i]]=far[i];
+  const v=new THREE.Vector3(), axis=new THREE.Vector3(), side=new THREE.Vector3(), out=new THREE.Vector3(), q0=new THREE.Quaternion();
+  for(let i=1;i<n;i++){
+    const q=par[i], own=cont[q]===i;
+    turn[i]=turn[q];
+    const w=own || !q ? 0 : amount*(1-smooth(rad[i],.06,.12));
+    if(w){
+      const r=rng(seed*29+(src?.[i]??i)*37+11); r();
+      const roll=w*(.45+.75*r())*(r()<.5 ? -1 : 1), open=w*.6*(r()-.4);
+      const o=par[q]>=0 ? par[q] : q;
+      axis.set(px[q]-px[o],py[q]-py[o],pz[q]-pz[o]);
+      side.set(X[far[i]]-X[q],Y[far[i]]-Y[q],Z[far[i]]-Z[q]);
+      if(turn[q]) side.applyQuaternion(turn[q]);
+      if(axis.lengthSq()>1e-8 && side.lengthSq()>1e-6){
+        axis.normalize(); side.normalize();
+        const drop=a=>out.copy(side).applyAxisAngle(axis,a).y;
+        const a=drop(roll)<Math.min(side.y,-.2) ? -roll : roll;
+        q0.setFromAxisAngle(axis,drop(a)<Math.min(side.y,-.2) ? 0 : a);
+        side.applyQuaternion(q0);
+        out.crossVectors(axis,side);
+        if(out.lengthSq()>1e-4) q0.premultiply(new THREE.Quaternion().setFromAxisAngle(out.normalize(),open));
+        turn[i]=turn[q] ? q0.clone().multiply(turn[q]) : q0.clone();
+      }
+    }
+    v.set(X[i]-X[q],Y[i]-Y[q],Z[i]-Z[q]);
+    if(turn[i]) v.applyQuaternion(turn[i]);
+    px[i]=px[q]+v.x; py[i]=py[q]+v.y; pz[i]=pz[q]+v.z;
+    const l=v.length();
+    if(l>1e-6){ dx[i]=v.x/l; dy[i]=v.y/l; dz[i]=v.z/l; }
+  }
+}
+
 // 太い枝が途中で折れ返り、かぎ形や輪になった所を、付け根と先端を結ぶ一つの弧へ寄せる。実物の主枝はほぼまっすぐ立ち上がる。
 // 直線距離に対する道のりが長い枝ほど強く効かせ、もともと素直な枝は動かさない。側枝は付け根と同じだけ動かす。
 // from〜to：道のり÷直線距離がこの範囲で効き始める。amount：寄せる強さ。free：この長さ（親の太さとの比）より先を寄せきる
