@@ -92,7 +92,7 @@ async function rebuild(){
   treePreview.clear();
   shadowDirty = true;
   TC.contacts(tree.contacts);
-  ground.material.userData.soilRadius.value = Math.max(0.35, tree.rad[0]*5.2);
+  groundMat.userData.soilRadius.value = Math.max(0.35, tree.rad[0]*5.2);
   clearMoss();
   if (trunk) { scene.remove(trunk); trunk.geometry.dispose(); }
   trunk = wood; trunk.material = displayedWoodMaterial(geo);   // 準備の間に樹皮の画像が届いていれば反映する
@@ -103,7 +103,7 @@ async function rebuild(){
   const lc = made ? made.leaves.count : 0;
   let top = 0; for (const y of tree.py) top = Math.max(top, y);
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
-  w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w);
+  w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w); backdrop.apply();
   placePerson(tree);
   syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
   petals.reset(leaves, rootSurface(Q));   // 桜の花びら（175-petals.js）
@@ -206,6 +206,7 @@ function busy(on, text){
 }
 let pending = 0, wantFrame = false;
 function schedule(frame){
+  still.close();
   growthShow.changed();   // 成長の再生中に値を変えたら、再生をやめて作り直す
   editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
   if (typeof candidates !== 'undefined') candidates.sync();   // 候補の一覧（165）

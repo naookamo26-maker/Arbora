@@ -6,6 +6,7 @@ function resize(){ const w = Math.max(1, canvas.clientWidth), h = Math.max(1, ca
 new ResizeObserver(() => {
   const s = renderer.getSize(new THREE.Vector2());
   if (s.x === Math.max(1, canvas.clientWidth) && s.y === Math.max(1, canvas.clientHeight)) return;
+  if (still.on) { resize(); still.restart(); return; }   // 静止画は描き直しから
   resize(); renderer.render(scene, camera); if (P.wire) drawWireframe(); invalidate();
 }).observe(canvas); resize();
 let frame = 0, shadowDirty = true;
@@ -66,12 +67,14 @@ function setLowRes(on){
 }
 renderer.setAnimationLoop(t => {
   const dt = Math.min((t - lastTime) / 1000, 0.1); lastTime = t;
+  if (still.step(t)) return;   // 高品質の静止画の間は、風も時間も止める
   const windy = P.windOn && P.wind > 0 && !treePreview.shown && !growthShow.running,   // 簡易表示の木は揺れないので、風のためには描かない
     falling = petals.active();
   if (windy) U.uTime.value += dt;
   controls.update();
   lodView.update();
   updateLeafLod();
+  if (frame % 3 === 0 && backdrop.follow(0.02)) shadowDirty = true;   // スタジオの光は視点に付いてくる
   const now = performance.now(), sig = sigOf(), cd = camDelta(false), changed = sig !== lastSig || cd > 1e-4;
   if (sig !== lastSig || cd > 2e-3) stillSince = now;
   // カメラが止まってしばらくしたら元の解像度に戻して描き直す
