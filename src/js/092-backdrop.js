@@ -5,25 +5,27 @@ const backdrop = (() => {
   const SUN_COLOR = sun.color.clone(), SUN_POWER = sun.intensity;
 
   /* ---------- 光の設定 ----------
-     key：主光源の向き・色・強さ・広がり（度）。fill：花や葉を透けて回り込む光の強さ。radiance(d)：向き d から来る光（主光源を除く。「光の強さ」を掛ける前の値）。
+     key：主光源の向き・色・強さ・広がり（度）。radiance(d)：向き d から来る光（主光源を除く。「光の強さ」を掛ける前の値）。
+     trans・bounce：静止画で、光の側から花や葉を透ける量と、枝葉の中で散った光（174）を足す量。
      studio は写真のスタジオのように、光の向きをカメラに合わせる */
-  const FLOOR = color(0.41, 0.39, 0.36);   // 床の反射率
+  const EXPOSURE = 1.25, FLOOR = color(0.41, 0.39, 0.36);   // 床の反射率
   const SETUPS = {
     studio(view){
       const right = V().crossVectors(UP, view), rim = V().addScaledVector(right, 0.9).addScaledVector(UP, 0.35).addScaledVector(view, -0.5).normalize();
       return {
-        fill: 0.13,
-        key: { dir: V().addScaledVector(right, -0.8).addScaledVector(UP, 1).addScaledVector(view, 0.6).normalize(), color: color(1, 0.94, 0.86), intensity: 3.7, spread: 18 },
+        trans: 0.25, bounce: 0.7,
+        key: { dir: V().addScaledVector(right, -0.8).addScaledVector(UP, 1).addScaledVector(view, 0.6).normalize(), color: color(1, 0.92, 0.8), intensity: 4.3, spread: 18 },
         radiance(d){
-          const top = 0.28 + 0.2 * d.y, cool = 1.5 * Math.exp(5 * (d.dot(rim) - 1));
-          return d.y < 0 ? [0.42, 0.40, 0.37] : [top + 0.62 * cool, top * 1.03 + 0.8 * cool, top * 1.08 + cool];
+          // 水平に近い向きには、床から続く明るい壁がある。幹はこの光を横から受ける
+          const top = 0.22 + 0.2 * d.y, low = 0.55 * Math.exp(-5 * Math.max(0, d.y)), cool = 1.5 * Math.exp(5 * (d.dot(rim) - 1));
+          return d.y < 0 ? [0.55, 0.52, 0.47] : [top + low + 0.62 * cool, top * 1.03 + low * 0.95 + 0.8 * cool, top * 1.08 + low * 0.87 + cool];
         },
       };
     },
     sky(){
       const sh = DAYLIGHT[HDRIS[P.hdri] ?? 'builtin'].sh;
       return {
-        fill: 0.3,
+        trans: 0.55, bounce: 1.15,
         key: { dir: SUN_DIR.clone(), color: SUN_COLOR, intensity: SUN_POWER, spread: 1.5 },
         radiance(d){ const b = basis(d); return [0, 1, 2].map(c => Math.max(0, b.reduce((s, v, i) => s + v * sh[3 * i + c], 0))); },
       };
@@ -56,10 +58,10 @@ const backdrop = (() => {
   }
   /* ---------- 無地の背景 ----------
      手前は影の落ちる明るい床で、奥へ行くほど、見上げる角度だけで決まる暗い壁の色へ溶ける */
-  const B = { uNearC: { value: color(0.5, 0.5, 0.5) }, uFarC: { value: color(0.052, 0.058, 0.064) }, uReach: { value: 10 }, uAmbient: { value: 1 } };   // uAmbient：床が受ける環境光。静止画では空の光を影付きで当てるので 0
+  const B = { uNearC: { value: color(0.5, 0.5, 0.5) }, uFarC: { value: color(0.029, 0.033, 0.036) }, uReach: { value: 10 }, uAmbient: { value: 1 } };   // uAmbient：床が受ける環境光。静止画では空の光を影付きで当てるので 0
   const BACKDROP = `uniform vec3 uNearC; uniform vec3 uFarC; uniform float uReach;
     // 木の少し奥の床から上を、暗い壁へ変える。離れて見ても、床と壁の境が線に見えない
-    vec3 backdrop(vec3 d){ float low = clamp(-cameraPosition.y / (length(cameraPosition.xz) + 2.0 * uReach), -0.2, -0.02); return mix(uNearC, uFarC, smoothstep(low, low + 0.26, d.y)); }\n`;
+    vec3 backdrop(vec3 d){ float low = clamp(-cameraPosition.y / (length(cameraPosition.xz) + 2.0 * uReach), -0.2, -0.02); float near = 1.0 - smoothstep(low, low + 0.24, d.y); return mix(uFarC, uNearC, near * near); }\n`;
   const wall = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 24), new THREE.ShaderMaterial({
     uniforms: B, side: THREE.BackSide, depthWrite: false,
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
@@ -94,6 +96,8 @@ const backdrop = (() => {
   }
   // 背景・光・木の大きさのどれかが変わったら呼ぶ
   function apply(){
+    // スタジオは、明るい所をなだらかに抑える変換（AgX）で見せる。花の濃淡と、暗い樹皮の色が両方残る
+    renderer.toneMapping = studio() ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = studio() ? EXPOSURE : 1;
     wall.visible = studio(); ground.material = studio() ? floorMat : groundMat;
     if (tree) { let r = 0; for (let i = 0; i < tree.n; i++) r = Math.max(r, Math.hypot(tree.px[i], tree.pz[i])); B.uReach.value = Math.max(3, r * 1.3); }
     relight();

@@ -1,7 +1,7 @@
 /* ---------- 風（頂点シェーダー） ----------
    幹と主枝の大きくゆっくりした揺れは骨（085-wind-bones.js）が受け持つ。
    ここでは、その上に細い枝と葉を細かく速くそよがせる。葉は InstancedMesh なので、骨の行列もここで読む（aSk.x が骨の番号） */
-const U = { uOpen: { value: 1 }, uTop: { value: 10 }, uBloom: { value: 0 }, uScatter: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 }, uFill: { value: 1 } };
+const U = { uOpen: { value: 1 }, uTop: { value: 10 }, uBloom: { value: 0 }, uScatter: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 }, uFill: { value: 1 }, uBounce: { value: 0 }, uEven: { value: 0 }, uBarkLift: { value: 1 }, uBounceMap: { value: null }, uBounceFrom: { value: new THREE.Vector3() }, uBounceSize: { value: new THREE.Vector3(1, 1, 1) } };
 const setDir = d => { const a = THREE.MathUtils.degToRad(d); U.uDir.value.set(Math.cos(a), 0, Math.sin(a)); }; setDir(P.windDir);
 // 突風の強弱（0.4〜1）。uGust が大きいほど強弱の差が大きい。CPU 側（windGustJS）と同じ式
 const WIND_GUST_GLSL = `float windGust(float t){ float g = 0.5 + 0.5 * sin(t * 0.31) * sin(t * 0.17 + 1.0) + 0.25 * sin(t * 0.53 + 2.0); return 1.0 - uGust * 0.6 * clamp(1.0 - g, 0.0, 1.0); }
@@ -75,6 +75,10 @@ function windPatch(mat, leaf, trans){
       float occ = mix(1.0, vAO, uAOs);
       reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= occ * occ;
       ${trans ? '// 空の光が葉を透けてくる分（逆光側でも葉が真っ黒にならない）。uFill：高品質の静止画では空の光を影付きで当てるので弱める\n      reflectedLight.indirectDiffuse += uFill * uTrans * bloomNear() * material.diffuseColor * mix(mix(0.35 * occ * vec3(0.75,0.95,0.55), (0.32+0.32*occ)*vec3(1.0,0.78,0.94),uBloom), vec3(0.35 * occ), uPlain);' : ''}`);
+    // 高品質の静止画（176）だけ：枝葉の中で散った光（174）を足す
+    if (!mat.isMeshDepthMaterial && !mat.isMeshBasicMaterial) sh.fragmentShader = 'uniform float uBounce; uniform float uEven; uniform float uBarkLift; uniform highp sampler3D uBounceMap; uniform vec3 uBounceFrom; uniform vec3 uBounceSize;\n' + sh.fragmentShader.replace('reflectedLight.indirectDiffuse *= occ;', `reflectedLight.indirectDiffuse *= occ;
+      if (uBounce > 0.0) reflectedLight.indirectDiffuse += uBounce * material.diffuseColor * texture(uBounceMap, (cameraPosition - vViewPosition * mat3(viewMatrix) - uBounceFrom) / uBounceSize).rgb;`)
+      .replace('#include <lights_physical_fragment>', (trans ? '#ifdef USE_INSTANCING_COLOR\n  diffuseColor.rgb *= pow(max(vColor, vec3(0.01)), vec3(-uEven));\n#endif' : 'diffuseColor.rgb *= uBarkLift;') + '\n#include <lights_physical_fragment>');
     if (sh.fragmentShader.includes('uAOs') || trans) sh.fragmentShader = 'uniform float uAOs;\n' + (trans ? 'varying vec4 vAC;\n#define vAO vAC.x\n' : 'varying float vAO;\n') + sh.fragmentShader;
   };
   mat.customProgramCacheKey = () => (leaf ? 'wind-leaf' : 'wind') + (trans ? '-trans' : '');

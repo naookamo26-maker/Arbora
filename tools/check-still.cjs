@@ -7,11 +7,13 @@ const swap = (s, a, b) => { assert.equal(s.split(a).length, 2, '差し込む場�
   page = swap(page, 'SAMPLES = 256', 'SAMPLES = 8');
   page = swap(page, 'editHistory.start();', `P.age = 9;
     window.__still = { still, leaves: () => leafChunks.map(m => m.userData.lod), ready: () => !!trunk?.visible && !$('busy').classList.contains('on'),
+      // 枝葉の中の照り返し（174）が全部の格子で正しい数になり、使われているか。返すのは、いちばん明るい格子の [赤, 緑, 青]
+      bounce: () => { const d = U.uBounceMap.value.image.data, top = [0, 0, 0]; for (let i = 0; i < d.length; i++) { const v = THREE.DataUtils.fromHalfFloat(d[i]); if (!(v >= 0 && v < 100)) return null; if (i % 4 < 3) top[i % 4] = Math.max(top[i % 4], v); } return U.uBounce.value > 0 ? top : null; },
       eye: () => camera.position.toArray(), backdrop: () => backdrop.studio() ? 'studio' : 'sky',
       // 木の骨格が、画面の左右と上、下の操作欄の内側に全部入っているか
       fits: () => { camera.updateMatrixWorld(); const v = new THREE.Vector3(), low = $('stillbar').hidden ? innerHeight : $('stillbar').getBoundingClientRect().top, c = canvas.getBoundingClientRect();
         for (let i = 0; i < tree.n; i++) { v.set(tree.px[i], tree.py[i], tree.pz[i]).project(camera); const y = c.top + (1 - v.y) / 2 * c.height; if (Math.abs(v.x) > 1 || v.y > 1 || y > low) return false; } return true; },
-      state: () => JSON.stringify([sun.position, sun.color, sun.intensity, sun.castShadow, hemi.intensity, envProbe, ground.material.uuid, ground.material.color, person.visible, petals.active(), scene.children.length, U.uClump.value, U.uFill.value, leafShadow, scene.background?.uuid, renderer.getClearAlpha(), renderer.autoClear, camera.view?.enabled ?? false, canvas.clientWidth]) };`);
+      state: () => JSON.stringify([sun.position, sun.color, sun.intensity, sun.castShadow, hemi.intensity, envProbe, ground.material.uuid, ground.material.color, person.visible, petals.active(), scene.children.length, U.uClump.value, U.uFill.value, leafShadow, U.uTrans.value, U.uBounce.value, U.uBounceMap.value, U.uEven.value, U.uBarkLift.value, renderer.toneMapping, scene.background?.uuid, renderer.getClearAlpha(), renderer.autoClear, camera.view?.enabled ?? false, canvas.clientWidth]) };`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arbora-still-')), file = path.join(dir, 'still.html');
   fs.writeFileSync(file, page);
   const { browser } = await launch(), errors = [];
@@ -28,6 +30,8 @@ const swap = (s, a, b) => { assert.equal(s.split(a).length, 2, '差し込む場�
       await p.selectOption('#stillscene', scene);
       await until(() => __still.still.progress === 1);
       assert.ok(await p.evaluate(() => __still.leaves().every(l => l === 0)), 'いちばん細かい葉');
+      const light = await p.evaluate(() => __still.bounce());
+      assert.ok(light && light.every(v => v > 0.01), '枝葉の中の照り返し: ' + light);
       assert.equal(await p.textContent('#stillstate'), '仕上がりました');
       if (scene === 'studio') {   // 光を変えると描き直し、終わったら画像の大きさどおりに保存できる
         await p.selectOption('#stillsize', '3840');

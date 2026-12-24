@@ -2,7 +2,8 @@
    カメラが止まっている間、光の向きと画素の中の位置を少しずつ変えた絵を何枚も描き、平均して1枚に仕上げる。
    ・葉と花は距離に関係なく、いちばん細かい形（110 の0段目）で描く。スマホは GPU の上限があるので、ふだんの細かさのまま重ねる
    ・主光源は面の広い光として向きを散らし、空や部屋から来る光（radiance）も、明るい向きほど多く選んで1枚ごとに影付きで当てる。
-     平均すると、柔らかい影と、花の奥や枝の内側の濃淡になる。計算しないのは照り返しだけで、弱い環境光で補う
+     平均すると、柔らかい影と、花の奥や枝の内側の濃淡になる。
+   ・葉から葉へ散る照り返しは、粗い格子で1回だけ求めて足す（174）
    ・1枚が重いときは葉を何コマかに分けて描き、画面の操作を止めない
    カメラを動かしている間は、同じ光をふだんの描き方（環境光＋影1つ）で見せる。設定は保存しない */
 const still = (() => {
@@ -56,6 +57,8 @@ const still = (() => {
   }
 
   /* ---------- 進行 ---------- */
+  const BARK_LIFT = 1.3;   // 樹皮の画像は溝の陰まで描き込んであり、影を正しく当てると暗く沈む分を戻す。書き出す画像は変えない
+  let lit = 0;   // 照り返しの計算（174）。0：まだ、1：計算中、2：できた
   let on = false, saved = null, n = 0, part = 0, parts = [], movedAt = 0, total = SAMPLES, load = 3e6, lastStep = 0;
   const seenCam = new THREE.Matrix4(), lastProj = new THREE.Matrix4();
   const ready = () => !!tree && !!trunk?.visible && !growthShow.running && !treePreview.shown && !$('busy').classList.contains('on');
@@ -66,12 +69,12 @@ const still = (() => {
     restart();
   }
   const grassColor = k => groundMat.color.setScalar(k);
-  function restart(){ n = part = 0; parts = []; movedAt = performance.now(); paint(); }
+  function restart(){ n = part = 0; lit = 0; parts = []; movedAt = performance.now(); paint(); }
 
   // 動かしている間の絵：ふだんの細かさで、環境光と影1つ
   function draft(){
     if (!backdrop.follow()) aimSun(backdrop.light.key.dir);
-    dome.intensity = 0; envProbe.intensity = backdrop.gain; backdrop.ambient.value = 1; U.uFill.value = 1; U.uClump.value = saved.clump; setLeafShadow(LOD_SHADOW);
+    dome.intensity = 0; envProbe.intensity = backdrop.gain; backdrop.ambient.value = 1; U.uFill.value = 1; U.uTrans.value = saved.trans; U.uBounce.value = U.uEven.value = 0; U.uBarkLift.value = 1; U.uClump.value = saved.clump; setLeafShadow(LOD_SHADOW);
     updateLeafLod();
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
@@ -84,7 +87,7 @@ const still = (() => {
         const w = S.size ? S.size : 0, buf = renderer.getDrawingBufferSize(new THREE.Vector2()), k = w ? Math.min(w, renderer.capabilities.maxTextureSize) / Math.max(buf.x, buf.y) : 1;
         targets(Math.round(buf.x * k), Math.round(buf.y * k));
         backdrop.follow();
-        U.uClump.value = 0; U.uFill.value = backdrop.light.fill; envProbe.intensity = 0.18 * backdrop.gain; backdrop.ambient.value = 0;
+        U.uClump.value = 0; U.uFill.value = 0; U.uTrans.value = backdrop.light.trans; U.uBounce.value = backdrop.light.bounce; U.uEven.value = P.species === 'サクラ' && P.blossom ? 0.8 : 0; U.uBarkLift.value = BARK_LIFT; envProbe.intensity = 0; backdrop.ambient.value = 0;
         if (all && leaves) {
           closeUp.visible = false; U.uNear.value = 0;
           for (const m of leafChunks) { m.userData.lod = 0; m.onAfterShadow(); }
@@ -133,6 +136,10 @@ const still = (() => {
     if (cam) { seenCam.copy(camera.matrixWorld); lastProj.copy(camera.projectionMatrix); restart(); }
     if (cam || moving || performance.now() - movedAt < 180) { if (n === 0) draft(); lastStep = 0; return true; }
     if (n >= total) return true;
+    if (lit < 2) {
+      if (!lit) { lit = 1; backdrop.follow(); bounce.update(tree, leaves, backdrop.light, backdrop.gain).then(ok => { if (ok && on && lit === 1) lit = 2; }, e => { console.error(e); lit = 2; }); }
+      return true;
+    }
     // 画面の操作が重くならないよう、1コマに描く量を直前の間隔に合わせる
     if (lastStep) { const gap = now - lastStep; if (gap > 90) load = Math.max(1e6, load * 0.7); else if (gap < 40) load = Math.min(3e7, load * 1.25); }
     lastStep = now;
@@ -163,7 +170,7 @@ const still = (() => {
     if (on) return;
     if (!ready()) { $('msg').textContent = '木ができてから、もう一度押してください'; return; }
     modeler.close(); askDownloads();
-    saved = { clump: U.uClump.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };
+    saved = { clump: U.uClump.value, trans: U.uTrans.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };
     setLowRes(false); setFaceOffset(false);
     person.visible = false; sun.castShadow = true;
     dome.target.position.copy(sun.target.position); dome.shadow.camera.copy(sun.shadow.camera);
@@ -183,7 +190,7 @@ const still = (() => {
     scene.remove(dome, dome.target); freeTargets();
     grassColor(1); person.visible = saved.person; sun.castShadow = saved.shadow;
     backdrop.turn = 0; backdrop.ambient.value = 1; backdrop.apply();
-    U.uClump.value = saved.clump; U.uFill.value = 1; setLeafShadow(LOD_SHADOW);
+    U.uClump.value = saved.clump; U.uFill.value = 1; U.uTrans.value = saved.trans; bounce.free(); setLeafShadow(LOD_SHADOW);
     document.body.classList.remove('still'); resize();
     dolly(1 / saved.scale);
     if (UI.current === 'shape') modeler.open();
