@@ -66,7 +66,7 @@ function setLowRes(on){
 }
 renderer.setAnimationLoop(t => {
   const dt = Math.min((t - lastTime) / 1000, 0.1); lastTime = t;
-  const windy = P.windOn && P.wind > 0 && !treePreview.shown,   // 簡易表示の木は揺れないので、風のためには描かない
+  const windy = P.windOn && P.wind > 0 && !treePreview.shown && !growthShow.running,   // 簡易表示の木は揺れないので、風のためには描かない
     falling = petals.active();
   if (windy) U.uTime.value += dt;
   controls.update();
