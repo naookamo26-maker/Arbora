@@ -142,7 +142,7 @@ function leafMatrices(tree, p, density=false){
     n.set(0,1,0); if (Math.abs(t.y) > 0.9) n.set(1,0,0);
     n.crossVectors(n, t).normalize(); b.crossVectors(t, n);
     const lone=mass && !T.kids[i].length && T.rad[i]<.02;   // 塊の外に残した枝先にも花束を1つ付ける
-    const raw=Math.max(lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i))*gainOf(i);
+    const gain=gainOf(i), raw=Math.max(lone && gain>.5 ? 1 : 0,Math.max(lone?1:0,(1-even)*rawOf(i)*perRaw + even*perNode*room(i)*full(i))*gain);
     const per = Math.floor(raw) + (R() < raw % 1 ? 1 : 0);
     for (let m = 0; m < per; m++, k++) {
       const th = k * GOLDEN;
@@ -187,7 +187,8 @@ function leafMatrices(tree, p, density=false){
       // 大きさは実寸のまま。個体差だけを付け、数を減らした分を拡大で補うことはしない
       const sc = (pine ? (0.82+0.16*pineLoad(i)+0.12*apex(i))*pineFull : 1) * (blooming ? BLOOM_UNIT : p.leafSize) * (blooming ? 0.88 + R() * 0.24 : 0.8 + R() * 0.4);
       const m4 = new THREE.Matrix4().makeBasis(side.clone().multiplyScalar(sc), ax.clone().multiplyScalar(sc), nn.clone().multiplyScalar(sc));
-      const f = R();
+      // 花の付いた枝先は、先端まで花で隠す。節の途中にだけ付くと、残りが針のように出る
+      const f = R() * (blooming && !m && !T.kids[i].length ? .2 : 1);
       if(T.young){
         const q=T.par[i], u=pine ? 0.96*f : f;
         m4.setPosition(T.px[i]*(1-u)+T.px[q]*u,T.py[i]*(1-u)+T.py[q]*u,T.pz[i]*(1-u)+T.pz[q]*u);

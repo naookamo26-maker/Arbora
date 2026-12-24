@@ -113,8 +113,11 @@
   // limbs（主枝）と crown（樹冠の形）は、parts() の番号と変える値だけの短い形でもよい。残りは「変えない」値で補う。
   // swell は全体で1つの倍率、または下からの5段それぞれの倍率でも書ける
   function fillShape(edits){
-    const out={...edits}, still=()=>LIMB_AT.map(()=>[0,0,0]);
-    if(Array.isArray(out.limbs)) out.limbs=out.limbs.map(e=>({seed:P.seed,bend:still(),length:1,thick:1,...e}));
+    const out={...edits};
+    if(Array.isArray(out.limbs)) out.limbs=out.limbs.map(({bend,points,...e})=>{
+      const list=points ?? bend?.map((move,k)=>({at:(k+1)/bend.length,move}));
+      return {...limbBlank(P.seed,e.id),...e,...(list && {points:list.map(q=>({pin:false,move:[0,0,0],...q}))})};
+    });
     if(Array.isArray(out.crown)) out.crown=out.crown.map(e=>{
       const full={...crownBlank(P.seed,e.key ?? 0),...e}, rows=Array.isArray(full.swell)?full.swell:Array(RINGS).fill(full.swell);
       full.swell=rows.map(r=>Array.isArray(r)?r:Array(SIDES).fill(r));
