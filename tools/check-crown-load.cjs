@@ -53,7 +53,7 @@ function collar(roots,load,pineSupport=0,cherryShoulder=0){
     const a=-2*Math.PI*j/seg;
     pos.push(.32*Math.cos(a),v.y,.32*Math.sin(a));
   }
-  formRootCollar({base:0,pts,seg,pineSupport,cherryShoulder},roots,pos,.32,1,load);
+  formRootCollar({base:0,pts,rise:pts.map(v=>v.y),seg,pineSupport,cherryShoulder},roots,pos,.32,1,load);
   return (j,i=7,k=0)=>pos[3*(i*(seg+1)+j)+k];
 }
 const neutral=collar(original,null), biased=collar(supported,long);

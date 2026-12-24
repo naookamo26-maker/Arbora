@@ -29,7 +29,7 @@ function section(angles,lean=0){
     const a=-2*Math.PI*j/seg;
     pos.push(p.x+Math.cos(a),p.y,Math.sin(a));
   }
-  const grid={pts,seg,base:0};
+  const grid={pts,rise:pts.map(p=>p.y),seg,base:0};
   formRootCollar(grid,roots,pos,1,1);
   const shared=grid.collar.sectors.flatMap(s=>s.ring);
   assert.equal(new Set(shared).size,16*roots.length);
