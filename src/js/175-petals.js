@@ -43,11 +43,11 @@ const petals = (() => {
   const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N), gy = new Float32Array(N);
   const fall = new Float32Array(N), ph = new Float32Array(N), spin = new Float32Array(N), life = new Float32Array(N), st = new Uint8Array(N);
   const rot = Array.from({ length: N }, () => new THREE.Quaternion()), axis = Array.from({ length: N }, () => new THREE.Vector3());
-  let sources = null, surface = null, R = rng(1), clock = 0;
+  let veiled = false, sources = null, surface = null, R = rng(1), clock = 0;
   const q = new THREE.Quaternion(), m = new THREE.Matrix4(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3();
   const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const groundAt = (x, z) => surface ? (surface.height?.(x, z) ?? surface.groundY) : 0;
-  const active = () => P.petals && P.leaves && P.species === 'サクラ' && P.blossom && !!sources && !!trunk?.visible;   // 簡易表示と成長の再生の間は散らさない
+  const active = () => !veiled && P.petals && P.leaves && P.species === 'サクラ' && P.blossom && !!sources && !!trunk?.visible;   // 簡易表示と成長の再生の間は散らさない
 
   // 花房の位置から1枚出す。y を渡したときは、その高さから落ち始める（最初の一画面を埋めるため）
   function spawn(i, y) {
@@ -114,5 +114,7 @@ const petals = (() => {
     }
     mesh.instanceMatrix.needsUpdate = true;
   }
-  return { reset, sync, update, active, recolor };
+  // 高品質の静止画（176）で、無地の背景の間だけ隠す
+  function veil(on) { veiled = on; sync(); }
+  return { reset, sync, veil, update, active, recolor };
 })();

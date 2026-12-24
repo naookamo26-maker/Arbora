@@ -206,6 +206,7 @@ function busy(on, text){
 }
 let pending = 0, wantFrame = false;
 function schedule(frame){
+  still.close();
   growthShow.changed();   // 成長の再生中に値を変えたら、再生をやめて作り直す
   editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
   if (typeof candidates !== 'undefined') candidates.sync();   // 候補の一覧（165）

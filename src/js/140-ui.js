@@ -60,7 +60,7 @@ const UI=(()=>{
   $('sheetbtn').onclick=()=>sheet(inspector.classList.contains('closed'));
   // スマホでは、シートの高さだけ3Dビューを縮めて、木がシートに隠れないようにする
   new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet',isMobile()?inspector.offsetHeight+'px':'0px')).observe(inspector);
-  return {mode,setMode,sheet,start(){ ready=true; }};
+  return {mode,setMode,sheet,start(){ ready=true; },get current(){ return current?.id; }};
 })();
 
 function refresh(){

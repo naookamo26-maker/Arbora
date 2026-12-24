@@ -53,6 +53,16 @@
   <button data-view="side" title="横から見る">側面</button>
   <button data-view="top" title="真上から見る">上面</button>
   <button data-view="up" title="木の下から見上げる">見上げ</button>
+  <button id="stillopen" title="今の視点を、いちばん細かい花・葉と柔らかい光で時間をかけて描く">高品質</button>
+</div>
+
+<div id="stillbar" role="group" aria-label="高品質の静止画" hidden>
+  <output id="stillstate"></output>
+  <label><span>背景</span><select id="stillscene"><option value="studio">スタジオ</option><option value="sky">空と地面</option></select></label>
+  <label><span>光の向き</span><input id="stillturn" type="range" min="-180" max="180" step="5" value="0"></label>
+  <label class="pc-only"><span>大きさ</span><select id="stillsize"><option value="0">画面と同じ</option><option value="3840">4K（長辺3840px）</option></select></label>
+  <button id="stillsave" type="button" class="main pc-only">画像を保存</button>
+  <button id="stillclose" type="button">閉じる</button>
 </div>
 
 <button id="cutline" type="button" class="main" hidden></button>
@@ -121,6 +131,8 @@
   <p>「全体」では木全体を曲げ、「幹と主枝」「その先の枝」では1本ずつ直します。幹は地面から分かれ目までを直せます。押して選び、丸い点をドラッグして動かします。枝の付け根の青い点は、引くと青く光る幹や枝へ移せます。「枝を足す」を押してから幹や枝の上を押すと、枝が増えます。点を押すと、その点の太さと角ばりを変えられます。「点を足す」を押してから枝の上を押すと、そこに点が増えます。「固定する」を押した点は、ほかの点を動かしても動きません。「切る」では、太い枝を押すとその場所で切れます。「線で切る」を押してから線を引くと、線に重なった太い枝がまとめて切れます。切り口の点を押して選ぶと、切ってからの年数を変えて新しい枝を芽吹かせたり、枝を元に戻したりできます。樹冠は葉全体を包む縦と横の線を引いて、ふくらみと高さを変えます。点や線のない所をドラッグすると視点が回ります。</p>
   <h3>視点の操作</h3>
   <p>マウスは左ドラッグで回転、中ドラッグ（またはShift＋左ドラッグ）で移動、ホイールか右ドラッグでカーソルの位置へズーム。タッチは1本指で回転、2本指で移動とズーム。画面上の「全体・正面・側面・上面・見上げ」で視点を切り替えます。</p>
+  <h3>高品質の静止画</h3>
+  <p>「高品質」を押すと、今の視点の木を、いちばん細かい花・葉と柔らかい影で描きます。カメラを止めている間に少しずつ仕上がり、動かすと描き直します。背景と光の向きを選べ、PCでは画像を保存できます。スマホでは花・葉の細かさを抑えて描きます。</p>
   <h3>素材</h3>
   <p>空・葉・花などは画像素材を使用し、背景と照明は別々に扱います。</p>
   <form method="dialog"><button class="main">閉じる</button></form>

@@ -17,7 +17,7 @@ controls.zoomToCursor = true;
 canvas.addEventListener('pointerdown', e => { controls.zoomToCursor = e.pointerType !== 'touch'; }, true);
 canvas.addEventListener('wheel', () => { controls.zoomToCursor = true; }, { capture: true, passive: true });
 canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // 中ボタンの自動スクロールを止める
-const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6f8f45, 0.15); scene.add(hemi);
+const HEMI = 0.15, hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6f8f45, HEMI); scene.add(hemi);
 // 環境光：空の画像から求めた球面調和（9個の係数）のライトプローブ。画素ごとに環境マップを読むより軽い。
 // 係数は tools/make-daylight.cjs で求めてあり（090-daylight.js の DAYLIGHT）、起動した最初のコマから正しい明るさになる
 // file：背景に出す画像。gain：背景の明るさ（表示だけで、木を照らす光には影響しない）

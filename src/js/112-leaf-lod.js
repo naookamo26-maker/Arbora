@@ -10,6 +10,8 @@ let leafChunks = [];
 const leafView = { level: -1 };   // -1：距離で自動。2〜4：書き出しと同じ段に固定（環境 → 表示）
 const LOD_PX = [16, 9, 3, 0.9];   // 葉・花がこの画素数より大きく見えるときに 0・1・2・3 段目を使う
 const LOD_SHADOW = 2;
+let leafShadow = LOD_SHADOW;           // 影に使う段。高品質の静止画（176）だけが変える
+const setLeafShadow = level => { leafShadow = level; };
 const CHUNK_MAX = 600;            // 1区画に入れる小枝の数の上限
 const CLOSE_SHARE = 0.35;         // 三角形の予算のうち、手元の小枝（0段目）に使ってよい割合
 const lodBudget = () => isMobile() ? 0.9e6 : 1.4e6;
@@ -71,7 +73,7 @@ function clearLeafChunks(){ for (const m of leafChunks) { scene.remove(m); m.geo
 }
 // 表示する区画と手元用のメッシュを作る。まだ画面には出さない（showLeaves が出す）
 async function buildLeafChunks(leaves, ranges){
-  const g = leaves.geometry, lods = g.userData.lods, sh = lods[LOD_SHADOW], attrs = Object.entries(g.attributes), chunks = [];
+  const g = leaves.geometry, lods = g.userData.lods, attrs = Object.entries(g.attributes), chunks = [];
   for (const [o, c] of ranges) {
     const part = a => new THREE.InstancedBufferAttribute(a.array.slice(o * a.itemSize, (o + c) * a.itemSize), a.itemSize);
     const cg = new THREE.BufferGeometry();
@@ -79,8 +81,8 @@ async function buildLeafChunks(leaves, ranges){
     const m = new THREE.InstancedMesh(cg, leaves.material, c);
     m.instanceMatrix = part(leaves.instanceMatrix); m.instanceColor = part(leaves.instanceColor);
     m.castShadow = m.receiveShadow = true; m.customDepthMaterial = leaves.customDepthMaterial;
-    m.onBeforeShadow = () => cg.setDrawRange(sh.start, sh.count);
-    m.onAfterShadow = () => { const l = lods[m.userData.lod]; cg.setDrawRange(l.start, l.count); };
+    m.onBeforeShadow = () => { const l = lods[leafShadow]; cg.setDrawRange(l.start, l.count); };
+    m.onAfterShadow = () => { const l = lods[m.userData.lod]; cg.setDrawRange(l.start, m.userData.skip ? 0 : l.count); };   // skip：影だけ落とす（176）
     m.userData = { off: o, lod: 3 }; m.onAfterShadow();
     m.computeBoundingSphere(); m.boundingSphere.radius += 0.6;   // 風で動く分の余裕
     chunks.push(m); await breathe();
