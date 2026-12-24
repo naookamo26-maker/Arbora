@@ -1,98 +1,149 @@
 /* ---------- 書き出す形の用意 ----------
    葉・花：形（110 の5段階）と量を別々に選ぶ。画面で見える形は、どれも同じ形で書き出せる。
-   木部：画面と同じ形か、骨格から作る細い角柱（簡略）。画面と同じ形のときは、根を地表から選んだ深さまで残す（地面の起伏に沿って測る）。 */
-// 残す三角形だけの木部を作る。使わない頂点を詰め、UVの切れ目（seamSources）の対応も付け直す
-function woodSubset(geo, keep){
-  const ix = geo.index.array, { position, normal, uv } = geo.attributes, J = geo.userData.junctions;
-  const seams = J?.seamSources, base = seams ? J.controlPoints : position.count;
-  const points = new Map(), copies = new Map(), corners = [], ends = geo.groups.map(() => 0);
-  for (let i = 0; i < ix.length; i += 3) if (keep(ix[i], ix[i + 1], ix[i + 2])) for (let k = 0; k < 3; k++) {
-    const v = ix[i + k], q = v < base ? v : seams[v - base];
-    if (!points.has(q)) points.set(q, points.size);
-    if (v >= base && !copies.has(v)) copies.set(v, copies.size);
-    corners.push(v);
-    if (!k) geo.groups.forEach((s, j) => { if (i >= s.start && i < s.start + s.count) ends[j] += 3; });
-  }
-  const from = [...points.keys(), ...copies.keys()], n = points.size, g = new THREE.BufferGeometry();
-  const pick = a => { const out = new Float32Array(from.length * a.itemSize); from.forEach((v, i) => { for (let c = 0; c < a.itemSize; c++) out[i * a.itemSize + c] = a.array[v * a.itemSize + c]; }); return new THREE.BufferAttribute(out, a.itemSize); };
-  g.setAttribute('position', pick(position)); g.setAttribute('normal', pick(normal)); g.setAttribute('uv', pick(uv));
-  g.setIndex(corners.map(v => v < base ? points.get(v) : n + copies.get(v)));
-  // 樹皮の段階の分かれ目を引き継ぐ（面の順番は変わらない）
-  ends.reduce((start, count, j) => { if (count) g.addGroup(start, count, geo.groups[j].materialIndex); return start + count; }, 0);
-  if (seams) g.userData.junctions = { controlPoints: n, seamSources: Int32Array.from(copies.keys(), v => points.get(seams[v - base])) };
-  return g;
-}
-// 遠景用の木部。幹と枝の節をつないだ角柱で、太いほど面を増やす。葉に隠れる細い枝先は省く。
-// UVは面ごとに樹皮の実寸の幅で切り出し、上（+V）を枝の先へそろえる
-function farWood(T, species, age){
-  const grades = barkNodeGrades(T, { species, age }), stages = [0, 1, 2, 3].map(() => ({ pos: [], nor: [], uv: [] })), name = BARK2_OF[species], tileW = barkImageTile(name), R = rng(97);
-  const at = i => new THREE.Vector3(T.px[i], T.py[i], T.pz[i]);
-  const radius = i => T.rad[i] * (1 + 1.1 * Math.exp(-Math.max(0, T.py[i]) / (2.2 * T.rad[0])) * (T.rad[i] > T.rad[0] * 0.6 ? 1 : 0));
-  const patch = (w, h) => { const u = R(), v = R(); return [u, v, u + w / tileW, v + h / tileW]; };   // 幅 w・高さ h（m）の面に貼る UV の範囲
-  for (let s = 0; s < T.n; s++) {
-    const q = T.par[s];
-    if (s && T.cont[q] === s || T.rad[s] < 0.018) continue;   // 枝の始まりだけから、続きの節をたどる
-    const line = s ? [[at(q), Math.min(T.rad[q], T.rad[s] * 1.15), grades[q]]] : [[at(0).setY(-0.25), radius(0) * 1.1, grades[0]]];
-    for (let i = s; i >= 0 && T.rad[i] > 0.008; i = T.cont[i]) line.push([at(i), radius(i), grades[i]]);
-    // ほぼまっすぐな区間の節を省く
-    const path = [line[0]];
-    for (let i = 1; i < line.length; i++) {
-      const a = path.at(-1), b = line[i], c = line[i + 1];
-      if (c && a[0].distanceTo(b[0]) < 1.6) {
-        const t = a[0].distanceTo(b[0]) / Math.max(1e-6, a[0].distanceTo(c[0]));
-        if (new THREE.Vector3().lerpVectors(a[0], c[0], Math.min(1, t)).distanceTo(b[0]) < 0.35 * b[1] && Math.abs(a[1] - b[1]) < 0.3 * a[1]) continue;
-      }
-      if (a[0].distanceTo(b[0]) > 1e-4) path.push(b);
-    }
-    if (path.length < 2) continue;
-    const sides = path[1][1] > 0.12 ? 8 : path[1][1] > 0.05 ? 5 : 3;
-    let x = null; const rings = path.map(([p, r], i) => {
-      const d = new THREE.Vector3().subVectors(path[Math.min(i + 1, path.length - 1)][0], path[Math.max(0, i - 1)][0]).normalize();
-      x ??= new THREE.Vector3(0, 0, 1).addScaledVector(d, -d.z).lengthSq() > 0.01 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
-      x = x.clone().addScaledVector(d, -x.dot(d)).normalize();
-      const y = new THREE.Vector3().crossVectors(d, x);
-      return Array.from({ length: sides + 1 }, (_, k) => { const a = k / sides * 2 * Math.PI, n = x.clone().multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a)); return { n, p: p.clone().addScaledVector(n, r) }; });
-    });
-    for (let i = 1; i < rings.length; i++) for (let k = 0; k < sides; k++) {
-      const a = rings[i - 1][k], b = rings[i - 1][k + 1], c = rings[i][k + 1], e = rings[i][k];
-      const { pos, nor, uv } = stages[barkStage(path[i][2])];   // 樹皮の段階
-      const [u0, v0, u1, v1] = patch(a.p.distanceTo(b.p), a.p.distanceTo(e.p));
-      for (const [o, u, v] of [[a, u0, v0], [b, u1, v0], [c, u1, v1], [a, u0, v0], [c, u1, v1], [e, u0, v1]]) { pos.push(...o.p); nor.push(...o.n); uv.push(u, v); }
-    }
-  }
-  const g = new THREE.BufferGeometry(), all = k => new THREE.Float32BufferAttribute(stages.flatMap(s => s[k]), k === 'uv' ? 2 : 3);
-  g.setAttribute('position', all('pos')); g.setAttribute('normal', all('nor')); g.setAttribute('uv', all('uv'));
-  stages.reduce((start, s, k) => { const n = s.pos.length / 3; if (n) g.addGroup(start, n, k); return start + n; }, 0);
-  return g;
-}
+   木部：画面と同じ形か、面を減らした形（133-lod.js の LOD2）。画面と同じ形のときは、根を地表から選んだ深さまで残す（地面の起伏に沿って測る）。
+   LOD をまとめて書き出すときは、画面で確かめられる段（133・134）と同じ形を、段ごとに用意する。 */
 // 根を残す深さ（m）。傾いた地面や掘り下げた所に置いても根が途切れて見えないよう、標準は少し地中まで残す
 const ROOT_DEPTHS = { '地表まで': 0.06, '30cm下まで（標準）': 0.3, '1m下まで': 1, 'すべて': Infinity };
 const EXPORT_AMOUNTS = { 'すべて': 1, '70%': 0.7, '50%': 0.5, '30%': 0.3, '15%': 0.15, '5%': 0.05 };
-const EXPORT_WOODS = { '画面と同じ': false, '簡略（遠くに置く木）': true };
+const EXPORT_WOODS = { '画面と同じ': false, '面を減らす（遠くに置く木）': true };
 // 葉・花の形の名前。段の番号は 110-leaf-shapes.js と同じ
 const exportShapes = bloom => Object.fromEntries((bloom
   ? ['丸い花びら（花びら1枚が12面）', '◇の花びら（花びら1枚が2面）', '花1輪を1面', '花2輪を1面', '花5輪を1面']
   : ['葉の輪郭まで（一番細かい）', '葉1枚の形', '中くらい', '粗い', '一番粗い']).map((name, i) => [name, i]));
 const EXPORT_MAX = 15e6;   // これより多い三角形は、ブラウザのメモリに収まらないおそれがあるので書き出さない
-// level：葉・花の形の段。amount：残す小枝の割合。far：木部を簡略にするか。depth：残す根の深さ
-function exportParts({ level, amount = 1, far = false, depth }){
-  const geo = trunk.geometry, leaves = finishedLeaves();
-  let wood = geo, moss = far ? null : mossMesh;
-  if (far) wood = farWood(tree, P.species, P.age);
-  else if (depth < Infinity) {
-    const soil = rootSurface(derive(P)), y = geo.attributes.position, deep = v => y.getY(v) < (soil.height?.(y.getX(v), y.getZ(v)) ?? soil.groundY) - depth;
-    wood = woodSubset(geo, (a, b, c) => !(deep(a) && deep(b) && deep(c)));
+// 花は小枝ごとの色（日なたの白と、塊の奥の赤みのある陰）を4段の濃淡にまとめて書き出す。段どうしで同じ画像を使えるよう、木全体で決める
+function bloomTones(leaves){
+  if (P.species !== 'サクラ' || !P.blossom || !leaves.instanceColor) return null;
+  const C = leaves.instanceColor.array, n = leaves.count, order = Array.from({ length: n }, (_, k) => k).sort((a, b) => C[3*a+1] - C[3*b+1]), sums = Array.from({ length: 4 }, () => [0, 0, 0, 0]), of = new Uint8Array(n);
+  order.forEach((k, j) => { const t = Math.min(3, Math.floor(4 * j / n)), s = sums[t]; of[k] = t; s[3]++; for (let c = 0; c < 3; c++) s[c] += C[3*k+c]; });
+  return { of, colors: sums.map(s => new THREE.Color(s[0] / (s[3] || 1), s[1] / (s[3] || 1), s[2] / (s[3] || 1))) };
+}
+// 選んだ小枝（133 の pickSprigs）を、1つのメッシュとして書き出せる形にする
+function exportCanopy(leaves, pick, tones){
+  if (!pick.ids.length) return null;
+  return { isInstancedMesh: true, count: pick.ids.length, geometry: sprigLod(leaves.geometry, pick.level), getMatrixAt: (i, m) => sprigMatrix(leaves, pick, i, m),
+    ...(tones && { tones: Uint8Array.from(pick.ids, i => tones.of[i]), toneColors: tones.colors }) };
+}
+const exportWood = (geo, depth) => depth < Infinity ? pickWood(geo, woodAbove(geo, depth)) : geo;
+const countParts = parts => parts.reduce((s, { source: g }) => s + triangleCount(g.geometry) * (g.isInstancedMesh ? g.count : 1), 0);
+// level：葉・花の形の段。amount：残す小枝の割合。far：木部の面を減らすか。depth：残す根の深さ
+async function exportParts({ level, amount = 1, far = false, depth }){
+  const leaves = P.leaves ? finishedLeaves() : null, moss = far ? null : mossMesh;
+  const wood = far ? (await lodWood.get())?.[1] : exportWood(trunk.geometry, depth);
+  if (!wood) throw Error('木が作り直されました。もう一度書き出してください。');
+  const canopy = leaves && exportCanopy(leaves, pickSprigs(leaves, level, amount), bloomTones(leaves));
+  return { wood: { geometry: wood }, canopy, moss, counts: { wood: triangleCount(wood), canopy: canopy ? triangleCount(canopy.geometry) * canopy.count : 0, moss: moss ? triangleCount(moss.geometry) : 0 } };
+}
+// LOD の全部の段。近くの段から順に { name, parts:[{source, mats}], screen, triangles }
+async function exportLods({ level, depth }, progress = () => {}){
+  const about = trunk, leaves = P.leaves ? finishedLeaves() : null, tones = leaves && bloomTones(leaves), foliage = P.species === 'サクラ' && P.blossom ? 'Blossoms' : 'Leaves';
+  progress('LODモデルを作っています'); const woods = await lodWood.get();
+  progress('LODモデルを作っています'); const card = woods && await impostor.get();
+  if (!card || about !== trunk) throw Error('木が作り直されました。もう一度書き出してください。');
+  return LOD_STEPS.map((step, i) => {
+    const parts = [];
+    if (!step.screen) parts.push({ source: { geometry: card.geometry }, mats: ['Impostor'] });
+    else {
+      parts.push({ source: { geometry: i ? woods[i - 1] : exportWood(trunk.geometry, depth) }, mats: [...FBX_BARKS, ...FBX_MOSS] });
+      if (!i && mossMesh) parts.push({ source: { geometry: mossMesh.geometry }, mats: FBX_MOSS });
+      const canopy = leaves && exportCanopy(leaves, i ? sprigsFor(leaves, step) : pickSprigs(leaves, level, 1), tones);
+      if (canopy) parts.push({ source: canopy, mats: [foliage] });
+    }
+    return { name: step.name, screen: step.screen, parts, triangles: countParts(parts) };
+  });
+}
+/* 画素から PNG を作る。canvas を通すと、透明な所の色（134 の bleed で広げた色）が失われるので、自分で書く */
+const crcTable = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ n >>> 1 : n >>> 1; return n; });
+async function encodePNG(size, channels, at){
+  // 画像の上端から並べる（元のデータは下端から）。1行ごとの先頭の 0 は「前処理なし」
+  const raw = new Uint8Array(size * (size * channels + 1)); let o = 0;
+  for (let y = size - 1; y >= 0; y--) { o++; for (let x = 0; x < size; x++) for (let c = 0; c < channels; c++) raw[o++] = at(4 * (y * size + x), c); }
+  const packed = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const chunk = (type, data) => {
+    const b = new Uint8Array(12 + data.length), v = new DataView(b.buffer); v.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i);
+    b.set(data, 8); let c = ~0; for (let i = 4; i < 8 + data.length; i++) c = crcTable[(c ^ b[i]) & 255] ^ c >>> 8;
+    v.setUint32(8 + data.length, ~c); return b;
+  };
+  const head = new Uint8Array(13), v = new DataView(head.buffer); v.setUint32(0, size); v.setUint32(4, size); head[8] = 8; head[9] = { 1: 0, 3: 2, 4: 6 }[channels];
+  return new Uint8Array(await new Blob([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', head), chunk('IDAT', packed), chunk('IEND', new Uint8Array(0))]).arrayBuffer());
+}
+/* インポスター（134）を、FBX と一緒に ZIP へ入れるファイル { 名前: 中身 }。
+   絵を選んで混ぜる計算は FBX の材質に書けないので、画面と同じ計算（IMPOSTOR_CORE）を HLSL のファイルで添える */
+async function impostorFiles({ size, color, normal, mask, center, radius }){
+  const n = x => x.toFixed(4), map = (channels, data) => encodePNG(size, channels, (o, c) => data[o+c]);
+  const shader = `// Arbora：多方向から焼いた木を、カメラを向く板1枚に映す計算（octahedral impostor）。使い方は「使い方.txt」。
+// この木の値。座標は木の根元が原点、Y が上、右手系、メートル
+#define ARBORA_CENTER float3(${[center.x, center.y, center.z].map(n).join(', ')})
+#define ARBORA_RADIUS ${n(radius)}
+#define ARBORA_CUTOFF ${CARD.cut}
+
+// 画像を読む所。エンジンの書き方に合わせて、先に定義しておけば置き換わる
+#ifndef ARBORA_COLOR
+Texture2D ArboraColor;
+Texture2D ArboraNormal;
+Texture2D ArboraMask;
+SamplerState ArboraSampler;
+#define ARBORA_COLOR(uv, dx, dy) ArboraColor.SampleGrad(ArboraSampler, uv, dx, dy)
+#define ARBORA_NORMAL(uv, dx, dy) ArboraNormal.SampleGrad(ArboraSampler, uv, dx, dy)
+#define ARBORA_MASK(uv, dx, dy) ArboraMask.SampleGrad(ArboraSampler, uv, dx, dy)
+#endif
+${IMPOSTOR_CORE}
+// 頂点：板の UV と、木の座標でのカメラの位置から、頂点の位置を求める。view・from・ray は画素の計算へ渡す
+void ArboraVertex(float2 uv, float3 camera, out float3 position, out float3 view, out float3 from, out float3 ray) {
+  from = (camera - ARBORA_CENTER) / ARBORA_RADIUS;
+  float far = length(from);
+  view = from / far;
+  float3 spot = arboraCorner(uv * 2.0 - 1.0, view, far);
+  ray = spot - from;
+  spot = from + ray * (1.0 - min(0.9, max(0.0, -view.y)) / far);
+  position = ARBORA_CENTER + spot * ARBORA_RADIUS;
+}
+// 画素：color.a が ARBORA_CUTOFF より小さい所は描かない。normal は木の座標での向き。mask は R 遮蔽、G 葉・花の所、B 粗さ
+void ArboraPixel(float3 view, float3 from, float3 ray, out float4 color, out float3 normal, out float3 mask) {
+  arboraImpostor(normalize(view), from, ray, color, normal, mask);
+}
+`;
+  const guide = `Arbora のゲーム用の書き出し
+
+FBX
+  Arbora_LOD0〜LOD${LOD_STEPS.length - 2}：近くから順に使う形。Arbora_LOD${LOD_STEPS.length - 1}：いちばん遠くで使うインポスターの板。
+
+インポスター
+  木を上半分の ${CARD.grid}×${CARD.grid} 方向から焼いた絵を並べた画像と、見る向きに近い3枚を混ぜる計算です。
+  FBX の材質だけでは映らないので、エンジンで材質を1つ作り、ArboraImpostor.hlsl を組み込んで LOD${LOD_STEPS.length - 1} の板に付けてください。
+
+  1. 画像を読み込む
+     Impostor_BaseColor.png：sRGB。A は切り抜き
+     Impostor_Normal.png：リニア（法線マップとしては扱わない）。RGB は木の座標での向き、A は奥行き
+     Impostor_Mask.png：リニア。R 遮蔽、G 葉・花の所、B 粗さ
+     どれも端は Clamp、ミップマップは有り。ミップマップは5段までにすると、隣の向きの絵がにじみません
+     UV は下が 0 です。上が 0 のエンジンでは、画像を読むときに v を 1 - v（dx・dy の y は符号を反対）にする
+  2. 頂点シェーダーで ArboraVertex、ピクセルシェーダーで ArboraPixel を呼ぶ
+     camera は木の座標でのカメラの位置です。影を描くときは、カメラの代わりに光の側の遠い点を渡す
+     座標は、根元が原点、Y が上、右手系、メートル。エンジンの軸が違うときは、渡す前にこの座標へ直し、position と normal は戻す
+  3. アルファの切り抜き（しきい値 ${CARD.cut}）、不透明、片面で描く
+
+  この木の中心：${[center.x, center.y, center.z].map(n).join(', ')}　半径：${n(radius)}
+`;
+  return { 'Impostor_BaseColor.png': await map(4, color), 'Impostor_Normal.png': await map(4, normal), 'Impostor_Mask.png': await map(3, mask), 'ArboraImpostor.hlsl': shader, '使い方.txt': guide };
+}
+// { 名前: Blob・Uint8Array・文字列 } を1つの ZIP にする。FBX と PNG は中で圧縮済みなので、そのまま入れる
+async function makeZip(files){
+  const u8 = new TextEncoder(), body = [], list = []; let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const data = typeof content === 'string' ? u8.encode(content) : content instanceof Blob ? new Uint8Array(await content.arrayBuffer()) : content, title = u8.encode(name);
+    let crc = ~0; for (let i = 0; i < data.length; i++) crc = crcTable[(crc ^ data[i]) & 255] ^ crc >>> 8; crc = ~crc;
+    const head = at => {
+      const b = new Uint8Array(at ? 46 + title.length : 30 + title.length), v = new DataView(b.buffer);
+      v.setUint32(0, at ? 0x02014b50 : 0x04034b50, true); if (at) { v.setUint16(4, 20, true); v.setUint32(42, offset, true); }
+      v.setUint16(4 + at, 20, true); v.setUint16(6 + at, 0x800, true);   // 0x800：名前は UTF-8
+      v.setUint16(12 + at, 0x21, true); v.setUint32(14 + at, crc, true); v.setUint32(18 + at, data.length, true); v.setUint32(22 + at, data.length, true); v.setUint16(26 + at, title.length, true);
+      b.set(title, at ? 46 : 30); return b;
+    };
+    const local = head(0); list.push(head(2)); body.push(local, data); offset += local.length + data.length;
   }
-  // 小枝は近いものどうしが続く順に並んでいるので、等間隔に抜けば樹冠全体がむらなく薄くなる
-  const kept = []; if (P.leaves && leaves) for (let i = 0; i < leaves.count; i++) if (Math.floor((i + 1) * amount + 1e-9) > Math.floor(i * amount + 1e-9)) kept.push(i);
-  const canopy = kept.length ? { isInstancedMesh: true, count: kept.length, geometry: sprigLod(leaves.geometry, level), getMatrixAt: (i, m) => leaves.getMatrixAt(kept[i], m) } : null;
-  // 花は小枝ごとの色（日なたの白と、塊の奥の赤みのある陰）を4段の濃淡にまとめて書き出す
-  if (canopy && P.species === 'サクラ' && P.blossom && leaves.instanceColor) {
-    const C = leaves.instanceColor.array, order = kept.map((_, k) => k).sort((a, b) => C[3*kept[a]+1] - C[3*kept[b]+1]), sums = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
-    canopy.tones = new Uint8Array(kept.length);
-    order.forEach((k, j) => { const t = Math.min(3, Math.floor(4 * j / kept.length)), s = sums[t]; canopy.tones[k] = t; s[3]++; for (let c = 0; c < 3; c++) s[c] += C[3*kept[k]+c]; });
-    canopy.toneColors = sums.map(s => new THREE.Color(s[0] / (s[3] || 1), s[1] / (s[3] || 1), s[2] / (s[3] || 1)));
-  }
-  const tris = g => (g.index?.count ?? g.attributes.position.count) / 3;
-  return { wood: { geometry: wood }, canopy, moss, counts: { wood: tris(wood), canopy: canopy ? tris(canopy.geometry) * canopy.count : 0, moss: moss ? tris(moss.geometry) : 0 } };
+  const end = new Uint8Array(22), v = new DataView(end.buffer);
+  v.setUint32(0, 0x06054b50, true); v.setUint16(8, list.length, true); v.setUint16(10, list.length, true); v.setUint32(12, list.reduce((s, b) => s + b.length, 0), true); v.setUint32(16, offset, true);
+  return new Blob([...body, ...list, end]);
 }

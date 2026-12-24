@@ -1,0 +1,42 @@
+// LOD の木部（089-simplify.js）を確かめる。面の数が目標どおりで、壊れた面・裏返った樹皮・新しい穴がなく、輪郭が大きく変わらないこと。
+// 使い方：node tools/check-lod.cjs [樹種,シード,樹齢 ...]
+const assert=require('node:assert/strict'), fs=require('node:fs'), THREE=require('three');
+const dir=__dirname+'/../src/js/';
+const code=fs.readdirSync(dir).filter(n=>/^0[1-8]/.test(n)).sort().map(n=>fs.readFileSync(dir+n,'utf8')).join('\n');
+const app=new Function('THREE',code+';return {P,speciesDefaults,derive,generate,windRigOf,woodMaterialGeometry,simplifyWood};')(THREE);
+const list=process.argv.length>2 ? process.argv.slice(2) : ['サクラ,7784,30','スギ,7,30'];
+for(const item of list){
+  const [species,seed,age]=item.split(','), p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age}), tree=app.generate(p);
+  tree.rig=app.windRigOf(tree);
+  const g=app.woodMaterialGeometry(tree,p), J=g.userData.junctions, pos=g.attributes.position.array, uv=g.attributes.uv.array;
+  const points=J.controlPoints??g.attributes.position.count, seams=J.seamSources??new Uint32Array(0), at=v=>v<points?v:seams[v-points];
+  const index=Uint32Array.from(g.index.array), material=new Uint8Array(index.length/3);
+  for(const {start,count,materialIndex} of g.groups) material.fill(materialIndex,start/3,(start+count)/3);
+  const before=index.slice(), goals=[60000,16000,4000], levels=app.simplifyWood({index,position:pos,normal:g.attributes.normal.array,uv,seams,points,material},goals);
+  assert.deepEqual(index,before,'元の面を書き換えない');
+  // 1本の辺を使う面は、元の形で2枚までの所では、減らした後も2枚まで
+  const shape=ix=>{
+    const box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity], edges=new Map(); let area=0, turned=0;
+    for(let i=0;i<ix.length;i+=3){
+      const v=[0,1,2].map(k=>at(ix[i+k])), [a,b,c]=v.map(q=>[pos[3*q],pos[3*q+1],pos[3*q+2]]);
+      assert.ok(new Set(v).size===3,'つぶれた面');
+      const e=b.map((x,k)=>x-a[k]), f=c.map((x,k)=>x-a[k]); area+=Math.hypot(e[1]*f[2]-e[2]*f[1],e[2]*f[0]-e[0]*f[2],e[0]*f[1]-e[1]*f[0])/2;
+      const [A,B,C]=[0,1,2].map(k=>[uv[2*ix[i+k]],uv[2*ix[i+k]+1]]); if((B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0])<-1e-9) turned++;
+      for(const q of [a,b,c]) q.forEach((x,k)=>{ box[k]=Math.min(box[k],x); box[k+3]=Math.max(box[k+3],x); });
+      for(let k=0;k<3;k++){ const x=v[k],y=v[(k+1)%3],key=Math.min(x,y)*points+Math.max(x,y); edges.set(key,(edges.get(key)||0)+1); }
+    }
+    const uses=[...edges.values()]; return {box,area,turned,open:uses.filter(n=>n===1).length,crowded:uses.filter(n=>n>2).length};
+  };
+  const full=shape(index);
+  levels.forEach((l,i)=>{
+    const s=shape(l.index), faces=l.index.length/3, height=full.box[4]-full.box[1];
+    assert.equal(l.material.length,faces);assert.equal(l.normal.length,pos.length);assert.ok(l.normal.every(Number.isFinite));
+    // いちばん軽い段は、幹とつながった枝が3面の筒より減らないので、少し多く残ることがある
+    assert.ok(faces<=goals[i]*[1.02,1.02,1.5][i] && (faces>goals[i]*.9 || faces===index.length/3),`${species} 段${i+1}の面 ${faces}`);
+    assert.ok(s.crowded<=full.crowded,'重なった辺 '+s.crowded);
+    assert.ok(s.open<=full.open,'開いた辺が増えた');
+    assert.ok(s.turned<=full.turned,'樹皮の絵の裏返り '+s.turned);
+    assert.ok(Math.abs(s.box[4]-full.box[4])<height*[.02,.06,.15][i],'高さの変わり');
+    console.log(species,seed,age,`段${i+1}`,'面',faces,'面積の比',(s.area/full.area).toFixed(2));
+  });
+}

@@ -80,4 +80,21 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  // Material の数の宣言と、形ごとに2つずつのつながり
  assert.equal(text.split('BarkMature_').length>1,true);
  console.log('Two materials per mesh OK');
+ // LOD：段ごとに全部の部品を1つのメッシュにまとめ、LodGroup の下に並べる
+ {
+   const {FBXLoader}=await import('three/addons/loaders/FBXLoader.js');
+   const card=new THREE.Mesh(new THREE.PlaneGeometry(2,2)), names=['Bark','BarkMature'];
+   const tones={isInstancedMesh:true,count:2,geometry:leaves.geometry.toNonIndexed(),getMatrixAt:(i,m)=>m.makeTranslation(i,2,0),tones:Uint8Array.of(1,0),toneColors:[0,1].map(()=>new THREE.Color(1,1,1))};
+   const lods=[{screen:.5,parts:[{source:wood,mats:names},{source:tones,mats:['Blossoms']}]},{screen:0,parts:[{source:card,mats:['Impostor']}]}];
+   const write=async x=>await (await treeFBX(null,null,{lods,bloom:true,barkColor:'#765443',...x})).arrayBuffer();
+   const file=await write({}), painted=Buffer.from(await write({textures:{Bark:{BaseColor:png}}})), text=painted.toString('latin1');
+   for(const word of ['LodGroup','Thresholds|Level0'])assert.ok(text.includes(word),word);
+   assert.ok(!text.includes('Thresholds|Level1'));
+   const scene=new FBXLoader().parse(file,''), near=scene.getObjectByName('Arbora_LOD0'), far=scene.getObjectByName('Arbora_LOD1');
+   assert.equal(near.geometry.attributes.position.count,(12+4)*3);assert.equal(far.geometry.attributes.position.count,6);
+   assert.deepEqual([].concat(near.material).map(m=>m.name).sort(),['Bark','BarkMature','Blossoms']);assert.equal(far.material.name,'Impostor');
+   assert.equal(text.split('BarkMature\0\x01Material').length-1,1);
+   if(process.argv[3])fs.writeFileSync(process.argv[3],painted);
+   console.log('LOD OK');
+ }
 })();

@@ -169,12 +169,11 @@ K.toggle(displayUI,P,'textures',{label:'テクスチャ',onChange:()=>{ applyTex
 K.select(displayUI,uvChecker,'cells',{label:'UVチェッカー',options:{
   'オフ':0,'矢印 3×3':3,'矢印 6×6':6,'矢印 12×12':12
 },onChange:updateChecker});
-// 書き出す形を画面で確かめる（112-leaf-lod.js）
-K.select(displayUI,leafView,'level',{label:'葉・花の細かさ',options:{'距離で自動':-1,...EXPORT_LEVELS}});
 K.toggle(displayUI,P,'wire',{label:'ワイヤーフレーム',onChange:applyShading});
 K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
 // 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）
 const petalCtl=K.toggle(displayUI,P,'petals',{label:'花びらを舞わせる',onChange:()=>petals.sync()});
+lodView.mount(K.section(sceneUI,'LOD'));
 // 地面の起伏：根は地面に沿って伸びる（055-roots.js の ROOT_SURFACES.ground）ので、変えると根を作り直す
 const groundUI=K.section(sceneUI,'地面');
 slider(groundUI,'groundRelief',0,1,'地面の起伏');

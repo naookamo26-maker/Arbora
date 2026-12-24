@@ -169,7 +169,7 @@ const still = (() => {
   function open(){
     if (on) return;
     if (!ready()) { $('msg').textContent = '木ができてから、もう一度押してください'; return; }
-    modeler.close(); askDownloads();
+    modeler.close(); lodView.pause(); askDownloads();
     saved = { clump: U.uClump.value, trans: U.uTrans.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };
     setLowRes(false); setFaceOffset(false);
     person.visible = false; sun.castShadow = true;

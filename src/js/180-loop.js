@@ -72,6 +72,7 @@ renderer.setAnimationLoop(t => {
     falling = petals.active();
   if (windy) U.uTime.value += dt;
   controls.update();
+  lodView.update();
   updateLeafLod();
   if (frame % 3 === 0 && backdrop.follow(0.02)) shadowDirty = true;   // スタジオの光は視点に付いてくる
   const now = performance.now(), sig = sigOf(), cd = camDelta(false), changed = sig !== lastSig || cd > 1e-4;
