@@ -27,7 +27,7 @@
 オフライン版の決まりごと（Teams などの埋め込み表示で動かすため。変えないこと）:
   importmap も data URL のモジュールも使わない。全部を1つの通常の <script> にまとめる。
 """
-import base64, gzip, json, re, shutil, sys, pathlib
+import base64, gzip, hashlib, json, re, shutil, sys, pathlib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SRC = REPO / 'src'
@@ -37,6 +37,12 @@ NM = REPO / 'node_modules'
 
 
 THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
+GROWN_MARK = "const GROWN_BY = '';"
+# 成長の処理（01x〜04x）が変わると変わる印（041-grown-tree.js）
+def grown_mark():
+    core = b''.join(p.read_bytes() for p in sorted((SRC / 'js').glob('0[1-4]*.js')))
+    return f"const GROWN_BY = '{hashlib.sha256(core).hexdigest()[:10]}';"
+
 WORKER_MARK = 'const MESH_WORKER = null; // build:mesh-worker\n'
 
 
@@ -45,7 +51,7 @@ def mesh_worker(three=None, embedded='', packed=None):
     # src/worker/mesh.js をつなげる。本体は three に CDN の URL を入れ、読み込み方は実行時に選ぶ
     # （モジュール Worker で import、だめなら three.js を取ってきて通常の Worker に埋め込む）。
     # オフライン版は three.js を埋め込んだ通常の Worker。
-    core = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')) if re.match(r'0[1-8]|099|125', p.name))
+    core = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')) if re.match(r'0[1-8]|099|125', p.name)).replace(GROWN_MARK, grown_mark())
     w = {'src': embedded + core + (SRC / 'worker/mesh.js').read_text()}
     if three: w = {'three': three, **w}
     if packed: w['packed'] = packed
@@ -67,7 +73,8 @@ def build_main():
     css = (SRC / 'style.css').read_text()
     js = ''.join(p.read_text() for p in sorted((SRC / 'js').glob('*.js')))
     assert js.count(WORKER_MARK) == 1, WORKER_MARK
-    js = js.replace(WORKER_MARK, mesh_worker(three=THREE_CDN, packed=packed_three()))
+    assert GROWN_MARK in js
+    js = js.replace(GROWN_MARK, grown_mark()).replace(WORKER_MARK, mesh_worker(three=THREE_CDN, packed=packed_three()))
     for marker, body in (('<!-- build:style -->\n', css), ('<!-- build:script -->\n', js)):
         assert page.count(marker) == 1, marker
         page = page.replace(marker, body)

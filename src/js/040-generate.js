@@ -76,7 +76,7 @@ const S0 = p => SPECIES[p.species];
    どの樹齢でも1年目から順に積み上げた結果なので、樹齢を少しずつ動かしても、直接その樹齢を作っても同じ木になる。 */
 // 形の仕上げに使う値のうち、シミュレーションのキーに入っていないもの。変わったら履歴を作り直す
 const simKeyOf = p => JSON.stringify(p.sim, (k, v) => typeof v === 'function' ? String(v) : v) + p.density;
-const woodKeyOf = p => simKeyOf(p) + JSON.stringify([p.tilt.lean, p.tilt.sway, p.trunkThick, p.twig]);
+const woodKeyOf = p => simKeyOf(p) + JSON.stringify([p.tilt.lean, p.tilt.sway, p.tilt.dir, p.trunkThick, p.twig]);
 // 枝齢 young 年の節が、1年でその年の形へ近づく割合。当年〜1年目の枝は1（その年の形のまま）
 const woodFollow = young => young <= 1 ? 1 : 0.12 + 0.88 * Math.exp(-(young - 1) / 2);
 // 履歴 W.e：シミュレーションの節ごとの「親から見た向き」(単位ベクトル x,y,z) と長さ。まだ一度も形を持っていない節は NaN
@@ -158,8 +158,9 @@ function axisLength(st, age){
   }
   return length;
 }
+// 成長を計算し、樹形を仕上げる。ここまでの骨格を保存ファイルに控える（041-grown-tree）。
 // quick：スライダーをドラッグしている間の簡易表示。形の履歴を作り直す必要があるときは、履歴なしのその年の形で見せる
-function generate(p, quick = false){
+function raiseTree(p, quick){
   let tree;
   if (p.conifer) tree = shapeYear(p);
   else {
@@ -218,6 +219,12 @@ function generate(p, quick = false){
   }
   massTwigs(tree,p,src);
   witherLimbs(tree,p);
+  return tree;
+}
+// 骨組みの控えがあれば成長を計算せずに使い、高さ・幅の倍率と、手で直した形を重ねる
+function generate(p, quick = false){
+  const kept=grownFor(p), grown=kept || {key:grownKey(p),...packGrown(raiseTree(p,quick))}, tree=unpackGrown(grown);
+  if(!quick) tree.grown=grown;   // 保存と自動保存で使う（140 の grownNow）
   const rest={px:Float32Array.from(tree.px),py:Float32Array.from(tree.py),pz:Float32Array.from(tree.pz)};
   sculptTree(tree,p);
   tree.lean=measureLean(tree,p.species);

@@ -1,5 +1,5 @@
 /* ---------- 背景と光 ----------
-   「空と地面」と、無地の「スタジオ」。ふだんの画面と高品質の静止画（176）が同じ設定（P.backdrop）を使う。保存しない */
+   「空と地面」と、無地の「スタジオ」。ふだんの画面と高品質の静止画（176）が同じ設定（P.backdrop）を使う。初めはスタジオで、選んだ背景は保存しない */
 const backdrop = (() => {
   const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), color = (r, g, b) => new THREE.Color().setRGB(r, g, b);
   const SUN_COLOR = sun.color.clone(), SUN_POWER = sun.intensity;

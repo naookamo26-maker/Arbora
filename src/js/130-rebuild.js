@@ -217,7 +217,7 @@ function schedule(frame){
     try {
       const top = await rebuild();
       if (top === null) return;   // 新しい生成に置き換わった
-      busy(false);
+      busy(false); editHistory.built();
       const note = editHistory.takeNote(); if (note) $('msg').textContent = note;
       if (wantFrame) frameTree(top);
       wantFrame = false;

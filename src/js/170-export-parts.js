@@ -37,8 +37,8 @@ async function exportParts({ level, amount = 1, far = false, depth }){
 // LOD の全部の段。近くの段から順に { name, parts:[{source, mats}], screen, triangles }
 async function exportLods({ level, depth }, progress = () => {}){
   const about = trunk, leaves = P.leaves ? finishedLeaves() : null, tones = leaves && bloomTones(leaves), foliage = P.species === 'サクラ' && P.blossom ? 'Blossoms' : 'Leaves';
-  progress('枝を軽くしています'); const woods = await lodWood.get();
-  progress('インポスターを焼いています'); const card = woods && await impostor.get();
+  progress('LODモデルを作っています'); const woods = await lodWood.get();
+  progress('LODモデルを作っています'); const card = woods && await impostor.get();
   if (!card || about !== trunk) throw Error('木が作り直されました。もう一度書き出してください。');
   return LOD_STEPS.map((step, i) => {
     const parts = [];

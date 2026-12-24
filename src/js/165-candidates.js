@@ -41,7 +41,7 @@ const candidates = (() => {
       const k = queue.findIndex(j => !j.on || j.on === x);
       if (k < 0) continue;
       const j = x.job = queue.splice(k, 1)[0];
-      try { x.w.postMessage({ id: j.id, thumb: true, p: j.p, leaf: j.leaf, run: j.run, rough: j.rough }); }
+      try { x.w.postMessage({ id: j.id, thumb: true, p: j.p, leaf: j.leaf, run: j.run, rough: j.rough, grown: grownStore.get(j.p.grown) }); }
       catch (e) { console.error(e); x.job = null; workers = workers.filter(y => y !== x); for (const q of queue) if (q.on === x) q.on = null; queue.unshift(j); pump(); return; }
     }
     if (workers.length || localTimer) return;

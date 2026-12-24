@@ -331,7 +331,7 @@ async function fbxTextures(mat,tint,rows){
       ready(false);
       try{
         if(choice.lods){
-          counts.textContent='軽い形を計算中です…';
+          counts.textContent='LODモデルを作っています…';
           const lods=await exportLods(choice,t=>{ if(!stale()) counts.textContent=t+'…'; }); if(stale()) return;
           tooMany=lods[0].triangles>EXPORT_MAX;
           steps.replaceChildren(K.el('tr',{},...['段','三角形','使う大きさ'].map(textContent=>K.el('th',{textContent}))),...lods.map((l,i)=>
@@ -340,7 +340,7 @@ async function fbxTextures(mat,tint,rows){
           counts.textContent=tooMany?'LOD0が多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くしてください。':
             '使う大きさは、画面の高さに対する木の高さの目安です。「環境 → LOD」で、切り替わりを先に確かめられます。FBX と、インポスターの画像・シェーダー・使い方を、1つの ZIP に入れて保存します。インポスターは、エンジンの側で材質を1つ作る必要があります。';
         }else{
-          if(choice.far) counts.textContent='軽い形を計算中です…';
+          if(choice.far) counts.textContent='LODモデルを作っています…';
           const c=(await exportParts(choice)).counts; if(stale()) return;
           const all=c.wood+c.canopy+c.moss;
           tooMany=all>EXPORT_MAX;
