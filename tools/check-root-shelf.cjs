@@ -1,11 +1,12 @@
 // 幹の下が根の上へ棚のように張り出していないか。方位と高さごとに幹の軸から外側の面までの距離を測り、
-// 上と下の両方より引っ込んでいる深さ（くびれ）を調べる。長さは根元の半径 R との比。
-// 直す前は、サクラが上から .157・.176・.071 だった（047 の formRootCollar の肩が、地際の輪の上だけを太らせていた）
+// 上と下の両方より引っ込んでいる深さ（くびれ）を、高さ1.4Rまで調べる。
+// それより上は、枝分かれへ向かって幹が太るので数えない。長さは根元の半径 R との比。
+// 直す前は、サクラが上から .062・.064・.027 だった（047 の formRootCollar の肩が、地際の輪の上だけを太らせていた）
 const fs=require('fs'),THREE=require('three'),assert=require('node:assert/strict'),dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {P,speciesDefaults,derive,generate,buildBranches,windRigOf}=new Function('THREE',code+'\nreturn {P,speciesDefaults,derive,generate,buildBranches,windRigOf}')(THREE);
 const AROUND=72, ROWS=36, STEP=.1;
-for(const [species,seed,age,limit] of [['サクラ',42,80,.12],['サクラ',5,80,.12],['サクラ',7784,50,.05],['マツ',7,60,.06],['ケヤキ',7,90,.04]]){
+for(const [species,seed,age,limit] of [['サクラ',42,80,.04],['サクラ',5,80,.055],['サクラ',7784,50,.02],['マツ',7,60,.03],['ケヤキ',7,90,.01]]){
   Object.assign(P,speciesDefaults(species),{species,seed,age});
   const p=derive(P), t=generate(p);
   t.rig=windRigOf(t); t.wounds=[];   // 根元の空洞は、くぼんでいるのが正しい
@@ -31,7 +32,7 @@ for(const [species,seed,age,limit] of [['サクラ',42,80,.12],['サクラ',5,80
   let sum=0;
   for(const line of outer){
     let deep=0;
-    for(let h=1;h<22;h++) if(line[h]) deep=Math.max(deep,Math.min(Math.max(...line.slice(0,h)),Math.max(...line.slice(h+1)))-line[h]);
+    for(let h=1;h<14;h++) if(line[h]) deep=Math.max(deep,Math.min(Math.max(...line.slice(0,h)),Math.max(...line.slice(h+1,20)))-line[h]);
     sum+=deep/AROUND;
   }
   console.log(species,seed,age,'根元のくびれの平均',sum.toFixed(3),'R');

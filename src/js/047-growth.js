@@ -103,6 +103,28 @@ function rootSectors(roots,seg,angle0,R){
   return sectors;
 }
 
+// 列は数が限られ、主根が多いと付け根が等間隔に固定される。根の伸びる向きとずれると、根が出た直後に折れて稜線が途切れるので、
+// 主根の列を根の向きへ回す角度を返す（間の列は比例で分ける）。混み合う所では、隣の根と等間隔の6割までしか近づけない。
+function spreadColumns(sectors,seg){
+  const TAU=2*Math.PI, n=sectors.length, turned=new Float64Array(seg);
+  const col=sectors.map(s=>(s.col-sectors[0].col+seg)%seg*TAU/seg);
+  const goal=sectors.map((s,i)=>{
+    const miss=(s.want-sectors[0].col)*TAU/seg-col[i], d=miss-TAU*Math.round(miss/TAU);
+    return col[i]+d*THREE.MathUtils.smoothstep(Math.abs(d),.07,.16);   // 数度のずれは根の曲がりに紛れるので、列は動かさない
+  });
+  const least=.6*TAU/Math.max(n,6);
+  for(let pass=0;pass<80;pass++) for(let i=0;i<n;i++){
+    const j=(i+1)%n, short=least-(goal[j]+(j ? 0 : TAU)-goal[i]);
+    if(n>1 && short>0){ goal[i]-=short/2; goal[j]+=short/2; }
+  }
+  for(let i=0;i<n;i++){
+    const next=i+1<n ? col[i+1] : TAU, a=goal[i]-col[i], b=i+1<n ? goal[i+1]-next : goal[0];
+    for(let k=Math.round(col[i]*seg/TAU);k<Math.round(next*seg/TAU);k++)
+      turned[(sectors[0].col+k)%seg]=THREE.MathUtils.lerp(a,b,(k*TAU/seg-col[i])/(next-col[i]));
+  }
+  return turned;
+}
+
 // 付け根の余裕と樹齢に応じて裾を太らせ、上部は緩く絞る。
 function pineStemScale(distance,length,relativeRadius,maturity,room){
   const smooth=THREE.MathUtils.smoothstep;
@@ -137,6 +159,7 @@ function formRootCollar(grid,roots,pos,R,strength,load){
     s.ring=rim.slice(2).concat(rim.slice(0,2));
   }
   grid.collar={sectors,top,bottom};
+  const turned=spreadColumns(sectors,seg);
   // サクラは主根の出口径と荷重に応じて下幹の丸い肩を作る。
   const cherry=(grid.cherryShoulder||0)*smooth(R,.08,.26)*strength;
   if(cherry) for(const s of sectors){
@@ -145,8 +168,6 @@ function formRootCollar(grid,roots,pos,R,strength,load){
   }
   const cedar=(grid.cedarFoot||0)*smooth(R,.08,.24);
   for(let j=0;j<seg;j++){
-    const angle=a0-2*Math.PI*j/seg, x=Math.cos(angle), z=Math.sin(angle);
-    const side=lean ? Math.max(0,(x*head.x+z*head.z)/length) : 0;
     for(let i=bottom-1;i<pts.length-1;i++){
       // 地際に集中した断面を、傾斜した幹の軸に沿って配分し直す。
       const t=head && i<=end ? Math.max(0,(i-top)/(end-top)) : 1;
@@ -154,10 +175,14 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       if(h>=6) break;
       const v=3*at(i,j);
       const d=Math.max(0,h);
+      // 地際では、主根の列をその根が伸びる向きへ寄せる。上では等間隔に戻す。
+      const swing=1-smooth(d,.6,4), direction=k=>a0-2*Math.PI*k/seg-swing*turned[k];
+      const angle=direction(j), x=Math.cos(angle), z=Math.sin(angle);
+      const side=lean ? Math.max(0,(x*head.x+z*head.z)/length) : 0;
       let ridge=0, rib=0, rising=0, shoulder=0;
       for(const {root,col,shoulder:round} of sectors){
         const {width,height,weight,cover=0}=root.flare;
-        const diff=Math.abs(j-col), arc=Math.min(diff,seg-diff)*2*Math.PI/seg;
+        const arc=Math.abs(angle-direction(col)-2*Math.PI*Math.round((angle-direction(col))/(2*Math.PI)));
         // 裾で稜を広げ、隣の稜との間に深い谷を作らない。
         // 早く潜る側では裾を共有し、露出側は地際だけ稜を分ける。
         const foot=1-smooth(d,.15,1.65);
@@ -335,8 +360,8 @@ function rootFlareCuts(trunk,grids,pos){
     },
     // 幹の周方向（軸と、軸からの向きに直交する）
     around(x,y,z,to){ const [dx,dz]=from(x,y,z); return to.set(dx,0,dz).cross(row(y).axis); },
-    open:(x,y,z)=>y<top && radius(x,y,z)<2.6*R,
-    follow:(x,y,z)=>(1-smooth(y,top,7*R))*(1-smooth(radius(x,y,z),2*R,2.8*R)),
+    open:(x,y,z)=>y<top && radius(x,y,z)<3.6*R,
+    follow:(x,y,z)=>(1-smooth(y,top,7*R))*(1-smooth(radius(x,y,z),2.8*R,3.6*R)),
   };
 }
 

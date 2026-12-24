@@ -64,7 +64,7 @@ const pine=collar(supported,long,1);
 const rise=Array.from({length:40},(_,j)=>{
   assert.equal(pine(j,6),biased(j,6),'主根の出口を維持');
   assert.equal(pine(j,12),biased(j,12),'下幹の上で減衰');
-  return Math.abs(pine(j,8))-Math.abs(biased(j,8));
+  return Math.hypot(pine(j,8),pine(j,8,2))-Math.hypot(biased(j,8),biased(j,8,2));   // 列は根の向きへ回るので、軸からの距離で比べる
 });
 assert.ok(Math.min(...rise)>=-1e-9 && Math.max(...rise)>.03+Math.min(...rise));
 console.log('マツの支持根から下幹への非対称な隆起 OK');
@@ -72,8 +72,8 @@ console.log('マツの支持根から下幹への非対称な隆起 OK');
 const cherry=collar(supported,long,0,1), young=collar(supported,long,0,.25);
 const shoulders=Array.from({length:40},(_,j)=>{
   assert.equal(cherry(j,12),biased(j,12),'サクラの下幹より上を維持');
-  const gain=Math.abs(cherry(j,8))-Math.abs(biased(j,8));
-  assert.ok(Math.abs(Math.abs(young(j,8))-Math.abs(biased(j,8))-.25*gain)<1e-8);
+  const radius=at=>Math.hypot(at(j,8),at(j,8,2)), gain=radius(cherry)-radius(biased);
+  for(const k of [0,2]) assert.ok(Math.abs(young(j,8,k)-biased(j,8,k)-.25*(cherry(j,8,k)-biased(j,8,k)))<1e-8);
   return gain;
 });
 assert.ok(Math.min(...shoulders)>=-1e-9 && Math.max(...shoulders)>.04);

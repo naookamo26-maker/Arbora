@@ -441,6 +441,8 @@ function draftRoots(T, p, FL){
   }
   if(!S.rock) for(const rt of roots) retainRootSection(rt,R0,rMin);
   if(FL.rootTuck && !S.rock) easeRootPaths(roots,R0,FL.rootTuck,FL.rootCreep);
+  // 桜は蛇行を少し残して均す。幹を出てすぐ横へ折れると、幹から続く稜線がそこで途切れて見える
+  if(p.species==='サクラ' && !S.rock) easeRootPaths(roots,R0,.8*THREE.MathUtils.smoothstep(R0,.06,.2),false);
   // 主根の太さとその方向に張り出す枝の荷重から、幅広い支持根と細い根を分ける。
   const mains=roots.filter(rt=>rt.y0);
   for(const rt of mains){
@@ -566,7 +568,7 @@ function guideCherryForks(roots,maturity){
   }
 }
 
-// ケヤキの根の平面の経路を、付け根の向きを軸にした緩い蛇行へ均す。避け合いと横振りが重なると、
+// 根の平面の経路を、付け根の向きを軸にした緩い蛇行へ均す。避け合いと横振りが重なると、
 // 根が横へ折れてから戻り、かぎ形や輪に見える。各歩の長さ・高さ・太さと、分岐の行は変えない。
 function easeRootPaths(roots,R0,strength,creep){
   const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), clamp=THREE.MathUtils.clamp;
