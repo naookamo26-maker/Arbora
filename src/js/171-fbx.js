@@ -2,6 +2,9 @@
 // Maya などが使う Autodesk FBX SDK は、Blender の書き出しより厳しく構造を確かめる。
 // FileId・CreationTime・フッターの組み合わせ（SDK が照合する固定値）、ヘッダーの SceneInfo、
 // Documents・References・Definitions・Takes、空ノードの終端レコードを省かないこと。
+// wood・canopy・options.moss は、それぞれ1つのメッシュにする。LOD をまとめて書き出すときは、代わりに
+// options.lods = [{parts:[{source, mats:[材質の名前]}], screen}] を渡す。段ごとに全部の部品を1つのメッシュ（Arbora_LOD0…）にし、
+// LodGroup の下に並べる（Unity は名前の末尾で、Unreal Engine は LodGroup と1段1メッシュの決まりで、段を見分ける）。
 // options.textures = {Bark:{BaseColor,Normal,Roughness,AO}, Leaves:{…}} の PNG（Uint8Array）は
 // 一般的な PBR の1枚ずつの構成で Video の Content に埋め込み、Texture をマテリアルのプロパティへつなぐ。
 const FBX_BARKS=['Bark','BarkMature','BarkSmooth','BarkYoung'], FBX_MOSS=['MossTrace','MossLight','MossMid','MossFull','MossBlades'];
@@ -83,18 +86,22 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   node('RootNode',id(0));group();close();
   node('References');
 
-  // 木部と、存在する葉・花・苔の各モデル・ジオメトリ・マテリアル。
-  // 木部は樹皮の4段階、苔は濃さの4段階と毛。使う分だけマテリアルを作る。
+  // 材質は、樹皮の4段階、苔の濃さの4段階と毛、葉・花、インポスター。使う分だけ作る。
   const slots=g=>g.groups?.length ? [...new Set(g.groups.map(x=>x.materialIndex))].sort() : [0];
-  const barkNames=slots(wood.geometry).map(i=>FBX_BARKS[i]);
-  const hasCanopy=!!canopy?.count,hasMoss=!!options.moss?.geometry?.index?.count,sets=1+Number(hasCanopy)+Number(hasMoss), textures=options.textures||{};
-  const mossNames=hasMoss?slots(options.moss.geometry).map(i=>FBX_MOSS[i]):[];
-  const maps=Object.entries(textures).filter(([key,m])=>m && (barkNames.includes(key) || key==='Leaves'&&hasCanopy || mossNames.includes(key)))
-    .reduce((n,[,m])=>n+Object.values(m).filter(Boolean).length,0);
+  const foliage=options.bloom?'Blossoms':'Leaves', textures=options.textures||{}, moss=options.moss;
+  const models=options.lods ? options.lods.map(({parts},i)=>({name:'Arbora_LOD'+i,parts})) : [
+    {name:'Wood',parts:[{source:wood,mats:[...FBX_BARKS,...FBX_MOSS]}]},
+    canopy?.count && {name:foliage,parts:[{source:canopy,mats:[foliage]}]},
+    moss?.geometry?.index?.count && {name:'Moss',parts:[{source:moss,mats:FBX_MOSS}]}].filter(Boolean);
+  const used=[...new Set(models.flatMap(m=>m.parts.flatMap(p=>slots(p.source.geometry).map(i=>p.mats[i]))))];
+  const imagesOf=name=>textures[name===foliage ? 'Leaves' : name]||{};
+  const colorOf=name=>FBX_BARKS.includes(name) ? options.barkColor : name==='Leaves' ? options.leafColor : name==='Blossoms' ? '#ffe0ea' : '#ffffff';
+  const sets=models.length, grouped=options.lods ? 1 : 0;
+  const maps=used.reduce((n,name)=>n+Object.values(imagesOf(name)).filter(Boolean).length,0);
   close=begin('Definitions');node('Version',100);
-  const mats=barkNames.length+Number(hasCanopy)+mossNames.length;
-  node('Count',1+sets*2+mats+maps*2);
-  for(const [type,count] of [['GlobalSettings',1],['Model',sets],['Geometry',sets],['Material',mats],
+  const mats=used.length;
+  node('Count',1+sets*2+grouped*2+mats+maps*2);
+  for(const [type,count] of [['GlobalSettings',1],['NodeAttribute',grouped],['Model',sets+grouped],['Geometry',sets],['Material',mats],
     ['Texture',maps],['Video',maps]].filter(([,count])=>count)){
     group=begin('ObjectType',type);node('Count',count);group();
   }
@@ -102,41 +109,60 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
 
   const objects=begin('Objects'), links=[];
   let serial=100;
-  async function mesh(name,source,count,...materials){
-    const g=source.geometry,{position,normal,uv}=g.attributes;
-    const seams=g.userData.junctions?.seamSources;
-    const stride=seams ? g.userData.junctions.controlPoints : position.count, total=stride*count;
-    const indices=g.index?.array, corners=indices?.length??stride;
+  // 部品（木部・葉・苔・板）を1つのメッシュにまとめて書く
+  async function mesh(name,parts,parent){
+    const list=parts.map(({source,mats})=>{
+      const g=source.geometry, seams=g.userData.junctions?.seamSources, count=source.isInstancedMesh?source.count:1;
+      const stride=seams ? g.userData.junctions.controlPoints : g.attributes.position.count, indices=g.index?.array;
+      return {source,g,seams,count,stride,indices,corners:indices?.length??stride,mats};
+    });
+    const sum=f=>list.reduce((n,x)=>n+f(x),0), total=sum(x=>x.stride*x.count), corners=sum(x=>x.corners*x.count);
+    const materials=[...new Set(list.flatMap(x=>slots(x.g).map(i=>x.mats[i])))];
     const geom=++serial, model=++serial;
     const end=begin('Geometry',id(geom),label(name,'Geometry'),'Mesh');
     node('GeometryVersion',124);
     const m=new THREE.Matrix4(),nm=new THREE.Matrix3(),v=new THREE.Vector3();
     async function vectors(key,attribute,isNormal){
-      const data=new Float64Array(total*3);
-      for(let k=0;k<count;k++){
-        if(source.isInstancedMesh) source.getMatrixAt(k,m);
-        if(isNormal) nm.getNormalMatrix(m);
-        for(let j=0;j<stride;j++){
-          v.fromBufferAttribute(attribute,j);
-          if(isNormal) v.applyNormalMatrix(nm);
-          else v.applyMatrix4(m).multiplyScalar(100);
-          // 端数の桁を落とすと、見た目を変えずに圧縮が効く（位置は約0.04mm、法線は約0.06度の刻み）
-          const q=isNormal?1024:256;
-          v.set(Math.round(v.x*q)/q,Math.round(v.y*q)/q,Math.round(v.z*q)/q).toArray(data,(k*stride+j)*3);
+      const data=new Float64Array(total*3); let at=0;
+      for(const {source,g,count,stride} of list){
+        m.identity();nm.identity();
+        for(let k=0;k<count;k++){
+          if(source.isInstancedMesh) source.getMatrixAt(k,m);
+          if(isNormal) nm.getNormalMatrix(m);
+          for(let j=0;j<stride;j++,at+=3){
+            v.fromBufferAttribute(g.attributes[attribute],j);
+            if(isNormal) v.applyNormalMatrix(nm);
+            else v.applyMatrix4(m).multiplyScalar(100);
+            // 端数の桁を落とすと、見た目を変えずに圧縮が効く（位置は約0.04mm、法線は約0.06度の刻み）
+            const q=isNormal?1024:256;
+            v.set(Math.round(v.x*q)/q,Math.round(v.y*q)/q,Math.round(v.z*q)/q).toArray(data,at);
+          }
         }
       }
       node(key,await array(data));
     }
-    await vectors('Vertices',position,false);
-    const faces=new Int32Array(count*corners);
-    for(let k=0;k<count;k++) for(let j=0;j<corners;j++){
-      const v=indices?indices[j]:j;
-      const ix=k*stride+(seams && v>=stride?seams[v-stride]:v);
-      faces[k*corners+j]=j%3===2 ? ~ix : ix;
+    await vectors('Vertices','position',false);
+    const faces=new Int32Array(corners), coordAt=new Int32Array(corners), own=new Int32Array(corners/3), coords=[];
+    let f=0, first=0, pool=0;
+    for(const {source,g,seams,count,stride,indices,corners:n,mats} of list){
+      // UVはどの小枝も同じなので、1つ分だけを書いて番号で参照する。
+      // 花の濃淡：画像を濃さの数だけ縦に並べ、小枝ごとに使う段を選ぶ（頂点カラーは使わない）
+      const uv=g.attributes.uv, tones=source.tones, rows=tones?source.toneColors.length:1;
+      const slot=new Int32Array(n/3).fill(materials.indexOf(mats[0]));
+      for(const {start,count:c,materialIndex} of g.groups??[]) slot.fill(materials.indexOf(mats[materialIndex]),start/3,(start+c)/3);
+      for(let k=0;k<count;k++){
+        own.set(slot,f/3);
+        const shift=pool+(tones?tones[k]*uv.count:0);
+        for(let j=0;j<n;j++,f++){
+          const w=indices?indices[j]:j, ix=first+k*stride+(seams && w>=stride?seams[w-stride]:w);
+          faces[f]=j%3===2 ? ~ix : ix; coordAt[f]=shift+w;
+        }
+      }
+      for(let r=0;r<rows;r++) for(let i=0;i<uv.array.length;i++) coords.push(i%2 ? (uv.array[i]+r)/rows : uv.array[i]);
+      first+=stride*count; pool+=uv.count*rows;
     }
     node('PolygonVertexIndex',await array(faces));
-    // 葉・花のUVはどの小枝も同じなので、1つ分だけを書いて番号で参照する
-    const layers=[], indexed=seams || count>1;
+    const layers=[], indexed=list.length>1 || list[0].seams || list[0].count>1;
     function layer(kind,title=''){
       const type='LayerElement'+kind;
       layers.push(type);
@@ -146,25 +172,13 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
       node('ReferenceInformationType',kind==='Material'||(kind==='UV' && indexed)?'IndexToDirect':'Direct');
       return finish;
     }
-    let finish=layer('Normal');await vectors('Normals',normal,true);finish();
-    if(uv){
-      finish=layer('UV','UVMap');
-      if(seams){
-        node('UV',await array(new Float64Array(uv.array)));
-        node('UVIndex',await array(new Int32Array(indices)));
-      }else if(indexed){
-        // 花の濃淡：画像を濃さの数だけ縦に並べ、小枝ごとに使う段を選ぶ（頂点カラーは使わない）
-        const tones=source.tones, rows=tones?source.toneColors.length:1, coords=new Float64Array(uv.array.length*rows);
-        for(let r=0;r<rows;r++) for(let i=0;i<uv.array.length;i++) coords[r*uv.array.length+i]=i%2 ? (uv.array[i]+r)/rows : uv.array[i];
-        node('UV',await array(coords));
-        node('UVIndex',await array(Int32Array.from(faces,(_,i)=>(indices?indices[i%corners]:i%corners)+(tones?tones[Math.floor(i/corners)]*uv.count:0))));
-      }else node('UV',await array(new Float64Array(uv.array)));
-      finish();
-    }
+    let finish=layer('Normal');await vectors('Normals','normal',true);finish();
+    finish=layer('UV','UVMap');
+    node('UV',await array(Float64Array.from(coords)));
+    if(indexed) node('UVIndex',await array(coordAt));
+    finish();
     finish=layer('Material');
-    const used=new Int32Array(materials.length>1?corners/3:1);
-    if(materials.length>1) for(const {start,count:n,materialIndex} of g.groups) used.fill(slots(g).indexOf(materialIndex),start/3,(start+n)/3);
-    node('Materials',await array(used));finish();
+    node('Materials',await array(materials.length>1?own:new Int32Array(1)));finish();
     finish=begin('Layer',0);node('Version',100);
     for(const type of layers){
       const done=begin('LayerElement');node('Type',type);node('TypedIndex',0);done();
@@ -174,11 +188,14 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     node('Version',232);
     props=begin('Properties70');property('DefaultAttributeIndex','int',0);property('InheritType','enum',1);props();
     node('Shading',true);node('Culling','CullingOff');done();
-    links.push([model,0],[geom,model],...materials.map(m=>[m,model]));
+    links.push([model,parent],[geom,model],...materials.map(m=>[material(m),model]));
   }
   const ties=[];
-  function material(name,hex,images){
-    const key=++serial,c=new THREE.Color(hex);
+  const made=new Map();
+  function material(name){
+    if(made.has(name)) return made.get(name);
+    const key=++serial,c=new THREE.Color(colorOf(name));
+    made.set(name,key);
     const done=begin('Material',id(key),label(name,'Material'),'');
     node('Version',102);node('ShadingModel','phong');
     node('MultiLayer',0);
@@ -188,12 +205,12 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     property('Shininess','double',double(2));
     property('ShininessExponent','double',double(2));
     property('AmbientOcclusion','double',double(1));p();done();
-    for(const [map,png] of Object.entries(images||{})) if(png) texture(name+'_'+map,png,key,SLOTS[map]);
+    for(const [map,png] of Object.entries(imagesOf(name))) if(png) texture(name+'_'+map,png,key,SLOTS[map]);
     return key;
   }
   // PBR の各マップをつなぐ FBX のプロパティ。粗さは Blender などと同じく ShininessExponent に置く。
-  // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。
-  const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion'};
+  // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。Opacity（白が不透明）はインポスターの切り抜き。
+  const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion',Opacity:'TransparentColor'};
   // 埋め込み画像（Video）と、それをマテリアルに貼る Texture。Maya は FBX と同じ場所の .fbm フォルダへ取り出す。
   function texture(name,png,parent,slot){
     const file='Arbora_'+name+'.png', video=++serial, key=++serial;
@@ -209,15 +226,23 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     node('Texture_Alpha_Source','None');node('Cropping',0,0,0,0);done();
     links.push([video,key]);ties.push([key,parent,slot]);
   }
-  await mesh('Wood',wood,1,...barkNames.map(n=>material(n,options.barkColor,textures[n])));
-  if(canopy?.count){
-    const title=options.bloom?'Blossoms':'Leaves';
-    const green=material(title,options.bloom?'#ffe0ea':options.leafColor,textures.Leaves);
-    progress('葉・花');
-    await mesh(title,canopy,canopy.count,green);
-
+  let root=0;
+  if(grouped){
+    // 段を替える目安：木の高さが、画面の高さの何%より小さくなったら次の段にするか
+    const attribute=++serial; root=++serial;
+    let done=begin('NodeAttribute',id(attribute),label('Arbora','NodeAttribute'),'LodGroup');
+    let p=begin('Properties70');
+    property('ThresholdsUsedAsPercentage','bool',1);
+    property('Thresholds','compound');property('DisplayLevels','compound');
+    options.lods.forEach(({screen},i)=>{ if(screen) property('Thresholds|Level'+i,'double',double(screen*100)); property('DisplayLevels|Level'+i,'enum',0); });
+    p();node('TypeFlags','LodGroup');done();
+    done=begin('Model',id(root),label('Arbora','Model'),'LodGroup');
+    node('Version',232);
+    p=begin('Properties70');property('DefaultAttributeIndex','int',0);property('InheritType','enum',1);p();
+    node('Shading',true);node('Culling','CullingOff');done();
+    links.push([root,0],[attribute,root]);
   }
-  if(hasMoss){progress('苔');await mesh('Moss',options.moss,1,...mossNames.map(n=>material(n,'#ffffff',textures[n])));}
+  for(const {name,parts} of models){ progress(name==='Wood'?'幹・枝・根':name==='Moss'?'苔':grouped?name.replace('Arbora_',''):'葉・花'); await mesh(name,parts,root); }
   objects();
   close=begin('Connections');
   for(const [child,parent] of links) node('C','OO',id(child),id(parent));
@@ -288,40 +313,60 @@ async function fbxTextures(mat,tint,rows){
   const button=$('fbx');   // PC以外では style.css の .pc-only で隠す
   // 書き出す前に、細かさを選んで三角形の数を確かめる
   const PRESETS={
-    'アップ（花びら・葉の形まで）':{level:1,amount:1,far:false},
-    '近景（手前に置く木）':{level:2,amount:1,far:false},
-    '標準（全身が見える木）':{level:3,amount:1,far:false},
-    '遠景（並木や林の奥）':{level:4,amount:1,far:true}};
+    'アップ（花びら・葉の形まで）':{lods:false,level:1,amount:1,far:false},
+    '近景（手前に置く木）':{lods:false,level:2,amount:1,far:false},
+    '標準（全身が見える木）':{lods:false,level:3,amount:1,far:false},
+    '遠景（並木や林の奥）':{lods:false,level:4,amount:1,far:true},
+    'ゲーム用（LODとインポスターをまとめて）':{lods:true,level:3,amount:1,far:false}};
   const choice={preset:'標準（全身が見える木）',...PRESETS['標準（全身が見える木）'],depth:0.3};
   let tooMany=false;
   async function choose(){
-    const body=K.el('div'), counts=K.el('p',{className:'hint'}), bloom=P.species==='サクラ' && P.blossom;
-    const count=()=>{
-      depthCtl.show(!choice.far && P.roots);
-      const c=exportParts(choice).counts, n=x=>Math.round(x).toLocaleString('ja-JP'), all=c.wood+c.canopy+c.moss;
-      tooMany=all>EXPORT_MAX;
-      counts.textContent='三角形 '+n(all)+'（幹・枝・根 '+n(c.wood)+'、葉・花 '+n(c.canopy)+(c.moss?'、苔 '+n(c.moss):'')+'）'+
-        (tooMany?'。多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くするか量を減らしてください'
-          :all>2e6?'。数が多いため、書き出しに時間がかかり、ファイルも大きくなります':'');
-      const ok=body.closest('.askbox')?.querySelector('button.main'); if(ok) ok.disabled=tooMany;
+    const body=K.el('div'), counts=K.el('p',{className:'hint'}), steps=K.el('table',{className:'lodsteps'}), bloom=P.species==='サクラ' && P.blossom;
+    const n=x=>Math.round(x).toLocaleString('ja-JP');
+    let turn=0;
+    const count=async()=>{
+      const mine=++turn, stale=()=>mine!==turn || !body.isConnected, ready=on=>{ const b=body.closest('.askbox')?.querySelector('button.main'); if(b) b.disabled=!on; };
+      amountCtl.show(P.leaves && !choice.lods); farCtl.show(!choice.lods); levelCtl.show(P.leaves).name(choice.lods?(bloom?'LOD0の花の形':'LOD0の葉の形'):bloom?'花の形':'葉の形');
+      depthCtl.show(!choice.far && P.roots); steps.hidden=true;
+      ready(false);
+      try{
+        if(choice.lods){
+          counts.textContent='軽い形を計算中です…';
+          const lods=await exportLods(choice,t=>{ if(!stale()) counts.textContent=t+'…'; }); if(stale()) return;
+          tooMany=lods[0].triangles>EXPORT_MAX;
+          steps.replaceChildren(K.el('tr',{},...['段','三角形','使う大きさ'].map(textContent=>K.el('th',{textContent}))),...lods.map((l,i)=>
+            K.el('tr',{},K.el('td',{textContent:l.name}),K.el('td',{textContent:n(l.triangles)}),K.el('td',{textContent:l.screen?Math.round(l.screen*100)+'%以上':Math.round(lods[i-1].screen*100)+'%未満'}))));
+          steps.hidden=false;
+          counts.textContent=tooMany?'LOD0が多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くしてください。':
+            '使う大きさは、画面の高さに対する木の高さの目安です。「環境 → LOD」で、切り替わりを先に確かめられます。インポスターの材質は、エンジンの側でアルファの切り抜き（しきい値 '+CARD.cut+'）にしてください。';
+        }else{
+          if(choice.far) counts.textContent='軽い形を計算中です…';
+          const c=(await exportParts(choice)).counts; if(stale()) return;
+          const all=c.wood+c.canopy+c.moss;
+          tooMany=all>EXPORT_MAX;
+          counts.textContent='三角形 '+n(all)+'（幹・枝・根 '+n(c.wood)+'、葉・花 '+n(c.canopy)+(c.moss?'、苔 '+n(c.moss):'')+'）'+
+            (tooMany?'。多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くするか量を減らしてください'
+              :all>2e6?'。数が多いため、書き出しに時間がかかり、ファイルも大きくなります':'');
+        }
+        ready(!tooMany);
+      }catch(e){ if(!stale()) counts.textContent='計算できませんでした。'+e.message; }
     };
-    // 用途を選ぶと下の3つがまとめて決まる。下を変えたら用途は「自分で選ぶ」になる
+    // 用途を選ぶと下の項目がまとめて決まる。下を変えたら用途は「自分で選ぶ」になる（LOD は、LOD0 の形だけを変えられる）
     const own='自分で選ぶ', detail=()=>{
-      choice.preset=Object.keys(PRESETS).find(k=>Object.entries(PRESETS[k]).every(([f,v])=>choice[f]===v))||own;
+      if(!choice.lods) choice.preset=Object.keys(PRESETS).find(k=>Object.entries(PRESETS[k]).every(([f,v])=>choice[f]===v))||own;
       presetCtl.update(); count();
     };
     const presetCtl=K.select(body,choice,'preset',{label:'用途',options:Object.fromEntries([...Object.keys(PRESETS),own].map(k=>[k,k])),
-      onChange:()=>{Object.assign(choice,PRESETS[choice.preset]);parts.forEach(c=>c.update());count();}});
-    const parts=[
-      K.select(body,choice,'level',{label:bloom?'花の形':'葉の形',options:exportShapes(bloom),onChange:detail}),
-      K.select(body,choice,'amount',{label:bloom?'花の量':'葉の量',options:EXPORT_AMOUNTS,onChange:detail}),
-      K.select(body,choice,'far',{label:'幹と枝',options:EXPORT_WOODS,onChange:detail})];
-    if(!P.leaves) parts.slice(0,2).forEach(c=>c.show(false));
+      onChange:()=>{Object.assign(choice,PRESETS[choice.preset]??{lods:false});for(const c of [levelCtl,amountCtl,farCtl]) c.update();count();}});
+    const levelCtl=K.select(body,choice,'level',{label:'葉の形',options:exportShapes(bloom),onChange:detail});
+    const amountCtl=K.select(body,choice,'amount',{label:bloom?'花の量':'葉の量',options:EXPORT_AMOUNTS,onChange:detail});
+    const farCtl=K.select(body,choice,'far',{label:'幹と枝',options:EXPORT_WOODS,onChange:detail});
     const depthCtl=K.select(body,choice,'depth',{label:'地中の根',options:ROOT_DEPTHS,onChange:count});
-    body.append(counts);
+    body.append(steps,counts);
     const answer=K.ask('FBXで書き出します。用途を選ぶか、形と量を細かく選んでください。',{ok:'書き出す',body});
     count();
-    return await answer && !tooMany;
+    const ok=await answer; turn++;
+    return ok && !tooMany;
   }
   button.onclick=async()=>{
     if(!trunk || $('busy').classList.contains('on')) return;
@@ -334,15 +379,20 @@ async function fbxTextures(mat,tint,rows){
     if(!await choose() || !trunk || $('busy').classList.contains('on')) return;
     button.disabled=true;
     try{
-      const name='Arbora_'+P.seed+suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):'')+'.fbx', parts=exportParts(choice);
+      const name='Arbora_'+P.seed+(choice.lods?'_LOD':suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):''))+'.fbx';
+      const lods=choice.lods ? await exportLods(choice,t=>{message.textContent=t+'…';}) : null, parts=lods ? null : await exportParts(choice);
       progress('テクスチャ');
-      const bloom=P.species==='サクラ' && P.blossom;
-      const white=new THREE.Color(0xffffff), textures={Leaves:await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),bloom && parts.canopy?.toneColors)};
-      for(const [geometry,names,mats,tint] of [[parts.wood.geometry,FBX_BARKS,BARK_MATS,barkTint()],[parts.moss?.geometry,FBX_MOSS,MOSS_MATS,white]])
-        for(const k of new Set(geometry ? geometry.groups.length ? geometry.groups.map(g=>g.materialIndex) : [0] : [])) textures[names[k]]=await fbxTextures(mats[k],tint);
-      progress('幹・枝・根');
-      const data=await treeFBX(parts.wood,parts.canopy,{
-        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts.moss
+      const bloom=P.species==='サクラ' && P.blossom, white=new THREE.Color(0xffffff), textures={};
+      const pieces=lods ? lods.flatMap(l=>l.parts) : [{source:parts.wood,mats:[...FBX_BARKS,...FBX_MOSS]},{source:parts.moss,mats:FBX_MOSS},{source:parts.canopy,mats:['Leaves']}].filter(p=>p.source);
+      for(const {source,mats} of pieces) for(const m of new Set(source.geometry.groups.length ? source.geometry.groups.map(g=>mats[g.materialIndex]) : [mats[0]])){
+        const key=m==='Blossoms' ? 'Leaves' : m;
+        if(key in textures) continue;
+        const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
+        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],white) : m==='Impostor' ? await impostorMaps(await impostor.get())
+          : await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),bloom && source.toneColors);
+      }
+      const data=await treeFBX(parts?.wood,parts?.canopy,{
+        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts?.moss,lods
       },progress);
       const a=document.createElement('a'),url=URL.createObjectURL(data);
       a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();

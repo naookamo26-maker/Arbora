@@ -7,6 +7,7 @@
    preview の依頼（132-tree-preview.js）では P の値だけを受け取り、generate の骨格を
    節間ごとの円柱の行列（16個ずつ）にして返す。成長の結果は Worker の中に残るので、2回目からは速い。
    grow の依頼（131 の growTree）では本番の骨格と葉の配置を、paint の依頼（100 の paintPictures）では加工した画像の画素を返す。
+   simplify の依頼（133-lod.js）では、面を減らした木部を返す。
    thumb の依頼（165-candidates.js）では、候補の小さな絵のための2Dの線と葉の点を返す。
    絵は2回に分けて返す。先に年ごとの形の履歴を省いた粗い絵、次に仕上げた絵とその骨格（選んだときに本体がそのまま使う）。 */
 postMessage({ ready: true });
@@ -85,6 +86,10 @@ function packGeometry(g){
 }
 onmessage = e => {
   const { id, tree, p } = e.data;
+  if (e.data.simplify) {   // LOD の木部（133-lod.js）
+    try { postMessage({ levels: simplifyWood(e.data.simplify, e.data.goals) }); } catch (err) { postMessage({ error: String((err && err.stack) || err) }); }
+    return;
+  }
   if (e.data.thumb) {
     try { thumbOf(e.data); } catch (err) { postMessage({ id, thumb: true, error: String((err && err.stack) || err) }); }
     return;

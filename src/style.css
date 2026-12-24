@@ -76,6 +76,9 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 
 /* ---------- パラメータ欄の部品（135-ui-kit.js） ---------- */
 .page{display:none}.page.on{display:block}
+.lodsteps{width:100%;margin:0 0 10px;border-collapse:collapse;font-size:12px}
+.lodsteps th,.lodsteps td{padding:3px 0;text-align:left;font-weight:400}
+.lodsteps th{color:var(--muted)}
 .hint{margin:0 0 10px;color:var(--muted);font-size:12px;line-height:1.5}
 .sec{border-top:1px solid var(--line);padding:4px 0 8px}
 .sec>summary{list-style:none;cursor:pointer;font-weight:700;font-size:13px;padding:8px 0;display:flex;align-items:center;gap:6px}

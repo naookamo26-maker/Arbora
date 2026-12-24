@@ -7,7 +7,7 @@
      1フレームに描ける三角形の量に限りがあり、超えると頂点が飛んで壊れるため */
 let trunk = null, leaves = null, tree = null, lastTime = 0;
 let leafChunks = [];
-const leafView = { level: -1 };   // -1：距離で自動。2〜4：書き出しと同じ段に固定（環境 → 表示）
+const leafView = { level: -1 };   // -1：距離で自動。0〜4：その段に固定（LOD の確認。136-lod-view.js）
 const LOD_PX = [16, 9, 3, 0.9];   // 葉・花がこの画素数より大きく見えるときに 0・1・2・3 段目を使う
 const LOD_SHADOW = 2;
 const CHUNK_MAX = 600;            // 1区画に入れる小枝の数の上限
@@ -133,8 +133,6 @@ function dropEarlyLeaves(){
 const finishedLeaves = () => held ? held.leaves : leaves;
 // 葉を画面に出すか：葉の表示を切っていない、造形で隠していない（130 の leavesVeiled）、かつ、木か先に出した葉が見えている
 const syncLeavesShown = () => { const on = P.leaves && !leavesVeiled() && (!!held || !trunk || trunk.visible); for (const m of leafChunks) m.visible = on; if (closeUp && !on) closeUp.visible = false; };
-// 書き出しの細かさ。level は葉・花の段（112-leaf-lod.js）
-const EXPORT_LEVELS = { '近景（手前に置く木）': 2, '標準（全身が見える木）': 3, '遠景（並木や林の奥）': 4 };
 let lodScale = 1, lodRaised = 0;   // 予算に合わせた細かさの倍率（1が本来）と、最後に細かくした時刻
 const lodFrustum = new THREE.Frustum(), lodMatrix = new THREE.Matrix4();
 let closeUp = null, closeKey = '';

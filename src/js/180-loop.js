@@ -70,6 +70,7 @@ renderer.setAnimationLoop(t => {
     falling = petals.active();
   if (windy) U.uTime.value += dt;
   controls.update();
+  lodView.update();
   updateLeafLod();
   const now = performance.now(), sig = sigOf(), cd = camDelta(false), changed = sig !== lastSig || cd > 1e-4;
   if (sig !== lastSig || cd > 2e-3) stillSince = now;
