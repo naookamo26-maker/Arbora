@@ -163,7 +163,7 @@ const lodView = (() => {
     // スマホでは、4096 はメモリに収まらないことがあるので選べない
     const sizes = CARD_SIZES.filter(n => n <= 2048 || !isMobile() || n === value.cardSize);
     const cardCtls = [K.select(parent, value, 'cardGrid', { label: '撮影の数', options: Object.fromEntries(CARD_GRIDS.map(n => [n * n + '方向' + (n === 16 ? '（標準）' : ''), n])), onChange: () => lodSettings.done() }),
-      K.select(parent, value, 'cardSize', { label: 'テクスチャの大きさ', options: Object.fromEntries(sizes.map(n => [n + '×' + n + (n === 2048 ? '（標準）' : ''), n])), onChange: () => lodSettings.done() })];
+      K.select(parent, value, 'cardSize', { label: '画像の大きさ', options: Object.fromEntries(sizes.map(n => [n + '×' + n + (n === 2048 ? '（標準）' : ''), n])), onChange: () => lodSettings.done() })];
     const cardNote = K.el('p', { className: 'hint' }); parent.append(cardNote); ctls.push(...cardCtls);
     const shapeCtl = K.select(parent, value, 'shape', { label: 'LOD0の葉・花', options: { '近景の形（標準）': 2, '軽い形（約半分のポリゴン）': 3 }, onChange: () => lodSettings.done() }); ctls.push(shapeCtl);
     parent.append(K.el('p', { className: 'hint', textContent: '距離は、縦の画角' + LOD_FOV + '°のゲームのカメラで測った目安です。LOD0のポリゴン数は、空にすると減らしません。設定はFBXの「ゲーム用」の書き出しにも使い、次に開いたときも残ります。' }));
