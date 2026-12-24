@@ -1,5 +1,5 @@
 /* ---------- モード・パラメータ欄・ツールバー・視点 ----------
-   画面の右端のモード（生成・造形・幹・樹冠・根・環境）を選ぶと、パラメータ欄がそのモードのページに切り替わる。
+   画面の右端のモード（生成・幹・樹冠・根・造形・環境）を選ぶと、パラメータ欄がそのモードのページに切り替わる。
    スマホではモードが下のタブ、パラメータ欄が下から引き出すシートになる（style.css）。 */
 // 作り直してもカメラはそのまま（視点を合わせるのは起動直後と「全体」ボタンだけ）
 const re=()=>schedule(false);
@@ -111,11 +111,6 @@ const clearDrawing=K.button(dataUI,'造形の編集をすべて消す',async()=>
 const regrowTree=K.button(dataUI,'今の版の枝ぶりで育て直す',()=>{ P.grown=null; applyTreeChange(); });
 if(!isMobile()) K.button(dataUI,'最初からやり直す（自動保存を消す）',()=>editHistory.reset());
 
-/* ---------- 造形（中身は 157-modeler.js が作る） ---------- */
-const shapeUI=UI.mode('shape','造形');
-const rootEditUI=K.el('div',{className:'tool',hidden:true});
-const editButton=(page,tool)=>K.button(page,'画面でつかんで直す（造形）',()=>{ modeler.use(tool); UI.setMode('shape'); UI.sheet(true); },{main:true});
-
 /* ---------- 幹 ---------- */
 const trunkUI=UI.mode('trunk','幹','幹の太さ・傾き・曲がりを決めます。傾きと向き（度）は、自動ならシードで変わり、動かすと固定します。');
 slider(trunkUI,'trunkThick',0.3,3,'幹の太さ（倍）');
@@ -126,7 +121,6 @@ const bendCtl=slider(trunkUI,'trunkBend',0,3,'幹の曲がり');
 slider(trunkUI,'knobby',0,6,'幹と枝の節・うねり');
 slider(trunkUI,'barkRelief',0,2,'樹皮の凹凸（倍）');
 resetButton(trunkUI,['trunkThick','trunkBend','trunkLean','trunkLeanDir','knobby','barkRelief']);
-editButton(K.section(trunkUI,'手で直す'),'branch');
 const tcCtl=K.toggle($('tcmore'),P,'useTrunkCurve',{label:'幹のパスを使う',onChange:()=>{tcShow();re();}});
 const tcModeCtl=K.select($('tcmore'),P,'trunkCurveMode',{label:'パスの反映',options:{'枝葉を保って曲げる':'bend','パスに沿って育て直す':'guide'},
   onChange:()=>{tcShow();TC.redraw();re();}});
@@ -141,7 +135,6 @@ const foliage=K.section(crownUI,'葉と花');
 K.toggle(foliage,P,'leaves',{label:'葉・花を表示',onChange:()=>{syncOptions();setLeavesShown();}});
 const amountCtl=slider(foliage,'leafAmount',0,2.5,'葉の量');
 const sizeCtl=slider(foliage,'leafSize',0.02,0.6,'葉の大きさ（m）',undefined,0.005);
-editButton(K.section(crownUI,'手で直す'),'crown');
 
 /* ---------- 根 ---------- */
 const rootsUI=UI.mode('roots','根','根張りと地表への露出を決めます。');
@@ -151,7 +144,10 @@ const mossUI=K.section(rootsUI,'苔');
 K.toggle(mossUI,P,'mossEnabled',{label:'苔を生成',onChange:re});
 K.slider(mossUI,P,'mossHeight',{min:.2,max:4,step:.1,label:'苔が届く高さ（m）',def:()=>1.8,onChange:re});
 K.slider(mossUI,P,'mossDensity',{min:0,max:150,step:5,label:'苔の密度（%）',def:()=>100,onChange:re});
-const rootBtn=editButton(K.section(rootsUI,'手で直す'),'root');
+
+/* ---------- 造形（中身は 157-modeler.js が作る） ---------- */
+const shapeUI=UI.mode('shape','造形');
+const rootEditUI=K.el('div',{className:'tool',hidden:true});
 
 /* ---------- 環境 ---------- */
 const sceneUI=UI.mode('scene','環境','地面・風・光・表示を調整します。地面の起伏は根の形に効くので木の設定として保存し、風・光・表示は保存しません。');
@@ -183,7 +179,6 @@ K.slider(windUI,P,'wind',{min:0,max:2,label:'強さ',onChange:v=>{U.uWind.value=
 K.slider(windUI,P,'windDir',{min:0,max:360,step:1,label:'風向き（°）',onChange:setDir});
 
 function tcShow(){
-  rootBtn.show(P.roots);
   clearDrawing.show(treeProject.edited());
   regrowTree.show(!!grownFor(P) && grownFor(P).by!==GROWN_BY);
   const active=!!P.trunkCurve && P.useTrunkCurve;
