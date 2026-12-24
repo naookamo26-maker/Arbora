@@ -134,8 +134,20 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 #help form{margin-top:16px;text-align:right}
 
 /* 描画テスト（tools/mk2.sh）ではUIを隠して全画面にする */
-body.bare :is(#topbar,#views,#cutline,#cutbar,#editbars,#modes,#inspector,#statusbar,#details){display:none!important}
+body.bare :is(#topbar,#views,#stillopen,#cutline,#cutbar,#editbars,#modes,#inspector,#statusbar,#details){display:none!important}
 body.bare #view{inset:0;width:100%;height:100%}
+
+/* ---------- 高品質の静止画（176-still.js） ----------
+   ほかの操作を隠して、木を画面いっぱいに見せる */
+body.still :is(#topbar,#views,#stillopen,#cutline,#cutbar,#editbars,#modes,#inspector,#statusbar,#details,.cand-back){display:none!important}
+body.still #view{inset:0;width:100%;height:100%}
+#stillopen{position:fixed;top:calc(var(--top) + 10px);right:calc(var(--rail) + var(--side) + 10px);min-height:36px;padding:0 14px;border-color:transparent;border-radius:9px;background:var(--card);backdrop-filter:blur(8px);font-size:12px;font-weight:700;z-index:5}
+#stillbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 16px;max-width:calc(100vw - 20px);padding:8px 10px 8px 16px;border-radius:11px;background:var(--card);backdrop-filter:blur(8px);font-size:13px;z-index:12}
+#stillbar>*{flex:none}
+#stillbar[hidden]{display:none}
+#stillbar label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#stillbar input{width:120px;accent-color:var(--accent)}
+#stillstate{min-width:7.5em;font-weight:700;font-variant-numeric:tabular-nums}
 
 /* ---------- PC以外では書き出し・読み込みを出さない ---------- */
 @media not (any-pointer:fine){.pc-only{display:none!important}}
@@ -157,6 +169,8 @@ body.bare #view{inset:0;width:100%;height:100%}
   #statusbar:has(#busy.on) #treeMetrics{display:none}
   #details{top:calc(var(--top) + var(--foot) + var(--candtop) + 8px);bottom:auto;left:10px;right:10px;width:auto;max-height:calc(100dvh - var(--top) - var(--foot) - var(--sheet,0px) - var(--tabs) - 24px)}
   #views{top:auto;bottom:calc(var(--tabs) + var(--sheet,0px) + 8px);left:50%;transform:translateX(-50%)}
+  #stillopen{top:calc(var(--top) + var(--foot) + var(--candtop) + 8px)}
+  #stillbar{padding:8px 12px}
   #cutline{top:auto;bottom:calc(var(--tabs) + var(--sheet,0px) + 54px);left:50%;transform:translateX(-50%)}
   #editbars{top:auto;bottom:calc(var(--tabs) + var(--sheet,0px) + 54px);left:50%;transform:translateX(-50%);flex-direction:column-reverse;align-items:center}
   #editbtns{flex-flow:row-reverse wrap;justify-content:center;width:max-content;max-width:96vw}

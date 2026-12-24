@@ -274,10 +274,11 @@ function setFaceOffset(on){
 function drawWireframe(){
   const list = wireTargets(), saved = list.map(o => o.material), bg = scene.background, gv = ground.visible, ac = renderer.autoClear;
   list.forEach(o => { o.material = WIRE.get([o.material].flat()[0]) || wirePlain; });
-  scene.background = null; ground.visible = false; renderer.autoClear = false;
+  const wv = backdrop.wall.visible;
+  scene.background = null; ground.visible = backdrop.wall.visible = false; renderer.autoClear = false;
   renderer.shadowMap.needsUpdate = false;
   renderer.render(scene, camera);
   list.forEach((o, i) => { o.material = saved[i]; });
-  scene.background = bg; ground.visible = gv; renderer.autoClear = ac;
+  scene.background = bg; ground.visible = gv; backdrop.wall.visible = wv; renderer.autoClear = ac;
 }
 const depthMat = (leaf) => windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: leaf ? THREE.DoubleSide : THREE.FrontSide }), leaf);
