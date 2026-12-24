@@ -36,6 +36,7 @@ function curveSpots(pts,along,length,root=0){
   return picked.slice(1).map(i=>i===last ? 1 : +along[i].toFixed(4));
 }
 const limbBlank=(seed,id,spots=LIMB_AT)=>({seed,id,seat:null,turn:0,hold:false,points:spots.map(at=>({at,move:[0,0,0],thick:1,sharp:0,pin:false})),length:1,thick:1,foot:1});
+const LIMB_TURN=1.2;   // 付け根の向きを変えずに、根元側の点を振れる角度（ラジアン。約70度）
 const POINT_THICK=[.4,2.5];   // 点ごとの太さの倍率の幅（幹のパスと共通）
 const STEM_LEAN=.2;
 const LIMB_MAX=[12,5,30];   // 選べる枝の数：幹から出る主枝、1本の枝から出る枝、全部で
@@ -380,6 +381,16 @@ function bendLimbs(B,M,edits){
     if(next>=0){ const l=limbPath(B,next,M); l.nodes.forEach((i,k)=>{ if(k) lead.set(i,1+(girth[m-1]-1)*(1-THREE.MathUtils.smoothstep(l.at[k],0,LIMB_AT[0]))); }); }
     const old=nodes.map(i=>new V(px[i],py[i],pz[i])), base=old[0], stay=limbRoot(B,{nodes,at,length,trunk:stem});
     const now=old.map((v,k)=>v.clone().sub(base).multiplyScalar(e.length).add(base).addScaledVector(new V(...limbOffset(e.points,at[k],stay)),length));
+    // 根元側の点を大きく振ったときは、付け根で折り返さないように、LIMB_TURN を超えた分だけ付け根の向きも回す
+    if(stay){
+      const q=e.points[0], j=Math.max(1,at.findIndex(t=>t>=q.at)), from=old[j-1].clone().lerp(old[j],(q.at-at[j-1])/((at[j]-at[j-1]) || 1)).sub(base).multiplyScalar(e.length);
+      const to=from.clone().addScaledVector(new V(...q.move),length), over=from.angleTo(to)-LIMB_TURN;
+      if(over>0){
+        const axis=from.clone().cross(to); if(axis.lengthSq()<1e-12) axis.set(-from.y,from.x,0);
+        const foot=Math.min(stay,.6*q.at), rot=new THREE.Quaternion().setFromAxisAngle(axis.normalize(),over);
+        for(let i=1;i<m && at[i]<q.at;i++){ const v=old[i].clone().sub(base).multiplyScalar(e.length); now[i].addScaledVector(v.clone().applyQuaternion(rot).sub(v),1-THREE.MathUtils.smoothstep(at[i],foot,q.at)); }
+      }
+    }
     // 角ばらせた点は、いちばん近い節を角に合わせる。枝の面は、そこで折れる（050）
     for(const q of e.points) if(q.sharp && q.at<1){
       let k=1; while(k<m-2 && Math.abs(at[k+1]-q.at)<Math.abs(at[k]-q.at)) k++;
