@@ -76,7 +76,7 @@ const exportShapes = bloom => Object.fromEntries((bloom
 const EXPORT_MAX = 15e6;   // これより多い三角形は、ブラウザのメモリに収まらないおそれがあるので書き出さない
 // level：葉・花の形の段。amount：残す小枝の割合。far：木部を簡略にするか。depth：残す根の深さ
 function exportParts({ level, amount = 1, far = false, depth }){
-  const geo = trunk.geometry;
+  const geo = trunk.geometry, leaves = finishedLeaves();
   let wood = geo, moss = far ? null : mossMesh;
   if (far) wood = farWood(tree, P.species, P.age);
   else if (depth < Infinity) {

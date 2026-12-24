@@ -65,7 +65,7 @@ function syncMossMaterial(){
   m.map=map;m.normalMap=normal;m.normalScale.copy(barkMat.normalScale);m.needsUpdate=true;
  });
  for(const m of MOSS_MATS)m.color.set(!textured?PLAIN_COLOR:m===mossBladeMat&&P.species==='マツ'?0xc4c8bc:0xffffff);
- if(mossMesh)mossMesh.visible=!uvChecker.cells;
+ if(mossMesh)mossMesh.visible=!uvChecker.cells&&(!P.textures||!!barks);   // 画像が届くまでは真っ白なので出さない
 }
 // 根元で一番広く使われている樹皮の段階。苔の下に見える樹皮を、周りの樹皮とそろえる
 function lowBarkStage(g){
