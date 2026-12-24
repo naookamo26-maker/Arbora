@@ -150,14 +150,17 @@ function cedarLeafMap(){
   return t;
 }
 const BARK_NORMAL={matsuImage:1.3};
+// 葉の画像：photo は法線・粗さの画像を持つ広葉樹、drawn は葉の色から描く針葉
+const leafLook = () => ({ photo: !(P.species==='サクラ' && P.blossom) && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim',
+  drawn: P.species==='マツ' ? pineLeafMap : P.species==='スギ' ? cedarLeafMap : null });
+// 材質の見え方を決める値。これが同じなら、材質を作り直さない
+const materialKey = (textured = P.textures) => { const { photo, drawn } = leafLook(); return [textured, P.species, bark2Name(), P.species==='サクラ' && P.blossom, photo, drawn ? P.leafColor : ''].join('|'); };
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
   U.uGlow.value.fromArray(P.species==='ケヤキ' ? [.72,.95,.5] : [1.15,1.3,.75]);   // 葉を透ける光の色。ケヤキは葉が込むので控えめにする
   U.uScatter.value=P.species==='ケヤキ' ? 1 : 0;
-  const photo = !blooming && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim';   // 広葉樹だけが法線・粗さの画像を持つ
-  const drawn = P.species==='マツ' ? pineLeafMap : P.species==='スギ' ? cedarLeafMap : null;   // 葉の色から描く画像
-  const key = [P.textures, P.species, bark2Name(), blooming, photo, drawn ? P.leafColor : ''].join('|');
+  const { photo, drawn } = leafLook(), key = materialKey();
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
   for (const [mat, kind, rough] of [...BARK_MATS.map(m => [m, 'bark', 0.9]), [leafMat, 'leaf', 0.7]]) {

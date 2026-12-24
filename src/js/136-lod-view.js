@@ -12,7 +12,7 @@ const lodView = (() => {
   // 段 L のメッシュ。木部は画面の幹と同じ骨、葉・花は画面と同じ材質で描くので、同じように揺れる
   function meshesOf(L){
     const step = set.steps[L], out = [];
-    if (step.card) { if (impostor.ready) out.push(cardMesh(impostor.ready)); return out; }
+    if (step.card) { out.push(cardMesh(set.card)); return out; }
     const g = mossColors(lodWood.ready.steps[L]);
     const wood = new THREE.SkinnedMesh(g, LOD_WOOD_MATS);
     wood.boundingSphere = trunk.boundingSphere; wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = trunk.customDepthMaterial;
@@ -66,6 +66,7 @@ const lodView = (() => {
   // 「詳細」に出す一覧。開いたときに、まだなら木部を計算する（別の Worker なので操作は止まらない）。いま見えている LOD の行に印を付ける
   function list(){
     if ($('details').hidden) return;
+    if ($('busy').classList.contains('on')) return;
     const about = usable() ? lodWood.ready : null, mark = about && about.steps.concat(lodSettings.value.shape, lodSettings.starts()).map(x => x?.uuid ?? x).join();
     if (!about && usable() && asked !== lodWood.key) {
       asked = lodWood.key; wait.textContent = 'LODモデルを作っています';
@@ -105,17 +106,20 @@ const lodView = (() => {
       pause(); name('制作用モデル', full);
       tell(on ? '木ができると表示します。' : ''); return;
     }
-    const key = [MAT.key, lodWood.key, lodSettings.value.card].join('|');
-    if (set && (set.trunk !== trunk || set.leaves !== (P.leaves && leaves) || set.key !== key)) { clear(); hideTree(false); }
+    // 木を作り直している間は、設定だけが先に新しい木のものへ変わっている。前の木で作り直さず、できあがるのを待つ
+    const building = $('busy').classList.contains('on');
+    if (building && set?.trunk !== trunk) { pause(); name('制作用モデル', full); tell('木ができると表示します。'); return; }
+    const key = [lodWood.key, lodSettings.value.card].join('|'), card = lodSettings.value.card ? impostor.ready : null;
+    if (set && !building && (set.card !== card || set.wood !== lodWood.ready || set.trunk !== trunk || set.leaves !== (P.leaves && leaves) || set.key !== key)) { clear(); hideTree(false); }
     if (!set) {
-      if (!lodWood.ready || lodSettings.value.card && !impostor.ready) { prepare(); name('LODモデルを作っています'); tell('LODモデルを作っています'); return; }
-      set = { trunk, leaves: P.leaves && leaves, key, shape: 0, steps: [], meshes: lodSettings.steps().map(s => s.tris || s.card ? null : []) };
+      if (!lodWood.ready || lodSettings.value.card && !card) { prepare(); name('LODモデルを作っています'); tell('LODモデルを作っています'); return; }
+      set = { trunk, leaves: P.leaves && leaves, key, card, wood: lodWood.ready, shape: 0, steps: [], meshes: lodSettings.steps().map(s => s.tris || s.card ? null : []) };
     }
-    if (set.shape !== lodSettings.value.shape) { set.shape = lodSettings.value.shape; set.counts = countsOf(); shadowDirty = true;
+    if (!building && set.shape !== lodSettings.value.shape) { set.shape = lodSettings.value.shape; set.counts = countsOf(); shadowDirty = true;
       // スマホのGPUは、三角形が多すぎると表示が壊れる（112）。LOD0 の葉・花だけ軽い形で映し、数は書き出す形のまま出す
       set.light = isMobile() && !lodSettings.value.steps[0].tris && set.counts[0].canopy > lodBudget(); leafView.level = set.light ? 3 : set.shape;
     }
-    set.steps = lodSettings.steps();
+    if (!building) set.steps = lodSettings.steps();
     level = state.mode === LOD_AUTO ? byDistance() : Math.min(state.mode, set.steps.length - 1);
     if (!set.meshes[level]) { set.meshes[level] = meshesOf(level); scene.add(...set.meshes[level]); }
     if (level !== shown) {

@@ -396,7 +396,7 @@ async function fbxTextures(mat,tint,rows){
       },progress);
       // Artifact の中では用意されている保存の仕組みを使う。FBX は受け付けないので、ZIP に入れる
       const downloads=await window.claude?.use?.('downloads')??null, zip=lods || downloads, file=zip ? name.replace(/fbx$/,'zip') : name;
-      if(zip){ progress('ZIP'); data=await makeZip({[name]:data,...lods && lodSettings.value.card && await impostorFiles(await impostor.get())}); }
+      if(zip){ progress('ZIP'); data=await makeZip({[name]:data,...lods && lodSettings.value.card && await impostorFiles(await impostor.get(true))}); }
       if(downloads) await downloads.save({filename:file,data});
       else{
         const a=document.createElement('a'),url=URL.createObjectURL(data);
