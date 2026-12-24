@@ -17,7 +17,7 @@
 const LIMB_AT=[.25,.5,.75,1], LIMB_POINTS=10, LIMB_GAP=.04;   // 形が分からないときの操作点、点の数の上限、点どうしの間隔の下限
 // 初めの操作点を置く所（割合の並び）。長いほど数を増やし、大きく曲がっている所から順に置く。まっすぐな所は間隔をそろえる。
 // pts は付け根から先までの位置、along はその割合、length は長さ（m）
-function curveSpots(pts,along,length){
+function curveSpots(pts,along,length,root=0){
   const count=Math.min(8,Math.max(3,Math.round(2+length/1.9))), gap=.4/count, last=pts.length-1, picked=[0,last];
   const chord=new THREE.Line3(), near=new THREE.Vector3(), at=pts.map(q=>new THREE.Vector3(...q));
   while(picked.length<=count){
@@ -25,7 +25,7 @@ function curveSpots(pts,along,length){
     for(let k=1;k<picked.length;k++){
       const a=picked[k-1], b=picked[k]; chord.set(at[a],at[b]);
       for(let i=a+1;i<b;i++){
-        const room=Math.min(along[i]-along[a],along[b]-along[i]); if(room<gap) continue;
+        const room=Math.min(along[i]-along[a],along[b]-along[i]); if(room<gap || along[i]<2*root) continue;
         const score=chord.closestPointToPoint(at[i],true,near).distanceTo(at[i])/(length || 1)+.05*room;
         if(score>most){ most=score; best=i; }
       }
@@ -113,16 +113,23 @@ function mainLimbs(B){
   }
   return B.limbs=limbs.sort((a,b)=>py[a.nodes[0]]-py[b.nodes[0]]);
 }
-// 操作点のずれを、割合 t の位置でなめらかにつなぐ（付け根は動かない）。1点を動かして変わるのは、両側2区間ずつだけ
-function limbOffset(points,t){
-  const m=points.length, at=k=>k ? points[k-1].at : 0, v=(k,c)=>k ? points[k-1].move[c] : 0;
+// 付け根から、親の枝の外へ出る節までの割合。点を動かしても、ここまでは元の位置と向きのまま残す
+function limbRoot(B,l){
+  const o=l.nodes[0]; if(l.trunk || B.cont[o]===l.nodes[1]) return 0;
+  const k=l.nodes.findIndex((i,k)=>k && Math.hypot(B.px[i]-B.px[o],B.py[i]-B.py[o],B.pz[i]-B.pz[o])>1.1*B.rad[o]);
+  return Math.min(.3,k<0 ? .3 : l.at[k]);
+}
+// 操作点のずれを、割合 t の位置でなめらかにつなぐ。付け根（root まで）は動かず、向きも変わらない。1点を動かして変わるのは、両側2区間ずつだけ
+function limbOffset(points,t,root=0){
+  const foot=Math.min(root,.6*points[0].at); if(t<=foot) return [0,0,0];
+  const m=points.length, at=k=>k ? points[k-1].at : foot, v=(k,c)=>k ? points[k-1].move[c] : 0;
   let k=0;
   while(k<m-1 && t>at(k+1)) k++;
   const h=at(k+1)-at(k), u=(t-at(k))/h, slope=(j,c)=>(v(j+1,c)-v(j,c))/(at(j+1)-at(j));
   // 点での傾き。間隔の違う両隣の傾きを、近い側を重く見て平均する
   // 角ばらせた点では、区間 s の傾きに寄せる
   const lean=(j,c,s)=>{
-    if(!j) return slope(0,c);
+    if(!j) return points[0].sharp*slope(0,c);
     if(j===m) return slope(m-1,c);
     const a=at(j)-at(j-1), b=at(j+1)-at(j);
     const even=(b*slope(j-1,c)+a*slope(j,c))/(a+b);
@@ -136,18 +143,18 @@ function limbThick(points,t,foot=1){
   return a.thick+(b.thick-a.thick)*THREE.MathUtils.smoothstep(t,a.at,b.at);
 }
 // 今の曲線の上に点を足す。形はほとんど変わらない。足せないときは null
-function limbPointAdd(points,at,foot=1){
+function limbPointAdd(points,at,foot=1,root=0){
   if(points.length>=LIMB_POINTS || at<LIMB_GAP || points.some(p=>Math.abs(p.at-at)<LIMB_GAP)) return null;
-  return [...points,{at:+at.toFixed(4),move:limbOffset(points,at).map(v=>+v.toFixed(4)),thick:+limbThick(points,at,foot).toFixed(3),sharp:0,pin:false}].sort((a,b)=>a.at-b.at);
+  return [...points,{at:+at.toFixed(4),move:limbOffset(points,at,root).map(v=>+v.toFixed(4)),thick:+limbThick(points,at,foot).toFixed(3),sharp:0,pin:false}].sort((a,b)=>a.at-b.at);
 }
 // 点を消す。消す前の曲線にいちばん近くなるように、固定していない両隣の点のずれを直す（最小二乗）。先の点は消せない
-function limbPointDrop(points,k){
+function limbPointDrop(points,k,root=0){
   if(k<0 || k>=points.length-1) return null;
   const rest=points.filter((_,j)=>j!==k).map(p=>({...p,move:p.move.slice()})), free=[k-1,k].filter(j=>rest[j] && !rest[j].pin);
   const ts=Array.from({length:60},(_,i)=>(i+1)/60);
   // 点 j だけを1動かしたときの曲線
-  const unit=free.map(j=>{ const one=rest.map((p,i)=>({at:p.at,move:[+(i===j),0,0],sharp:p.sharp})); return ts.map(t=>limbOffset(one,t)[0]); });
-  const miss=ts.map(t=>{ const a=limbOffset(points,t), b=limbOffset(rest,t); return a.map((v,c)=>v-b[c]); });
+  const unit=free.map(j=>{ const one=rest.map((p,i)=>({at:p.at,move:[+(i===j),0,0],sharp:p.sharp})); return ts.map(t=>limbOffset(one,t,root)[0]); });
+  const miss=ts.map(t=>{ const a=limbOffset(points,t,root), b=limbOffset(rest,t,root); return a.map((v,c)=>v-b[c]); });
   const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
   const [a,b]=unit, aa=a && dot(a,a), bb=b && dot(b,b), ab=b && dot(a,b);
   for(let c=0;c<3 && a;c++){
@@ -371,8 +378,8 @@ function bendLimbs(B,M,edits){
     // 幹の先の点の太さは、幹の続きの枝の付け根から先へ向けて、なめらかに元へ戻す
     const lead=new Map(), next=stem ? leadNode(B) : -1;
     if(next>=0){ const l=limbPath(B,next,M); l.nodes.forEach((i,k)=>{ if(k) lead.set(i,1+(girth[m-1]-1)*(1-THREE.MathUtils.smoothstep(l.at[k],0,LIMB_AT[0]))); }); }
-    const old=nodes.map(i=>new V(px[i],py[i],pz[i])), base=old[0];
-    const now=old.map((v,k)=>v.clone().sub(base).multiplyScalar(e.length).add(base).addScaledVector(new V(...limbOffset(e.points,at[k])),length));
+    const old=nodes.map(i=>new V(px[i],py[i],pz[i])), base=old[0], stay=limbRoot(B,{nodes,at,length,trunk:stem});
+    const now=old.map((v,k)=>v.clone().sub(base).multiplyScalar(e.length).add(base).addScaledVector(new V(...limbOffset(e.points,at[k],stay)),length));
     // 角ばらせた点は、いちばん近い節を角に合わせる。枝の面は、そこで折れる（050）
     for(const q of e.points) if(q.sharp && q.at<1){
       let k=1; while(k<m-2 && Math.abs(at[k+1]-q.at)<Math.abs(at[k]-q.at)) k++;

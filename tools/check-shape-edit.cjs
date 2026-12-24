@@ -56,6 +56,13 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   let more=bent; for(const at of [.12,.37,.62,.9]){ const next=a.limbPointAdd(more,at); assert.ok(apart(more,next)<.02,'点を足すと形が変わる'); more=next; }
   assert.equal(a.limbPointAdd(more,.38),null); assert.equal(a.limbPointDrop(more,more.length-1),null);
   assert.ok(apart(a.limbPointDrop(more,2),more)<.02,'足した点を消すと形が変わる');
+  // 枝の生える位置：先の点を大きく動かしても、親の枝の外へ出る所までは動かない。角ばらせても同じ
+  for(const x of limbs.filter(x=>a.seatFree(B,x.id))) for(const sharp of [0,1]){
+    const e=edit(x,{bend:[[.2,0,.1],[.25,0,.1],[.25,0,.1],[.25,0,.1]]}); e.points.forEach(q=>q.sharp=sharp);
+    P.limbEdits=[e]; M=shapeMove(B,P);
+    const i=x.nodes[1]; assert.ok(Math.hypot(M.px[i]-B.px[i],M.py[i]-B.py[i],M.pz[i]-B.pz[i])<.02*Math.max(1,B.rad[x.nodes[0]]/.1),'点を動かすと、枝の生える位置がずれる');
+  }
+  P.limbEdits=[];
   // 点ごとの太さと角ばり：太さはその点の前後だけ、角ばらせた点の間のずれは直線になる
   const each=(k,v)=>bent.map((q,j)=>j===k ? {...q,...v} : q), corner=bent.map(q=>({...q,sharp:1}));
   for(const t of [.3,.4,.45]) assert.ok(dist(a.limbOffset(corner,t),bent[0].move.map((v,c)=>v+(bent[1].move[c]-v)*(t-.25)/.25))<1e-9,'角ばらせた点の間がまっすぐでない');

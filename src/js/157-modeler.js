@@ -62,7 +62,7 @@ const modeler=(()=>{
     const B=live?.B; if(!B) return undefined;
     if(!starts.has(B)) starts.set(B,new Map());
     const known=starts.get(B);
-    if(!known.has(id)){ const l=limbs().find(x=>x.id===id); known.set(id,l && curveSpots(l.nodes.map(i=>[B.px[i],B.py[i],B.pz[i]]),l.at,l.length)); }
+    if(!known.has(id)){ const l=limbs().find(x=>x.id===id); known.set(id,l && curveSpots(l.nodes.map(i=>[B.px[i],B.py[i],B.pz[i]]),l.at,l.length,limbRoot(B,l))); }
     return known.get(id);
   }
   const limbOf=id=>structuredClone(limbEdit(id) || limbBlank(P.seed,id,startSpots(id)));
@@ -566,7 +566,7 @@ const modeler=(()=>{
   function addPoint(e){
     const hitAt=lineAt(e);
     if(hitAt?.id!==limb) return tell('選んでいる枝の上を押してください');
-    const l=limbNow(), at=l.at[hitAt.i-1]+(l.at[hitAt.i]-l.at[hitAt.i-1])*hitAt.u, edit=limbOf(limb), points=limbPointAdd(edit.points,at,edit.foot);
+    const l=limbNow(), at=l.at[hitAt.i-1]+(l.at[hitAt.i]-l.at[hitAt.i-1])*hitAt.u, edit=limbOf(limb), points=limbPointAdd(edit.points,at,edit.foot,limbRoot(live.B,l));
     if(!points) return tell(edit.points.length>=LIMB_POINTS ? '点は1本の枝に '+LIMB_POINTS+' 個までです' : 'ほかの点から少し離れた所を押してください');
     adding=false; point=points.findIndex(q=>q.at===+at.toFixed(4));
     putLimb({...edit,points}); commit('点を足しました（'+points.length+' 個）');
@@ -676,7 +676,7 @@ const modeler=(()=>{
   $('brdel').onclick=()=>{ const e=addedNow(); if(!e) return; limb=limbNow().parent; dropAdded(e.no); if(limb===null) look.stage='limbs'; preview(); commit('足した枝を消しました'); };
   // 操作点。スマホではパネルを閉じて使うので、木の画面の上に置く
   $('ptadd').onclick=()=>{ adding=!adding; growing=false; sync(); };
-  $('ptdel').onclick=()=>{ const e=limbOf(limb), points=limbPointDrop(e.points,point); if(!points) return; point=Math.min(point,points.length-1); putLimb({...e,points}); preview(); commit('点を消しました（'+points.length+' 個）'); };
+  $('ptdel').onclick=()=>{ const e=limbOf(limb), points=limbPointDrop(e.points,point,limbRoot(live.B,limbNow())); if(!points) return; point=Math.min(point,points.length-1); putLimb({...e,points}); preview(); commit('点を消しました（'+points.length+' 個）'); };
   $('ptpin').onclick=()=>{ const e=limbOf(limb); if(point<0) e.hold=!e.hold; else e.points[point].pin=!e.points[point].pin; putLimb(e); editHistory.record(); sync(); };
   function limbButtons(){
     const l=open_ && tool==='branch' && limb!==null && live ? limbNow() : null, e=l && limbOf(limb);
