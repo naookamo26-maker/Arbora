@@ -22,7 +22,7 @@ for(const cells of [3,6,12,0,3,0]){
   assert.equal(barkMat.map,null);
 }
 assert.equal(redraw,6);assert.equal(mossSync,6);
-assert.ok(read('171-fbx.js').includes('BARK_MATS,barkTint()'));
+assert.ok(read('171-fbx.js').includes('fbxTextures(BARK_MATS[bark],barkTint())'));
 assert.ok(read('130-rebuild.js').includes('SkinnedMesh(geo, displayedWoodMaterial(geo))'));
 // 若木・老木の樹皮に分かれた形：チェッカー中は1枚、消すと2つの樹皮へ戻る
 trunk.geometry=new THREE.BufferGeometry();trunk.geometry.addGroup(0,3,0);trunk.geometry.addGroup(3,3,1);
