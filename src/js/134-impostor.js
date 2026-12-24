@@ -152,14 +152,28 @@ function keepCover(color, mask){
   for (let i = 3; i < color.length; i += 4) if (color[i]) color[i] = Math.max(1, Math.min(255, color[i] * CARD.cut * 255 / t * (mask[i-2] < 90 ? 1.6 : 1)));
 }
 const impostor = (() => {
-  let made = null;   // { trunk, leaves（表示しているか）, look, job, value }
-  const look = () => [P.species, P.leafColor, P.barkColor, MAT.key].join('|');
+  // 焼いた結果は、写るもの（木部・苔・葉の形と色、材質）が同じなら使い回す。葉の表示や「テクスチャ」を切り替えて戻したときも焼き直さない
+  const kept = [];   // 新しく使った順の { mark, value }
+  let job = null;    // 焼いている途中の { mark, done }
+  const woodMark = g => g ? shapeMark(g, ['position', 'normal', 'uv', 'aAO', 'color']) : '';
+  function body(){
+    const canopy = P.leaves ? finishedLeaves() : null;
+    return [woodMark(trunk.geometry), woodMark(mossMesh?.geometry), canopy ? [canopy.instanceMatrix.array, canopy.instanceColor?.array, canopy.geometry.attributes.aAO.array].map(a => a ? dataMark(a) : '').join() : 'bare', P.barkColor].join('|');
+  }
+  const markOf = (textured = P.textures) => body() + '|' + materialKey(textured);
+  // 「テクスチャ」を切った表示では、画面のシェーダーが色を外すので、テクスチャ付きで焼いた物もそのまま使える。exact は書き出し用で、色も今の表示と同じ物だけ
+  const marks = exact => exact || P.textures ? [markOf()] : [markOf(), markOf(true)];
+  function find(exact){
+    const list = marks(exact), i = kept.findIndex(k => list.includes(k.mark)); if (i < 0) return null;
+    if (i) kept.unshift(...kept.splice(i, 1));
+    return kept[0].value;
+  }
   async function bake(mine){
     await Promise.all([...imageBarkPending.values()]);
     await Promise.all([...surfaceTextures].map(t => t.userData.ready));
     if (mossMesh) await readyMoss(mossMesh.userData.barkStage).then(syncMossMaterial).catch(() => {});
     // 1方向の 128 画素は、標準の LOD2 を使う大きさと同じくらいなので、その形で焼く。設定で段を変えても、焼く形は変えない（明るさの係数を合わせてあるため）
-    const woods = await lodWood.get(); if (!woods || made !== mine) return null;
+    const woods = await lodWood.get(); if (!woods || job !== mine || mine.mark !== markOf()) return null;   // 待つ間に木や表示が替わった。ここから先は材質を写し取るので、表示を切り替えても焼き続けられる
     const canopy = P.leaves ? finishedLeaves() : null, geo = mossColors(woods.far), box = [];
     // 木の全体が入る球。地中の根は写さない
     const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) if (pos.getY(i) > -.05) box.push(pos.getX(i), pos.getY(i), pos.getZ(i));
@@ -192,7 +206,7 @@ const impostor = (() => {
         windRest(false); [U.uWind.value, U.uNear.value, U.uOpen.value, U.uPlain.value, U.uBones.value] = keep;
         maps.forEach((m, k) => m.set(shrinkCells(px[k], px[0], W, big, over, !k), 4 * N * cell * j));
         await new Promise(done => setTimeout(done, 0));
-        if (made !== mine) return null;
+        if (job !== mine) return null;
       }
     } finally { target.dispose(); for (const m of mats.values()) m.dispose(); if (crown) { crown.geometry.dispose(); crown.dispose(); } }
     const [color, full, marks] = maps;
@@ -208,15 +222,21 @@ const impostor = (() => {
     const texture = (data, srgb) => { const n = Math.sqrt(data.length / 4), t = new THREE.DataTexture(data, n, n); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
     // 板。頂点の位置はシェーダーが決める。シェーダーのない所でも大きさが分かるよう、正面を向いた板の位置を入れておく
     const geometry = new THREE.PlaneGeometry(2 * radius, 2 * radius).translate(center.x, center.y, center.z); geometry.boundingSphere = new THREE.Sphere(center, radius * 1.5);
-    return mine.value = { color, normal, mask, center, radius, geometry, textures: [texture(color, true), texture(normal), texture(mask)] };
+    return { color, normal, mask, center, radius, geometry, textures: [texture(color, true), texture(normal), texture(mask)] };
   }
-  function drop(){ if (made?.value) { made.value.geometry.dispose(); made.value.textures.forEach(t => t.dispose()); } made = null; }
-  const fresh = () => made?.trunk === trunk && made.leaves === P.leaves && made.look === look();
   return {
-    get ready(){ return fresh() ? made.value ?? null : null; },
-    get(){
-      if (!fresh()) { drop(); made = { trunk, leaves: P.leaves, look: look() }; made.job = bake(made); made.job.catch(() => { made = null; }); }
-      return made.job;
+    get ready(){ return trunk ? find() : null; },
+    get(exact = false){
+      const value = find(exact); if (value) return Promise.resolve(value);
+      if (job && marks(exact).includes(job.mark)) return job.done;
+      const mine = job = { mark: markOf() };
+      return mine.done = bake(mine).then(made => {
+        if (made) {
+          kept.unshift({ mark: mine.mark, value: made });
+          for (const { value } of kept.splice(isMobile() ? 2 : 3)) { value.geometry.dispose(); value.textures.forEach(t => t.dispose()); }
+        }
+        return made;
+      }).finally(() => { if (job === mine) job = null; });
     },
   };
 })();

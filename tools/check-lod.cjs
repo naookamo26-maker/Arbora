@@ -10,9 +10,8 @@ for(const item of list){
   tree.rig=app.windRigOf(tree);
   const g=app.woodMaterialGeometry(tree,p), J=g.userData.junctions, pos=g.attributes.position.array, uv=g.attributes.uv.array;
   const points=J.controlPoints??g.attributes.position.count, seams=J.seamSources??new Uint32Array(0), at=v=>v<points?v:seams[v-points];
-  const index=Uint32Array.from(g.index.array), material=new Uint8Array(index.length/3);
-  for(const {start,count,materialIndex} of g.groups) material.fill(materialIndex,start/3,(start+count)/3);
-  const before=index.slice(), goals=[80000,16000,4000], levels=app.simplifyWood({index,position:pos,normal:g.attributes.normal.array,uv,seams,points,material},goals);
+  const index=Uint32Array.from(g.index.array);
+  const before=index.slice(), goals=[80000,16000,4000], levels=app.simplifyWood({index,position:pos,normal:g.attributes.normal.array,uv,seams,points},goals,8000);
   assert.deepEqual(index,before,'元の面を書き換えない');
   // 1本の辺を使う面は、元の形で2枚までの所では、減らした後も2枚まで
   const shape=ix=>{
@@ -30,7 +29,7 @@ for(const item of list){
   const full=shape(index);
   levels.forEach((l,i)=>{
     const s=shape(l.index), faces=l.index.length/3, height=full.box[4]-full.box[1];
-    assert.equal(l.material.length,faces);assert.equal(l.normal.length,pos.length);assert.ok(l.normal.every(Number.isFinite));
+    assert.equal(l.face.length,faces);assert.ok(l.face.every(f=>f<index.length/3));assert.equal(l.normal.length,pos.length);assert.ok(l.normal.every(Number.isFinite));
     // つながった枝も枝先から切るので、枝の多い木でも目標に収まる
     assert.ok(faces<=goals[i]*1.02 && (faces>goals[i]*.9 || faces===index.length/3),`${species} 段${i+1}の面 ${faces}`);
     assert.ok(s.crowded<=full.crowded,'重なった辺 '+s.crowded);

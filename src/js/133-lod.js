@@ -6,6 +6,7 @@
    段の数、三角形の数、切り替わる距離は、使う人が 132 の lodSettings で決める。標準の値は、樹種や樹齢によらず同じにしてある
    （木が大きくても、遠くで占める画素は変わらないため） */
 const LOD_BAKE = { wood: 16000, canopy: 60000, needles: 16000 };   // インポスターに焼く木の三角形の数。針葉は濃く写るので、葉を少なくする
+const LOD_TIGHT = 8000;      // 木部の面がこれより少ない段は、幹が歪むより先に小枝を減らす（089）。葉を出さない木では4倍
 const LOD_ROOTS = 0.3;       // LOD1 から先に残す根の深さ（m）
 const LOD_WOOD_MATS = [...BARK_MATS, ...MOSS_MATS.slice(0, 4)];   // 木部の面の材質。後ろの4つは苔をかぶった樹皮（薄い順）
 // 苔の材質は頂点の色を掛けるので、白を入れておく
@@ -122,51 +123,88 @@ function sprigMesh(leaves, pick, material){
   return mesh;
 }
 
+// 配列の中身から作る印。同じ中身なら、作り直した別の配列でも同じになる。一度求めたら覚えておく
+const dataMark = (() => {
+  const known = new WeakMap();
+  return a => {
+    let m = known.get(a); if (m) return m;
+    const w = a.byteLength % 4 || a.byteOffset % 4 ? a : new Uint32Array(a.buffer, a.byteOffset, a.byteLength / 4); let p = 0x811c9dc5, q = w.length;
+    for (let i = 0; i < w.length; i++) { p = Math.imul(p ^ w[i], 0x01000193); p ^= p >>> 15; q = Math.imul(q + w[i] | 0, 0x9e3779b1) ^ q >>> 13; }
+    known.set(a, m = (p >>> 0).toString(36) + '.' + (q >>> 0).toString(36)); return m;
+  };
+})();
+const shapeMark = (g, names) => [...names.map(k => g.attributes[k]?.array), g.index?.array, g.userData.junctions?.seamSources].map(a => a ? dataMark(a) : '').join();
+
 /* 今の木の、面を減らした木部。ready と get() は { steps: 段ごとの形（元のままの段は null）, far: インポスターと遠景の書き出しに使う形 }。
-   別の Worker で計算し、木か設定が替わるまで使い回す。途中で替わったら捨てて null を返す */
+   重いのは面を減らす計算だけなので、その結果は木部の形（中身）と面の数ごとに控え、葉・花、苔、表示だけを変えたときや、
+   設定・編集を元に戻したときは計算し直さない。計算は別の Worker で行い、木部の形が替わったら途中でもやめて null を返す */
 const lodWood = (() => {
-  let made = null;   // { trunk, leaves, key, job, list }
-  let worker = null, quit = null;
-  function stop(){ worker?.terminate(); worker = null; quit?.(null); }
-  async function solve(mine, m, goals){
-    const w = await startMeshWorker();
-    if (!w) return simplifyWood(m, goals);
-    if (made !== mine) { w.terminate(); return null; }
-    worker = w;
-    try {
-      return await new Promise((resolve, reject) => {
-        quit = resolve;
-        w.onmessage = e => e.data.error ? reject(Error(e.data.error)) : resolve(e.data.levels);
-        w.onerror = e => { e.preventDefault?.(); reject(Error(e.message || 'Worker が止まりました')); };
-        w.postMessage({ simplify: m, goals });
-      });
-    } finally { w.terminate(); if (worker === w) worker = null; }
+  let made = null;   // { trunk, leaves, key, job, list, all }
+  const solved = []; // 新しい順の { mark, levels: 面の数 → pack した形 }
+  let running = null;   // 計算中の { mark, job, stop }
+  // 控えの法線は、使っている頂点の分だけ持つ
+  const pack = ({ index, face, normal }) => { const used = Uint32Array.from(new Set(index)), some = new Float32Array(used.length * 3); used.forEach((v, i) => { for (let k = 0; k < 3; k++) some[i*3+k] = normal[v*3+k]; }); return { index, face, used, some }; };
+  const unpack = ({ index, face, used, some }, size) => { const normal = new Float32Array(size); used.forEach((v, i) => { for (let k = 0; k < 3; k++) normal[v*3+k] = some[i*3+k]; }); return { index, face, normal }; };
+  async function solve(mine, mark, m, goals){
+    if (running && running.mark !== mark) running.stop();
+    while (running) { await running.job.catch(() => {}); if (made !== mine) return null; }   // 同じ木部の計算が進んでいれば、待って使う
+    let old = solved.find(s => s.mark === mark);
+    if (old) solved.splice(solved.indexOf(old), 1); else old = { mark, levels: new Map() };
+    solved.unshift(old); solved.length = Math.min(solved.length, isMobile() ? 1 : 2);   // 控えておく木の数
+    const rest = goals.filter(n => !old.levels.has(n));
+    if (rest.length) {
+      const levels = await run(mark, m, rest); if (!levels) return null;
+      rest.forEach((n, i) => old.levels.set(n, pack(levels[i])));
+      // 設定を何度も変えたときにたまり続けないよう、使っていない面の数を古い順に捨てる
+      for (const n of old.levels.keys()) { if (old.levels.size <= goals.length + 12) break; if (!goals.includes(n)) old.levels.delete(n); }
+    }
+    return made === mine ? goals.map(n => unpack(old.levels.get(n), m.position.length)) : null;
+  }
+  function run(mark, m, goals){
+    const mine = { mark, stop(){} }, over = new Promise(resolve => { mine.stop = () => { mine.over = true; resolve(null); if (running === mine) running = null; }; });
+    running = mine;
+    const work = (async () => {
+      const w = await startMeshWorker(), tight = P.leaves ? LOD_TIGHT : 4 * LOD_TIGHT;
+      if (mine.over) { w?.terminate(); return null; }
+      if (!w) return simplifyWood(m, goals, tight);
+      try {
+        return await Promise.race([over, new Promise((resolve, reject) => {
+          w.onmessage = e => e.data.error ? reject(Error(e.data.error)) : resolve(e.data.levels);
+          w.onerror = e => { e.preventDefault?.(); reject(Error(e.message || 'Worker が止まりました')); };
+          w.postMessage({ simplify: m, goals, tight });
+        })]);
+      } finally { w.terminate(); }
+    })();
+    return mine.job = work.finally(() => { if (running === mine) running = null; });
   }
   async function build(mine){
     const geo = trunk.geometry, J = geo.userData.junctions;
-    const faces = woodAbove(geo, LOD_ROOTS);
+    const faces = woodAbove(geo, LOD_ROOTS), mark = dataMark(faces.index) + shapeMark(geo, ['position', 'normal', 'uv']);
     paintMossFaces(geo, faces);
     const { wants } = mine, goals = [...new Set(wants)].filter(n => n).sort((a, b) => b - a), pick = k => geo.attributes[k].array;
-    const levels = await solve(mine, { index: faces.index, material: faces.material, position: pick('position'), normal: pick('normal'), uv: pick('uv'),
+    const levels = await solve(mine, mark, { index: faces.index, position: pick('position'), normal: pick('normal'), uv: pick('uv'),
       seams: J?.seamSources ?? new Uint32Array(0), points: J?.controlPoints ?? geo.attributes.position.count }, goals);
     if (!levels || made !== mine) return null;
     // 軽い段ほど材質も減らす。面の数は、葉のある木の木部で比べる
-    const all = levels.map((l, i) => { const n = goals[i] * (P.leaves ? 1 : .25); return pickWood(geo, { ...l, material: mergeStages(geo, l, { share: n > 40000 ? .02 : n > 8000 ? .06 : .15, simple: n <= 40000 }) }); });
+    const all = levels.map(({ index, face, normal }, i) => {
+      const n = goals[i] * (mine.leaves ? 1 : .25), l = { index, normal, material: Uint8Array.from(face, f => faces.material[f]) };
+      return pickWood(geo, { ...l, material: mergeStages(geo, l, { share: n > 40000 ? .02 : n > 8000 ? .06 : .15, simple: n <= 40000 }) });
+    });
     const of = n => n ? all[goals.indexOf(n)] : null;
     mine.all = all; return mine.list = { steps: wants.slice(0, -1).map(of), far: of(wants.at(-1)) };
   }
   // 段ごとの木部の面の数（元のままなら 0）と、最後に far の木部
   const wants = () => [...lodSettings.steps().filter(s => !s.card).map(s => s.wood ?? 0), LOD_BAKE.wood + (P.leaves ? 0 : LOD_BAKE.canopy)], key = () => wants().join();
+  const fresh = () => made?.trunk === trunk && made.leaves === P.leaves && made.key === key();
   return {
     get key(){ return key(); },
-    // 計算済みなら形、まだなら null
-    get ready(){ return made?.trunk === trunk && made.leaves === P.leaves && made.key === key() ? made.list : null; },
+    // 用意できていれば形、まだなら null
+    get ready(){ return fresh() ? made.list : null; },
     get(){
-      if (made?.trunk !== trunk || made.leaves !== P.leaves || made.key !== key()) {
-        const old = made; made = { trunk, leaves: P.leaves, key: key(), wants: wants(), list: null };
-        stop(); for (const g of old?.all ?? []) g.dispose();
-        made.job = build(made);
-        const mine = made; mine.job.catch(() => { if (made === mine) made = null; });
+      if (!fresh()) {
+        for (const g of made?.all ?? []) g.dispose();
+        const mine = made = { trunk, leaves: P.leaves, key: key(), wants: wants(), list: null };
+        mine.job = build(mine); mine.job.catch(() => { if (made === mine) made = null; });
       }
       return made.job;
     },

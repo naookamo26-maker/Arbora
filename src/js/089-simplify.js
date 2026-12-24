@@ -6,11 +6,12 @@
    ・筒の周りは3面より減らない。目標に届かないときは、小枝を小さいものから外す。
      幹とつながった枝は、周りが3点になった所で枝先を切り落とし、切り口を1枚の面でふさぐ
    Worker でも動く（画面に触らない）。
-   m：{ index, position, normal, uv, seams（切れ目の複製が指す元の頂点）, points（元の頂点の数）, material（面ごとの材質の番号） }
-   goals：残す三角形の数（多い順）。戻り値は段ごとの { index, material, normal } で、頂点の番号は元のまま */
-function simplifyWood({ index, position: P3, normal, uv, seams, points, material }, goals){
+   m：{ index, position, normal, uv, seams（切れ目の複製が指す元の頂点）, points（元の頂点の数） }
+   goals：残す三角形の数（多い順）。tight：これより少ない段では、幹が歪むより先に小枝を減らす
+   戻り値は段ごとの { index, face, normal } で、頂点の番号は元のまま。face は面ごとの、材質を引き継ぐ元の面の番号 */
+function simplifyWood({ index, position: P3, normal, uv, seams, points }, goals, tight){
   const vertices = P3.length / 3, at = v => v < points ? v : seams[v - points];
-  let ix = Uint32Array.from(index), mat = Uint8Array.from(material), faces = ix.length / 3;
+  let ix = Uint32Array.from(index), faces = ix.length / 3, from = Uint32Array.from({ length: faces }, (_, f) => f);
   // 頂点ごとの誤差の式（対称行列の10個の値）と、まとめた面の法線の和
   const Q = new Float64Array(points * 10), N = new Float64Array(points * 3);
   const plane = (v, a, b, c, d, w) => { let o = v * 10; for (const x of [a*a, a*b, a*c, a*d, b*b, b*c, b*d, c*c, c*d, d*d]) Q[o++] += x * w; };
@@ -91,7 +92,7 @@ function simplifyWood({ index, position: P3, normal, uv, seams, points, material
   // 木のてっぺんと、四方のいちばん外へ伸びた枝は動かさず、外しもしない。全体の輪郭を保つ
   const ends = [[0, 1], [0, -1], [1, 1], [2, 1], [2, -1]].map(([k, way]) => { let far = -1; for (let i = 0; i < faces * 3; i++) { const p = at(ix[i]); if (far < 0 || way * P3[p*3+k] > way * P3[far*3+k]) far = p; } return far; });
   // 1度に許すずれの幅（面からの平均の距離、m）。幹や太い枝がこれより歪むなら、先に小枝を外す。外せる小枝がなくなったら広げる。
-  // 面がいちばん足りない最後の段だけで使う
+  // 面の足りない軽い段（tight より少ない）だけで使う
   const SLACK = .003 * (P3[ends[0]*3+1] - P3[ends[1]*3+1]); let slack = SLACK;
   const weight = v => Q[v*10] + Q[v*10+4] + Q[v*10+7];   // 誤差の式に入れた面の広さの和
   const locked = new Uint32Array(points), near = new Int32Array(32), toll = new Float64Array(32); let round = 0;
@@ -141,7 +142,7 @@ function simplifyWood({ index, position: P3, normal, uv, seams, points, material
     for (let f = 0; f < faces; f++) {
       const v = [0, 1, 2].map(k => swap.get(ix[f*3+k]) ?? ix[f*3+k]);
       if (at(v[0]) === at(v[1]) || at(v[1]) === at(v[2]) || at(v[2]) === at(v[0])) continue;
-      ix.set(v, n * 3); mat[n++] = mat[f];
+      ix.set(v, n * 3); from[n++] = from[f];
     }
     const gone = faces - n; faces = n;
     return gone;
@@ -207,24 +208,24 @@ function simplifyWood({ index, position: P3, normal, uv, seams, points, material
         for (const t of stay) keep[t] = 1;
         for (const n of [p, q, r]) stale[n] = 1;
         for (const n of [p, q, r]) for (const o of next.get(n)) stale[o] = 1;
-        caps.push([...cap, mat[stay[0]]]); left++;
+        caps.push([...cap, from[stay[0]]]); left++;
       }
       for (const f of list) gone[f] = 1;
       left -= list.length;
     }
     let n = 0;
-    for (let f = 0; f < faces; f++) if (!gone[f]) { ix.copyWithin(n * 3, f * 3, f * 3 + 3); mat[n++] = mat[f]; }
-    for (const [a, b, c, m] of caps) { ix.set([a, b, c], n * 3); mat[n++] = m; }
+    for (let f = 0; f < faces; f++) if (!gone[f]) { ix.copyWithin(n * 3, f * 3, f * 3 + 3); from[n++] = from[f]; }
+    for (const [a, b, c, m] of caps) { ix.set([a, b, c], n * 3); from[n++] = m; }
     faces = n;
   }
-  return goals.map((goal, step) => {
-    slack = step === goals.length - 1 ? SLACK : Infinity;
+  return goals.map(goal => {
+    slack = goal < tight ? SLACK : Infinity;
     // 小枝だけで目標の半分を超えるときは、先に減らしておく（残りは、幹と主枝の丸みに使う）
     for (let i = 0; i < 200 && faces > goal; i++) {
       if (pass(goal) < Math.max(8, .004 * faces)) { const before = faces; prune(Math.max(goal, faces * .8)); if (before === faces) { if (slack === Infinity) break; slack = Infinity; } }
     }
     const out = new Float32Array(vertices * 3);
     for (let v = 0; v < vertices; v++) { const p = at(v) * 3, l = Math.hypot(N[p], N[p+1], N[p+2]) || 1; for (let k = 0; k < 3; k++) out[v*3+k] = N[p+k] / l; }
-    return { index: ix.slice(0, faces * 3), material: mat.slice(0, faces), normal: out };
+    return { index: ix.slice(0, faces * 3), face: from.slice(0, faces), normal: out };
   });
 }
