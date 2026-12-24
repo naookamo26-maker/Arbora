@@ -793,7 +793,33 @@ function settleCherryTips(state,rt,S,A,pts,rs,base,seg,offset,strength){
   return true;
 }
 
-// 主根は幹の頂点を引き継ぎ、側根と地下根は独自の断面から開始する。
+// 幹の列は隣の主根と分け合うので、主根が混み合うと、付け根を根の真上まで寄せられない（047 の spreadColumns）。
+// 残ったずれを出口の1歩で埋めると根が横へ折れるので、付け根から先へ向かって少しずつ戻す。
+// 主根から出た側根・沈下根も同じように回し、分岐を保つ。1本の編集で隣の主根の経路が動かないよう、元の根は変えずに写しを返す。
+function leadRootExits(roots,sectors,pos,R,S){
+  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), swing=new Map();
+  for(const {root,ring} of sectors){
+    const x=ring.reduce((a,v)=>a+pos[3*v],0), z=ring.reduce((a,v)=>a+pos[3*v+2],0), r=Math.hypot(x,z)/ring.length;
+    const v=root.pts.find(v=>Math.hypot(v.x,v.z)>=r) ?? root.pts.at(-1);
+    swing.set(root.id,{r,a:wrap(Math.atan2(z,x)-Math.atan2(v.z,v.x))});
+  }
+  return roots.map(root=>{
+    const s=swing.get(root.id) ?? swing.get(root.parent);
+    if(!s) return root;
+    swing.set(root.id,s);
+    const pts=root.pts.map(({x,y,z})=>{
+      const a=s.a*(1-THREE.MathUtils.smoothstep(Math.hypot(x,z),s.r,s.r+3*R)), c=Math.cos(a), n=Math.sin(a);
+      const v=new THREE.Vector3(x*c-z*n,y,x*n+z*c);
+      if(S.height) v.y+=S.height(v.x,v.z)-S.height(x,z);
+      return v;
+    });
+    const copy={...root,pts,nrm:pts.map(v=>surfNormal(S,v.x,v.y,v.z))};
+    const sector=sectors.find(s=>s.root===root);
+    if(sector) sector.root=copy;
+    return copy;
+  });
+}
+
 function appendRoots(T, p, FL, A, sk){
   const roots = FL && FL.roots ? FL.roots : growRoots(T, p, FL), S = rootSurface(p), R0 = T.rad[0];
   // 地表の二股を親の断面に対応付ける。子の向きは手動編集後の中心線から取る。
