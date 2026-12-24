@@ -94,7 +94,7 @@ function provenance(hit){
     const end=leaves.geometry.userData.lods[lod].qaEnd;
     const mat=new THREE.Matrix4(); leaves.getMatrixAt(id,mat);
     return {part:f.a>=end?'sprigStem':foliageKind(),source:'sprig',id,lod,
-      node:leaves.userData.qaNodes[id],cluster:leaves.userData.cid[id],
+      node:leaves.userData.nodes[id],cluster:leaves.userData.cid[id],
       origin:xyz(V().setFromMatrixPosition(mat)),axis:xyz(V().setFromMatrixColumn(mat,1).normalize()),
       scale:xyz(V().setFromMatrixScale(mat))};
   }
@@ -256,7 +256,7 @@ function cost(){
   const {qaTags}=trunk.geometry.userData;
   return {draw:{...frame.draw},lod:leafView.level,allSprigsTrianglesByLod:lastReport.metrics.canopyTrianglesByLod,
     treeBufferBytes:[...buffers].reduce((sum,b)=>sum+b.byteLength,0),
-    tagBytes:qaTags.byteLength+(leaves?.userData.qaNodes.byteLength??0),
+    tagBytes:qaTags.byteLength+(leaves?.userData.nodes.byteLength??0),
     rendererObjects:{...renderer.info.memory},export:{fbx:'not run',lodSwitching:'not run',
       preflight:['wood','moss'].map(part=>{
         const g=lastReport.metrics[part];

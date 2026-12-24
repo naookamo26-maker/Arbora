@@ -46,10 +46,12 @@ node tools/tree.cjs shot サクラ --edits 編集.json --views full,wood
 
 ```json
 {"limbs":[{"id":13,"length":0.75,"thick":1.2}],
- "crown":[{"swell":[1,1.2,1.2,1,0.9],"rise":[0,0,0,0,0,0,0.1],"leaf":0.8}]}
+ "crown":[{"swell":[1,1.2,1.2,1,0.9],"rise":[0,0,0,0,0,0,0.1],"leaf":0.8}],
+ "cuts":{"saw":false,"list":[{"id":219,"keep":0.4},{"at":[1.2,4.5,-0.3]}]}}
 ```
 
 - 枝の `bend` は、付け根から先まで4つの点のずれ（枝の長さに対する比）。`length` は長さ、`thick` は太さの倍率。
+- `cuts` は枝を切る所。`id` と `keep`（残す長さの割合）か、位置 `at`（`pick` の `position`。枝を曲げる前の木での位置）で書く。`saw` は切り口で、false は自然に折れた口、true は平らな口。
 - 樹冠の `key` は省くと 0（本体）。`swell` は半径の倍率で、1つの値、下からの5段、5段×8方位のどれでも書ける。`rise` は下端・5段・上端の高さのずれ（形の高さに対する比）、`leaf` は葉・花の量。
 - 値の範囲は `src/js/011-edit-state.js` と `042-shape-edit.js`。
 
