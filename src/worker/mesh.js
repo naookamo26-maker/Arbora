@@ -84,7 +84,8 @@ function packGeometry(g){
   return { geo: { attrs, index, groups: g.groups, userData: g.userData }, buffers };
 }
 onmessage = e => {
-  const { id, tree, p } = e.data;
+  const { id, tree, p, grown } = e.data;
+  if (grown) { grownStore.clear(); grownStore.set(grown.id, grown); }   // 保存したときの骨組みの控え（041-grown-tree）
   if (e.data.thumb) {
     try { thumbOf(e.data); } catch (err) { postMessage({ id, thumb: true, error: String((err && err.stack) || err) }); }
     return;

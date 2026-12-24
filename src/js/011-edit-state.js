@@ -2,7 +2,8 @@
 const treeProject = (() => {
   const empty = () => ({
     rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
-    limbEdits:[], branchAdds:[], branchCuts:[], crownEdits:[], woodSculpt:null
+    limbEdits:[], branchAdds:[], branchCuts:[], crownEdits:[], woodSculpt:null,
+    grown:null   // 保存したときの骨組みの控えの番号（041-grown-tree）
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
   for (const key of Object.keys(empty())) Object.defineProperty(P,key,{
@@ -26,7 +27,8 @@ const treeProject = (() => {
   // null は「自動（シードにまかせる）」
   const autoKeys=['trunkLean','trunkLeanDir'];
   const values=()=>Object.fromEntries(keys.map(k=>[k,P[k]]));
-  function save(){
+  // grown：いまの木の骨組みの控え。あとで成長の計算が変わっても、同じ枝ぶりで開けるように入れる
+  function save(grown=grownFor(P)){
     return JSON.stringify({
       format:'Arbora', version:VERSION, units:'m', axes:'XYZ-Y-up', origin:'root',
       base:values(),
@@ -34,7 +36,8 @@ const treeProject = (() => {
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
         limbs:P.limbEdits, adds:P.branchAdds, cuts:P.branchCuts, crown:P.crownEdits, sculpt:P.woodSculpt
-      }
+      },
+      ...(grown ? {skeleton:grownText(grown)} : {})
     },null,2);
   }
   function check(ok){ if(!ok) throw new Error('樹形データの形式または値が不正です'); }
@@ -104,7 +107,7 @@ const treeProject = (() => {
     check(d?.format==='Arbora' && d.version===VERSION && d.units==='m' && d.axes==='XYZ-Y-up' && d.origin==='root');
     check(base && layers.has(base.species) && t?.rootLocked===true);
     const edit={rootEdits:d.edits.roots,trunkProfile:t.profile,trunkPins:t.pins,trunkLocal:t.local,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
-      useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),branchAdds:addList(d.edits.adds),branchCuts:cutList(d.edits.cuts),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null};
+      useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),branchAdds:addList(d.edits.adds),branchCuts:cutList(d.edits.cuts),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null,grown:null};
     for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
@@ -138,9 +141,11 @@ const treeProject = (() => {
       check(Number.isInteger(seed) && range(seed,...limits.seed) && Number.isInteger(age) && range(age,...limits.age));
       check(Array.isArray(strokes) && strokes.length<=256 && strokes.every(validSculpt));
     }
+    const grown=d.skeleton ? grownFromText(d.skeleton) : null;
     // 全項目の検証が終わるまで編集中の木に触れない。
     layers.set(base.species,edit);
     Object.assign(P,speciesDefaults(base.species),Object.fromEntries(keys.map(k=>[k,base[k]])));
+    if(grown) P.grown=keepGrown(grown,grownKey(P));
   }
   // 戻す・やり直すと自動保存（145-history.js）用：全樹種の編集と、樹形の値をまとめた文字列
   function snapshot(){
@@ -157,6 +162,6 @@ const treeProject = (() => {
     P.trunkCurveMode!=='bend' || JSON.stringify(P.trunkCurve)!==JSON.stringify(P.trunkCurveRest);
   // いまの木だけの値の文字列：造形の編集と、手で決めた幹の傾き・向き（自動ならシードが決める）。別のシードには引き継がない（145・165）
   const lean=from=>Object.fromEntries(autoKeys.map(k=>[k,from[k] ?? null]));
-  const edits=()=>JSON.stringify({...(edited() ? layers.get(P.species) : empty()),...lean(P)}), putEdits=text=>{ Object.assign(P,JSON.parse(text)); };
+  const edits=()=>JSON.stringify({...(edited() ? layers.get(P.species) : {...empty(),grown:P.grown}),...lean(P)}), putEdits=text=>{ Object.assign(P,JSON.parse(text)); };
   return {save,restore,snapshot,load,edits,edited,putEdits,NO_EDITS:JSON.stringify({...empty(),...lean({})}),clear(){ layers.set(P.species,empty()); }};
 })();

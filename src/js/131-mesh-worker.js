@@ -89,7 +89,7 @@ const sideWorker = (() => {
     const id = ++seq;
     return new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject });
-      try { worker.postMessage({ ...message, id }, transfer); } catch (e) { waiting.delete(id); reject(e); }
+      try { worker.postMessage({ ...message, id, grown: message.p && grownStore.get(message.p.grown) }, transfer); } catch (e) { waiting.delete(id); reject(e); }
     });
   }
   return { ask, get broken(){ return broken; } };
@@ -177,7 +177,7 @@ const meshBuilder = (() => {
         if (!w) { job = null; runLocal(j); return; }
         const send = { ...t };
         delete send.rig;   // 関数を含むので送らない（Worker で作り直す）
-        delete send.shapeBase; delete send.home;   // 画面での編集だけに使う
+        delete send.grown; delete send.shapeBase; delete send.home;   // 画面での編集だけに使う
         try { w.postMessage({ id: j.id, tree: send, p: P, keep }); }
         catch (e) { console.error(e); fail(); }
       });
