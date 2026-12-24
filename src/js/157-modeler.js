@@ -352,7 +352,7 @@ const modeler=(()=>{
 
   /* ---------- つかんで動かす ---------- */
   canvas.addEventListener('pointerdown',e=>{
-    if(!open_ || tool==='root' || !live || playback) return;
+    if(!open_ || tool==='root' || !live || growthShow.running) return;
     if(tool==='cut') return cutDown(e);
     if(drag){ e.stopImmediatePropagation(); return; }
     if(e.button!==0){ tap=null; return; }
@@ -620,7 +620,7 @@ const modeler=(()=>{
     sync();
   }
   function open(){
-    if(playback){ stopGrowth(); schedule(false); }
+    stopGrowth();
     open_=true; use(tool);
   }
   function close(){

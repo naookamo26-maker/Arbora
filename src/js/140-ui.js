@@ -67,8 +67,8 @@ function refresh(){
   syncOptions();
   K.refreshAll();
 }
-function applyTreeChange(keepNewAge=false){
-  stopGrowth(!keepNewAge);
+function applyTreeChange(){
+  stopGrowth();
   modeler.reset(); refresh(); re();
 }
 // 標準値は樹種ごとの初期値（010-params.js の speciesDefaults）
@@ -89,9 +89,9 @@ function resetButton(page,keys){
 const generateUI=UI.mode('generate','生成','樹種と樹齢を決め、「別のシード」で気に入る個体を探します。');
 K.select(generateUI,P,'species',{label:'樹種',options:Object.keys(SPECIES),onChange:v=>{
   Object.assign(P,speciesDefaults(v));
-  applyTreeChange(true);
+  applyTreeChange();
 }});
-const ageCtl=slider(generateUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(true),1);
+slider(generateUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(),1);
 slider(generateUI,'seed',1,9999,'シード',()=>editHistory.seedSlid(),1,false);
 generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
 slider(generateUI,'density',0.5,1.6,'枝の密度',re);
@@ -213,7 +213,7 @@ projectFile.onchange=async()=>{
   } catch {
     return K.tell('樹形を読み込めませんでした。JSONの内容とバージョンを確認してください。');
   }
-  applyTreeChange(true);
+  applyTreeChange();
   $('msg').textContent=file.name+' を開きました';
 };
 $('open').onclick=()=>projectFile.click();
