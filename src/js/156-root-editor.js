@@ -1,7 +1,7 @@
 /* ---------- 主根を動かす ----------
    「造形」の「根」。主根の先の点を引くと向きと長さ、途中の点を引くと盛り上がりと曲がりが変わる。
    動かしている間は、手直し前の根の控え（088 の rootDraft）からやり直した根元の面を見せる。離すと本番の生成が始まる。
-   編集はシードごとに持ち、シードを戻すと同じ主根の編集に戻る。開く・閉じるは 157-modeler.js が決める */
+   編集はそのシードの木だけに掛かる。開く・閉じるは 157-modeler.js が決める */
 const rootEditor=(()=>{
   const panel=UIKit.el('div'), name=UIKit.el('p',{className:'target'});
   rootEditUI.append(panel); panel.append(name);

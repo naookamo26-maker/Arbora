@@ -122,28 +122,18 @@ const editHistory = (() => {
   });
 
   /* ---------- シードを変えるとき ---------- */
-  // 主根を個別に編集したシードから離れるときは確かめる（編集はそのシードに残り、戻せば使える）
-  function seedLeaving(){
-    const from = lastSeed ?? P.seed;
-    const here = e => e.seed === from, what = [];
-    if (P.rootEdits.some(here)) what.push('主根');
-    if (P.limbEdits.some(here)) what.push('主枝');
-    if (P.branchAdds.some(here)) what.push('足した枝');
-    if (P.branchCuts.some(here)) what.push('切った枝');
-    if (P.crownEdits.some(here)) what.push('樹冠の形');
-    if (!what.length) return Promise.resolve(true);
-    return UIKit.ask('シード ' + from + ' の木では' + what.join('・') + 'を編集しています。別のシードではこの編集は使われません（シード ' + from + ' に戻せば元どおり使えます）。シードを変えますか？', { ok: '変える' });
-  }
-  async function changeSeed(x){
-    if (x === P.seed) return;
-    if (!await seedLeaving()) return;
-    P.seed = x;
+  // 造形の編集と、手で決めた幹の傾き・向きはその木に合わせたものなので、別のシードには何も引き継がない。戻すと編集した木に戻る。
+  // edits：候補の一覧（165）で、編集した木へ戻るときに渡す
+  function changeSeed(x, edits = treeProject.NO_EDITS){
+    if (x === lastSeed) return;
+    if (treeProject.edits() !== treeProject.NO_EDITS) note = '前の木の造形と幹の傾きは引き継いでいません。戻す（↶）でその木に戻ります';
+    P.seed = x; treeProject.putEdits(edits);
     applyTreeChange();
   }
-  // シードのスライダーを動かしたあと。やめたら元のシードへ戻す
-  async function seedSlid(){
-    if (await seedLeaving()) { applyTreeChange(); return; }
-    P.seed = lastSeed; refresh();
+  // 樹種を切り替えたあと。初期値のシードに戻るので、前に別のシードで編集していたら外す
+  function speciesChanged(){
+    if ((seeds[P.species]?.[0] ?? P.seed) !== P.seed) treeProject.clear();
+    applyTreeChange();
   }
 
   /* ---------- 起動 ---------- */
@@ -180,7 +170,7 @@ const editHistory = (() => {
     Object.assign(P, speciesDefaults(P.species));
     applyTreeChange();
   }
-  return { record, amend, start, reset, back, forward, changeSeed, seedSlid, get storage(){ return store.kind; },
+  return { record, amend, start, reset, back, forward, changeSeed, speciesChanged, get storage(){ return store.kind; },
     say(text){ note = text; },   // 木ができたあとに状態バーへ出す文
     takeNote(){ const n = note; note = ''; return n; } };
 })();

@@ -173,7 +173,8 @@ const treePreview = (() => {
     waiting = { p: { ...P }, over: {}, quiet: true }; send();
   }
   // スライダーの onDrag にそのまま渡せる形
-  const drag = key => (v, changed) => v === null ? end(changed) : request({ [key]: v });
+  // 別のシードには造形の編集を引き継がない（145 の changeSeed）
+  const drag = key => (v, changed) => v === null ? end(changed) : request({ ...(key === 'seed' && v !== P.seed ? JSON.parse(treeProject.NO_EDITS) : {}), [key]: v });
   // 造形の編集中（157）：この画面で計算した骨格と葉をそのまま見せる。待っている依頼と作りかけの結果は捨てる
   function live(d){ waiting = null; valid = ++seq; draw({ ...d, live: true }, NOTE); }
   // 葉を隠す・戻す（130 の veilLeaves）

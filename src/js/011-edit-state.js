@@ -1,4 +1,4 @@
-/* 手描きは樹種ごとに保持。従来の編集画面と derive の入力は P のままにする。 */
+/* 手で編集した形は樹種ごとに保持。編集画面と derive の入力は P のままにする。編集は1本の木（シード）のもので、別のシードには引き継がない（145） */
 const treeProject = (() => {
   const empty = () => ({
     rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
@@ -152,5 +152,11 @@ const treeProject = (() => {
     // 保存していない値（根の本数・葉と樹皮の色など）は樹種の標準で決まる。前の樹種の値を残さない
     Object.assign(P,speciesDefaults(d.base.species),d.base);
   }
-  return {save,restore,snapshot,load,clear(){ layers.set(P.species,empty()); }};
+  // 編集で形が変わっているか。パスを開いただけ（作った時の形のまま）は数えない
+  const edited=()=>[P.limbEdits,P.branchAdds,P.branchCuts,P.crownEdits,P.rootEdits,P.trunkPins].some(a=>a.length) || !!P.trunkProfile || !!P.woodSculpt ||
+    P.trunkCurveMode!=='bend' || JSON.stringify(P.trunkCurve)!==JSON.stringify(P.trunkCurveRest);
+  // いまの木だけの値の文字列：造形の編集と、手で決めた幹の傾き・向き（自動ならシードが決める）。別のシードには引き継がない（145・165）
+  const lean=from=>Object.fromEntries(autoKeys.map(k=>[k,from[k] ?? null]));
+  const edits=()=>JSON.stringify({...(edited() ? layers.get(P.species) : empty()),...lean(P)}), putEdits=text=>{ Object.assign(P,JSON.parse(text)); };
+  return {save,restore,snapshot,load,edits,edited,putEdits,NO_EDITS:JSON.stringify({...empty(),...lean({})}),clear(){ layers.set(P.species,empty()); }};
 })();

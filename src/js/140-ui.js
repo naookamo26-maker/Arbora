@@ -89,10 +89,10 @@ function resetButton(page,keys){
 const generateUI=UI.mode('generate','生成','樹種と樹齢を決め、「別のシード」で気に入る個体を探します。');
 K.select(generateUI,P,'species',{label:'樹種',options:Object.keys(SPECIES),onChange:v=>{
   Object.assign(P,speciesDefaults(v));
-  applyTreeChange();
+  editHistory.speciesChanged();
 }});
 slider(generateUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(),1);
-slider(generateUI,'seed',1,9999,'シード',()=>editHistory.seedSlid(),1,false);
+slider(generateUI,'seed',1,9999,'シード',v=>editHistory.changeSeed(v),1,false);
 generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
 slider(generateUI,'density',0.5,1.6,'枝の密度',re);
 K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:re});
@@ -102,9 +102,9 @@ slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
 slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
 resetButton(sizeUI,['heightScale','widthScale','density']);
 const dataUI=K.section(generateUI,'編集データ',{open:false});
-dataUI.append(K.el('p',{className:'hint',textContent:'幹のパスは樹種ごと、主枝・切った枝・樹冠の形・主根の編集はシードごとに残ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
-const clearDrawing=K.button(dataUI,'この樹種の編集をすべて消す',async()=>{
-  if(!await K.ask(P.species+'の幹・主枝・切った枝・樹冠・根の編集を、全シード分消しますか？',{ok:'消す',danger:true})) return;
+dataUI.append(K.el('p',{className:'hint',textContent:'造形の編集は、いまの木だけのものです。シードを変えると外れ、「戻す」で編集した木に戻ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
+const clearDrawing=K.button(dataUI,'造形の編集をすべて消す',async()=>{
+  if(!await K.ask('この木の幹・主枝・切った枝・樹冠・根の編集を、すべて消しますか？',{ok:'消す',danger:true})) return;
   treeProject.clear();
   applyTreeChange();
 });
@@ -118,7 +118,7 @@ const editButton=(page,tool)=>K.button(page,'画面でつかんで直す（造�
 /* ---------- 幹 ---------- */
 const trunkUI=UI.mode('trunk','幹','幹の太さ・傾き・曲がりを決めます。傾きと向き（度）は、自動ならシードで変わり、動かすと固定します。');
 slider(trunkUI,'trunkThick',0.3,3,'幹の太さ（倍）');
-// 自動の間は、出来上がった木で測った値を見せる。動かすと固定し、シードを変えても残る（039-trunk-lean.js）
+// 自動の間は、出来上がった木で測った値を見せる。動かすと固定し、シードを変えると自動に戻る（039-trunk-lean.js）
 const leanSlider=(key,max,label,part)=>K.slider(trunkUI,P,key,{min:0,max,step:1,label,onChange:re,onDrag:treePreview.drag(key),auto:()=>tree?.lean?.[part]??0});
 const leanCtls=[leanSlider('trunkLean',40,'幹の傾き','deg'),leanSlider('trunkLeanDir',360,'傾く向き','dir')];
 const bendCtl=slider(trunkUI,'trunkBend',0,3,'幹の曲がり');
@@ -181,7 +181,7 @@ K.slider(windUI,P,'windDir',{min:0,max:360,step:1,label:'風向き（°）',onCh
 
 function tcShow(){
   rootBtn.show(P.roots);
-  clearDrawing.show(!!(P.trunkCurve || P.limbEdits.length || P.branchAdds.length || P.branchCuts.length || P.crownEdits.length || P.rootEdits.length || P.woodSculpt));
+  clearDrawing.show(treeProject.edited());
   const active=!!P.trunkCurve && P.useTrunkCurve;
   tcCtl.show(!!P.trunkCurve);
   tcModeCtl.show(active);
