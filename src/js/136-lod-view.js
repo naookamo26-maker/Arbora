@@ -1,6 +1,7 @@
 /* ---------- LOD を画面で確かめる ----------
    環境 → LOD。いつもの表示（葉・花は距離で細かさが変わる）のほかに、書き出す LOD を1つずつ見る表示と、
    距離に合わせてゲームと同じように切り替わる表示を選べる。各 LOD の三角形の数は「詳細」に一覧で出す。
+   いま表示しているモデルの名前と三角形の数は、状態バー（#modelNow）にいつも出す。
    元の木（幹・苔・葉の区画）は visible を変えず、レイヤーだけ外して隠す。visible は簡易表示や造形が使っているため */
 const LOD_OFF = -2, LOD_AUTO = -1;
 const lodView = (() => {
@@ -80,6 +81,13 @@ const lodView = (() => {
     }
     [...table.rows].forEach((r, i) => r.classList.toggle('on', i > 0 && i - 1 === shown));
   }
+  // 状態バーに、いま表示しているモデルと三角形の数を出す。tris がなければ作成中
+  let full = 0;   // いつもの表示の三角形の数（130-rebuild.js が入れる）
+  function name(text, tris){
+    const now = $('modelNow'), line = tris === undefined ? text : tris ? text + '　△ ' + tris.toLocaleString('ja-JP') : '';
+    if (now.textContent !== line) now.textContent = line;
+    now.classList.toggle('making', tris === undefined);
+  }
   function tell(text){ if (status && status.textContent !== text) status.textContent = text; }
   // 毎コマ、葉の細かさを決める前に呼ぶ（180-loop.js）
   function update(){ show(); list(); ctls[1].show(!state.auto); }
@@ -89,14 +97,14 @@ const lodView = (() => {
     // 見上げる向きのまま離れると地面の下に出て、木が空に浮いて見える
     if (state.mode === LOD_AUTO) camera.position.y = Math.max(camera.position.y, .02 * camera.position.distanceTo(controls.target));
     if (!on || !usable()) {
-      pause();
+      pause(); name('いつもの表示', full);
       tell(on ? '木ができると表示します。' : ''); return;
     }
     if (set && (set.trunk !== trunk || set.leaves !== (P.leaves && leaves) || set.key !== MAT.key)) { clear(); hideTree(false); }
     if (!set) {
       leafView.level = 3;
-      if (!lodWood.ready || !impostor.ready) { prepare(); tell('LODモデルを作っています'); return; }
-      set = { trunk, leaves: P.leaves && leaves, key: MAT.key, meshes: LOD_STEPS.map((_, L) => L ? null : []) };
+      if (!lodWood.ready || !impostor.ready) { prepare(); name('LODモデルを作っています'); tell('LODモデルを作っています'); return; }
+      set = { trunk, leaves: P.leaves && leaves, key: MAT.key, counts: countsOf(), meshes: LOD_STEPS.map((_, L) => L ? null : []) };
     }
     level = state.mode === LOD_AUTO ? byDistance() : state.mode;
     if (!set.meshes[level]) { set.meshes[level] = meshesOf(level); scene.add(...set.meshes[level]); }
@@ -104,7 +112,7 @@ const lodView = (() => {
       set.meshes.forEach((list, L) => { for (const m of list ?? []) m.visible = L === level; });
       shown = level; shadowDirty = true; invalidate();
     }
-    hideTree(level > 0);
+    hideTree(level > 0); name(LOD_STEPS[level].name, Math.round(set.counts[level].all));
     tell('いまは ' + LOD_STEPS[level].name + ' を表示しています。木の大きさは画面の高さの' + Math.round(share() * 100) + '%です。');
   }
   function mount(parent){
@@ -114,5 +122,5 @@ const lodView = (() => {
     table = K.el('table', { className: 'lodsteps' }); wait = K.el('p', { className: 'hint', textContent: 'LODモデルを作っています' });
     $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。木の大きさは、画面の高さに対する割合で、自動で切り替わる目安です。インポスターは板1枚に、2048×2048の画像を3枚使います。' }));
   }
-  return { update, pause, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
+  return { set full(n){ full = n; }, update, pause, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
 })();
