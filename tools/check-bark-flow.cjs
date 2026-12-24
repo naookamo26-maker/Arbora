@@ -12,7 +12,7 @@ const {P,derive,generate,speciesDefaults,buildBranches,windRigOf,woodRenderUV}=n
   +'\nreturn {P,derive,generate,speciesDefaults,buildBranches,windRigOf,woodRenderUV}')(THREE,seen);
 const deg=180/Math.PI, wrap=a=>a-2*Math.PI*Math.round(a/2/Math.PI);
 // limit：高さが幹の半径の1.2〜2.5倍の面で、面積の9割が収まる傾き（度）。UVを一枚のまま開いていたときは、上から 49・64・45・36・37・10 だった。
-// kink：地表に見える主根が幹を出てから2歩の間に、放射方向から横へ折れる角度（度）。付け根が等間隔だったときは、サクラが上から 80・76・76 だった
+// kink：地表に見える主根が幹を出てから2歩の間に、放射方向から横へ折れる角度（度）。付け根が等間隔だったときは、サクラが上から 80・86・75 だった
 for(const [species,seed,age,limit,kink] of [['サクラ',42,80,40,35],['サクラ',5,80,45,35],['サクラ',7784,50,30,45],['マツ',4990,100,28,45],['ケヤキ',7,90,22,35],['スギ',7,60,18,35]]){
   const p=derive({...P,...speciesDefaults(species),species,seed,age}), T=generate(p);
   T.rig=windRigOf(T);
