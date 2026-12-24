@@ -232,13 +232,16 @@ $('save').onclick=()=>{
 
 /* ---------- 視点 ---------- */
 const treeTop=()=>{ let t=0; if(tree) for(const y of tree.py) t=Math.max(t,y); return t; };
+// 木の全体をその向きから見る。造形で手元に寄っているときは、寄ったまま向きだけを変える
 function viewFrom(axis){
+  if(!tree) return;
+  if(UI.current!=='shape') { frameTree(tree,axis); return; }
   const distance=camera.position.distanceTo(controls.target);
   camera.position.set(...axis).setLength(distance).add(controls.target);
   controls.update();
 }
 const views={
-  fit:()=>{ if(tree) frameTree(treeTop()); },
+  fit:()=>{ if(tree) frameTree(); },
   front:()=>viewFrom([0,0,1]),
   side:()=>viewFrom([1,0,0]),
   top:()=>viewFrom([0,1,.00001]),

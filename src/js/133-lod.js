@@ -1,16 +1,11 @@
 /* ---------- LOD（距離別の軽い形） ----------
    画面の木から、遠くに置くほど軽い形を作る。書き出し（171）と、画面での確認（136）が同じものを使う。
      LOD0：画面と同じ木部・苔と、選んだ細かさの葉・花
-     LOD1〜3：面を減らした木部（089 の simplifyWood）と、本数を減らして1つずつ大きくした葉・花。苔は、樹皮に苔の画像を貼って表す
+     LOD1〜：面を減らした木部（089 の simplifyWood）と、本数を減らして1つずつ大きくした葉・花。苔は、樹皮に苔の画像を貼って表す
      最後：多方向から焼いた木を映す板1枚（134-impostor.js）
-   木部と葉・花の三角形の数は、樹種や樹齢によらずほぼ一定にする（木が大きくても、遠くで占める画素は変わらないため）。
-   screen：画面の高さに対する木の高さ。これより小さく写るときに、次の段へ替える */
-const LOD_STEPS = [
-  { name: 'LOD0', screen: .55 },
-  { name: 'LOD1', wood: 80000, canopy: 200000, screen: .28 },
-  { name: 'LOD2', wood: 16000, canopy: 60000, screen: .12 },
-  { name: 'LOD3', wood: 4000, canopy: 16000, screen: .06 },
-  { name: 'インポスター', screen: 0 }];
+   段の数、三角形の数、切り替わる距離は、使う人が 132 の lodSettings で決める。標準の値は、樹種や樹齢によらず同じにしてある
+   （木が大きくても、遠くで占める画素は変わらないため） */
+const LOD_BAKE = { wood: 16000, canopy: 60000, needles: 16000 };   // インポスターに焼く木の三角形の数。針葉は濃く写るので、葉を少なくする
 const LOD_ROOTS = 0.3;       // LOD1 から先に残す根の深さ（m）
 const LOD_WOOD_MATS = [...BARK_MATS, ...MOSS_MATS.slice(0, 4)];   // 木部の面の材質。後ろの4つは苔をかぶった樹皮（薄い順）
 // 苔の材質は頂点の色を掛けるので、白を入れておく
@@ -104,11 +99,10 @@ function pickSprigs(leaves, level, amount, grow = false){
   if (scale !== 1) { const p = sprigLod(leaves.geometry, level).attributes.position; for (let i = 0; i < p.count; i++) middle.add(at.fromBufferAttribute(p, i)); middle.divideScalar(p.count); }
   return { ids, level, scale, middle };
 }
-// 段 step の葉・花。三角形の数 step.canopy に収まるよう、いちばん粗い形で本数を決める
-function sprigsFor(leaves, step){
-  const level = LOD_COUNT - 1, tris = leaves.geometry.userData.lods[level].count / 3;
-  return pickSprigs(leaves, level, Math.min(1, step.canopy / (tris * leaves.count)), true);
-}
+// 葉・花を、三角形の数 canopy に収まるように選ぶ。全部の小枝が収まるいちばん細かい形にし、どの形でも収まらなければ、いちばん粗い形で本数を減らす
+const sprigShape = (leaves, canopy) => { let l = 2; while (l < LOD_COUNT - 1 && leaves.geometry.userData.lods[l].count / 3 * leaves.count > canopy) l++; return l; };
+const sprigsFor = (leaves, { canopy }) => { const l = sprigShape(leaves, canopy); return pickSprigs(leaves, l, Math.min(1, canopy / (leaves.geometry.userData.lods[l].count / 3 * leaves.count)), true); };
+const sprigTriangles = (leaves, canopy) => leaves.geometry.userData.lods[sprigShape(leaves, canopy)].count / 3 * leaves.count;
 // 大きくした小枝は、葉の集まりの中心を元の所に合わせる（枝の付け根に合わせると、樹冠が外へふくらむ）
 const sprigMatrix = (leaves, { ids, scale, middle }, i, m) => {
   leaves.getMatrixAt(ids[i], m); if (scale === 1) return m;
@@ -128,17 +122,20 @@ function sprigMesh(leaves, pick, material){
   return mesh;
 }
 
-/* 今の木の LOD1〜3 の木部。別の Worker で計算し、木が替わるまで使い回す。途中で木が替わったら捨てて null を返す */
+/* 今の木の、面を減らした木部。ready と get() は { steps: 段ごとの形（元のままの段は null）, far: インポスターと遠景の書き出しに使う形 }。
+   別の Worker で計算し、木か設定が替わるまで使い回す。途中で替わったら捨てて null を返す */
 const lodWood = (() => {
-  let made = null;   // { trunk, job, list }
-  let worker = null;
-  function stop(){ worker?.terminate(); worker = null; }
-  async function solve(m, goals){
+  let made = null;   // { trunk, leaves, key, job, list }
+  let worker = null, quit = null;
+  function stop(){ worker?.terminate(); worker = null; quit?.(null); }
+  async function solve(mine, m, goals){
     const w = await startMeshWorker();
     if (!w) return simplifyWood(m, goals);
+    if (made !== mine) { w.terminate(); return null; }
     worker = w;
     try {
       return await new Promise((resolve, reject) => {
+        quit = resolve;
         w.onmessage = e => e.data.error ? reject(Error(e.data.error)) : resolve(e.data.levels);
         w.onerror = e => { e.preventDefault?.(); reject(Error(e.message || 'Worker が止まりました')); };
         w.postMessage({ simplify: m, goals });
@@ -146,25 +143,30 @@ const lodWood = (() => {
     } finally { w.terminate(); if (worker === w) worker = null; }
   }
   async function build(mine){
-    const geo = trunk.geometry, steps = LOD_STEPS.filter(s => s.wood), J = geo.userData.junctions;
+    const geo = trunk.geometry, J = geo.userData.junctions;
     const faces = woodAbove(geo, LOD_ROOTS);
     paintMossFaces(geo, faces);
-    // 葉を出さない木では、葉の分の三角形も枝に回す
-    const goals = steps.map(s => s.wood + (P.leaves ? 0 : s.canopy)), pick = k => geo.attributes[k].array;
-    const levels = await solve({ index: faces.index, material: faces.material, position: pick('position'), normal: pick('normal'), uv: pick('uv'),
+    const { wants } = mine, goals = [...new Set(wants)].filter(n => n).sort((a, b) => b - a), pick = k => geo.attributes[k].array;
+    const levels = await solve(mine, { index: faces.index, material: faces.material, position: pick('position'), normal: pick('normal'), uv: pick('uv'),
       seams: J?.seamSources ?? new Uint32Array(0), points: J?.controlPoints ?? geo.attributes.position.count }, goals);
-    if (made !== mine) return null;
-    return mine.list = levels.map((l, i) => pickWood(geo, { ...l, material: mergeStages(geo, l, { share: [.02, .06, .15][i], simple: i > 0 }) }));
+    if (!levels || made !== mine) return null;
+    // 軽い段ほど材質も減らす。面の数は、葉のある木の木部で比べる
+    const all = levels.map((l, i) => { const n = goals[i] * (P.leaves ? 1 : .25); return pickWood(geo, { ...l, material: mergeStages(geo, l, { share: n > 40000 ? .02 : n > 8000 ? .06 : .15, simple: n <= 40000 }) }); });
+    const of = n => n ? all[goals.indexOf(n)] : null;
+    mine.all = all; return mine.list = { steps: wants.slice(0, -1).map(of), far: of(wants.at(-1)) };
   }
+  // 段ごとの木部の面の数（元のままなら 0）と、最後に far の木部
+  const wants = () => [...lodSettings.steps().filter(s => !s.card).map(s => s.wood ?? 0), LOD_BAKE.wood + (P.leaves ? 0 : LOD_BAKE.canopy)], key = () => wants().join();
   return {
-    // 計算済みなら配列、まだなら null
-    get ready(){ return made?.trunk === trunk && made.leaves === P.leaves ? made.list : null; },
+    get key(){ return key(); },
+    // 計算済みなら形、まだなら null
+    get ready(){ return made?.trunk === trunk && made.leaves === P.leaves && made.key === key() ? made.list : null; },
     get(){
-      if (made?.trunk !== trunk || made.leaves !== P.leaves) {
-        stop(); for (const g of made?.list ?? []) g.dispose();
-        made = { trunk, leaves: P.leaves, list: null };
+      if (made?.trunk !== trunk || made.leaves !== P.leaves || made.key !== key()) {
+        const old = made; made = { trunk, leaves: P.leaves, key: key(), wants: wants(), list: null };
+        stop(); for (const g of old?.all ?? []) g.dispose();
         made.job = build(made);
-        made.job.catch(() => { made = null; });
+        const mine = made; mine.job.catch(() => { if (made === mine) made = null; });
       }
       return made.job;
     },

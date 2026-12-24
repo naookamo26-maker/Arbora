@@ -1,18 +1,19 @@
 /* ---------- LOD を画面で確かめる ----------
-   環境 → LOD。いつもの表示（葉・花は距離で細かさが変わる）のほかに、書き出す LOD を1つずつ見る表示と、
-   距離に合わせてゲームと同じように切り替わる表示を選べる。各 LOD の三角形の数は「詳細」に一覧で出す。
+   環境 → LOD。制作用モデル（葉・花は距離で細かさが変わる）のほかに、書き出す LOD を1つずつ見る表示と、
+   距離に合わせてゲームと同じように切り替わる表示を選べる。段の数、ポリゴン数、切り替わる距離もここで決める（132）。各 LOD の三角形の数は「詳細」に一覧で出す。
+   いま表示しているモデルの名前と三角形の数は、状態バー（#modelNow）にいつも出す。
    元の木（幹・苔・葉の区画）は visible を変えず、レイヤーだけ外して隠す。visible は簡易表示や造形が使っているため */
 const LOD_OFF = -2, LOD_AUTO = -1;
 const lodView = (() => {
   const state = { auto: false, pick: LOD_OFF, get mode(){ return this.auto ? LOD_AUTO : this.pick; } }, HIDDEN = 5;
   let set = null;        // { trunk, chunks, leaves, meshes: [段ごとの Mesh の配列] }
   let level = 0, shown = -1, waiting = false, status = null, table = null, wait = null, listed, asked = null, ctls = [];
-  const height = () => tree.py.reduce((m, y) => Math.max(m, y), 0);
+  const { height } = lodSettings;
   // 段 L のメッシュ。木部は画面の幹と同じ骨、葉・花は画面と同じ材質で描くので、同じように揺れる
   function meshesOf(L){
-    const step = LOD_STEPS[L], out = [];
-    if (!step.screen) { if (impostor.ready) out.push(cardMesh(impostor.ready)); return out; }
-    const g = mossColors(lodWood.ready[L - 1]);
+    const step = set.steps[L], out = [];
+    if (step.card) { if (impostor.ready) out.push(cardMesh(impostor.ready)); return out; }
+    const g = mossColors(lodWood.ready.steps[L]);
     const wood = new THREE.SkinnedMesh(g, LOD_WOOD_MATS);
     wood.boundingSphere = trunk.boundingSphere; wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = trunk.customDepthMaterial;
     wood.bind(trunk.skeleton, trunk.bindMatrix); out.push(wood);
@@ -39,80 +40,133 @@ const lodView = (() => {
     if (waiting) return;
     waiting = true;
     const about = trunk;
-    (async () => { await lodWood.get(); if (about === trunk) await impostor.get(); })()
+    (async () => { await lodWood.get(); if (about === trunk && lodSettings.value.card) await impostor.get(); })()
       .catch(e => { console.error(e); state.auto = false; state.pick = LOD_OFF; ctls.forEach(c => c.update()); $('msg').textContent = 'LODモデルを作れませんでした：' + e.message; })
       .finally(() => { waiting = false; invalidate(); });
   }
   const share = () => height() / (2 * Math.max(.1, camera.position.distanceTo(V3(0, height() / 2, 0))) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-  // 距離で切り替える間は、木がインポスターの大きさ（画面の3%）に写る所まで離れられるようにする
-  const REACH = controls.maxDistance, reach = on => { controls.maxDistance = on ? Math.max(REACH, height() / (.06 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))) : REACH; };
+  // 距離で切り替える間は、木が最後の段に替わる大きさの半分に写る所まで離れられるようにする
+  const REACH = controls.maxDistance, reach = on => { controls.maxDistance = on ? Math.max(REACH, height() / ((lodSettings.steps().at(-2)?.screen ?? .12) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))) : REACH; };
   // 画面に写る木の高さの割合から段を選ぶ。境目で行き来しないよう、細かくするときは少し待つ
   function byDistance(){
-    const s = share(); let L = LOD_STEPS.findIndex(e => s >= e.screen);
-    if (L < level && s < LOD_STEPS[level - 1].screen * 1.06) L = level;
+    const s = share(); let L = set.steps.findIndex(e => s >= e.screen);
+    if (L < level && level < set.steps.length && s < set.steps[level - 1].screen * 1.06) L = level;
     return L;
   }
   // 各 LOD の三角形の数 { wood, canopy }。画面の LOD0 は、地中の根も全部含む
   function countsOf(){
-    const crown = (pick, count) => P.leaves && leaves ? triangleCount(sprigLod(leaves.geometry, pick)) * count : 0;
-    return LOD_STEPS.map((step, L) => {
-      if (!step.screen) return { all: 2 };
-      const wood = L ? triangleCount(lodWood.ready[L - 1]) : triangleCount(trunk.geometry) + (mossMesh ? triangleCount(mossMesh.geometry) : 0);
-      const pick = L && P.leaves && leaves ? sprigsFor(leaves, step) : null, canopy = L ? crown(pick?.level ?? 0, pick?.ids.length ?? 0) : crown(3, leaves?.count ?? 0);
+    return lodSettings.steps().map((step, L) => {
+      if (step.card) return { all: 2 };
+      const wood = step.tris ? triangleCount(lodWood.ready.steps[L]) : triangleCount(trunk.geometry) + (mossMesh ? triangleCount(mossMesh.geometry) : 0);
+      const pick = P.leaves && leaves && (step.tris ? sprigsFor(leaves, step) : { level: lodSettings.value.shape, ids: { length: leaves.count } });
+      const canopy = pick ? triangleCount(sprigLod(leaves.geometry, pick.level)) * pick.ids.length : 0;
       return { wood, canopy, all: wood + canopy };
     });
   }
   // 「詳細」に出す一覧。開いたときに、まだなら木部を計算する（別の Worker なので操作は止まらない）。いま見えている LOD の行に印を付ける
   function list(){
     if ($('details').hidden) return;
-    const about = usable() ? lodWood.ready : null;
-    if (!about && usable() && asked !== trunk) {
-      asked = trunk; wait.textContent = 'LODモデルを作っています';
+    const about = usable() ? lodWood.ready : null, mark = about && about.steps.concat(lodSettings.value.shape, lodSettings.starts()).map(x => x?.uuid ?? x).join();
+    if (!about && usable() && asked !== lodWood.key) {
+      asked = lodWood.key; wait.textContent = 'LODモデルを作っています';
       lodWood.get().then(() => { asked = null; invalidate(); }, e => { console.error(e); wait.textContent = 'LODモデルを作れませんでした'; });
     }
-    if (about !== listed) {
-      listed = about; table.hidden = !about; wait.hidden = !!about;
+    if (mark !== listed) {
+      listed = mark; table.hidden = !about; wait.hidden = !!about;
       if (about) {
+        const steps = lodSettings.steps();
         const n = x => x === undefined ? '－' : Math.round(x).toLocaleString('ja-JP'), row = (tag, cells) => K.el('tr', {}, ...cells.map(textContent => K.el(tag, { textContent })));
-        table.replaceChildren(row('th', ['LOD', 'ポリゴン', '幹・枝', P.species === 'サクラ' && P.blossom ? '花' : '葉', '木の大きさ']),
-          ...countsOf().map((c, L) => row('td', [LOD_STEPS[L].name, n(c.all), n(c.wood), n(c.canopy), LOD_STEPS[L].screen ? Math.round(LOD_STEPS[L].screen * 100) + '%以上' : Math.round(LOD_STEPS[L - 1].screen * 100) + '%未満'])));
+        table.replaceChildren(row('th', ['LOD', 'ポリゴン', '幹・枝', P.species === 'サクラ' && P.blossom ? '花' : '葉', '距離']),
+          ...countsOf().map((c, L) => row('td', [steps[L].name, n(c.all), n(c.wood), n(c.canopy), metres(steps[L].from) + ' m〜'])));
       }
     }
     [...table.rows].forEach((r, i) => r.classList.toggle('on', i > 0 && i - 1 === shown));
   }
+  // 状態バーに、いま表示しているモデルと三角形の数を出す。tris がなければ作成中
+  let full = 0;   // 制作用モデルの三角形の数（130-rebuild.js が入れる）
+  function name(text, tris){
+    const now = $('modelNow'), line = tris === undefined ? text : tris ? text + '　△ ' + tris.toLocaleString('ja-JP') : '';
+    if (now.textContent !== line) now.textContent = line;
+    now.classList.toggle('making', tris === undefined);
+  }
+  const metres = d => d < 10 ? +d.toFixed(1) : Math.round(d);
   function tell(text){ if (status && status.textContent !== text) status.textContent = text; }
   // 毎コマ、葉の細かさを決める前に呼ぶ（180-loop.js）
-  function update(){ show(); list(); ctls[1].show(!state.auto); }
+  function update(){
+    show(); list(); ctls[1].show(!state.auto);
+    const now = [height(), P.leaves].join(); if (now !== painted) { painted = now; paint(); }   // 木の高さで決まる距離を入れ直す
+  }
   function show(){
     const on = state.mode !== LOD_OFF;
     reach(state.mode === LOD_AUTO && tree);
     // 見上げる向きのまま離れると地面の下に出て、木が空に浮いて見える
     if (state.mode === LOD_AUTO) camera.position.y = Math.max(camera.position.y, .02 * camera.position.distanceTo(controls.target));
     if (!on || !usable()) {
-      pause();
+      pause(); name('制作用モデル', full);
       tell(on ? '木ができると表示します。' : ''); return;
     }
-    if (set && (set.trunk !== trunk || set.leaves !== (P.leaves && leaves) || set.key !== MAT.key)) { clear(); hideTree(false); }
+    const key = [MAT.key, lodWood.key, lodSettings.value.card].join('|');
+    if (set && (set.trunk !== trunk || set.leaves !== (P.leaves && leaves) || set.key !== key)) { clear(); hideTree(false); }
     if (!set) {
-      leafView.level = 3;
-      if (!lodWood.ready || !impostor.ready) { prepare(); tell('LODモデルを作っています'); return; }
-      set = { trunk, leaves: P.leaves && leaves, key: MAT.key, meshes: LOD_STEPS.map((_, L) => L ? null : []) };
+      if (!lodWood.ready || lodSettings.value.card && !impostor.ready) { prepare(); name('LODモデルを作っています'); tell('LODモデルを作っています'); return; }
+      set = { trunk, leaves: P.leaves && leaves, key, shape: 0, steps: [], meshes: lodSettings.steps().map(s => s.tris || s.card ? null : []) };
     }
-    level = state.mode === LOD_AUTO ? byDistance() : state.mode;
+    if (set.shape !== lodSettings.value.shape) { set.shape = lodSettings.value.shape; set.counts = countsOf(); shadowDirty = true;
+      // スマホのGPUは、三角形が多すぎると表示が壊れる（112）。LOD0 の葉・花だけ軽い形で映し、数は書き出す形のまま出す
+      set.light = isMobile() && !lodSettings.value.steps[0].tris && set.counts[0].canopy > lodBudget(); leafView.level = set.light ? 3 : set.shape;
+    }
+    set.steps = lodSettings.steps();
+    level = state.mode === LOD_AUTO ? byDistance() : Math.min(state.mode, set.steps.length - 1);
     if (!set.meshes[level]) { set.meshes[level] = meshesOf(level); scene.add(...set.meshes[level]); }
     if (level !== shown) {
       set.meshes.forEach((list, L) => { for (const m of list ?? []) m.visible = L === level; });
       shown = level; shadowDirty = true; invalidate();
     }
-    hideTree(level > 0);
-    tell('いまは ' + LOD_STEPS[level].name + ' を表示しています。木の大きさは画面の高さの' + Math.round(share() * 100) + '%です。');
+    hideTree(set.meshes[level].length > 0); name(set.steps[level].name, Math.round(set.counts[level].all));
+    tell('いまは ' + set.steps[level].name + ' を表示しています。ゲームでは約' + metres(lodSettings.distanceAt(share())) + ' m 離れた大きさです。' + (level === 0 && set.light ? 'スマホでは重すぎるので、葉・花は軽い形で映しています。' : ''));
   }
+  // 段ごとの設定の表。数を確定するたびに作り直さず、値だけを入れ直す（入力中の欄から出ないように）
+  function settings(parent){
+    const { value } = lodSettings, count = { get n(){ return value.steps.length; }, set n(n){ lodSettings.setCount(n); } }, grid = K.el('table', { className: 'lodset' });
+    const box = (label, set) => { const e = K.el('input', { type: 'text', inputMode: 'decimal', onchange: () => { const x = e.value.normalize('NFKC').replace(/[,\s]/g, ''); set(x === '' ? null : +x); } }); e.setAttribute('aria-label', label); return e; };
+    let rows = [];
+    function lay(){
+      const names = lodSettings.steps().map(s => s.name);
+      rows = names.map((text, i) => {
+        const card = i === value.steps.length;
+        return { tr: null, text, card, tris: card ? null : box(text + ' のポリゴン数', x => Number.isNaN(x) ? paint() : lodSettings.setTris(i, x)), from: i ? box(text + ' に切り替わる距離（m）', x => x ? lodSettings.setFrom(i, x) : paint()) : null };
+      });
+      if (rows[0].tris) rows[0].tris.placeholder = '減らさない';
+      grid.replaceChildren(K.el('tr', {}, ...['LOD', 'ポリゴン数', '距離（m）'].map(textContent => K.el('th', { textContent }))),
+        ...rows.map(r => K.el('tr', {}, K.el('td', { textContent: r.text }), K.el('td', {}, r.tris ?? '2'), K.el('td', {}, r.from ?? '0'))));
+      pickCtl.options({ '制作用モデル（LODなし）': LOD_OFF, ...Object.fromEntries(names.map((s, i) => [s, i])) });
+    }
+    function paint(){
+      if (rows.length !== value.steps.length + value.card || rows.at(-1).card !== value.card) { if (state.pick >= value.steps.length + value.card) state.pick = LOD_OFF; lay(); }
+      const starts = lodSettings.starts();
+      rows.forEach((r, i) => {
+        for (const [e, text] of [[r.tris, r.tris && (value.steps[i].tris?.toLocaleString('ja-JP') ?? '')], [r.from, String(metres(starts[i]))]]) if (e && e !== document.activeElement && e.value !== text) e.value = text;
+      });
+      ctls.forEach(c => c.update()); shapeCtl.show(value.steps[0].tris === null && P.leaves); back.show(!lodSettings.standard);
+    }
+    const pickCtl = ctls[1];
+    ctls.push(K.select(parent, count, 'n', { label: 'LODの段の数', options: Object.fromEntries(Array.from({ length: LOD_MAX }, (_, i) => [i ? (i + 1) + '段（LOD0〜' + i + '）' : '1段（LOD0だけ）', i + 1])) }),
+      K.toggle(parent, value, 'card', { label: '最後にインポスターを使う', onChange: () => lodSettings.done() }));
+    parent.append(grid);
+    const shapeCtl = K.select(parent, value, 'shape', { label: 'LOD0の葉・花', options: { '近景の形（標準）': 2, '軽い形（約半分のポリゴン）': 3 }, onChange: () => lodSettings.done() }); ctls.push(shapeCtl);
+    parent.append(K.el('p', { className: 'hint', textContent: '距離は、縦の画角' + LOD_FOV + '°のゲームのカメラで測った目安です。LOD0のポリゴン数は、空にすると減らしません。設定はFBXの「ゲーム用」の書き出しにも使い、次に開いたときも残ります。' }));
+    const back = K.button(parent, 'LODの設定を標準に戻す', () => lodSettings.reset());
+    lodSettings.onChange = () => { document.activeElement?.closest?.('.lodset') && document.activeElement.blur(); paint(); invalidate(); };
+    return paint;
+  }
+  let paint = () => {}, painted = '';
   function mount(parent){
     ctls = [K.toggle(parent, state, 'auto', { label: '距離によって自動的にLODを切り替える', onChange: () => invalidate() }),
-      K.select(parent, state, 'pick', { label: '表示するLOD', options: { 'いつもの表示': LOD_OFF, ...Object.fromEntries(LOD_STEPS.map((s, i) => [s.name, i])) }, onChange: () => invalidate() })];
+      K.select(parent, state, 'pick', { label: '表示するLOD', options: {}, onChange: () => invalidate() })];
     status = K.el('p', { className: 'hint' }); parent.append(status);
+    paint = settings(parent);
     table = K.el('table', { className: 'lodsteps' }); wait = K.el('p', { className: 'hint', textContent: 'LODモデルを作っています' });
-    $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。木の大きさは、画面の高さに対する割合で、自動で切り替わる目安です。インポスターは板1枚に、2048×2048の画像を3枚使います。' }));
+    $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。距離は、環境タブの「LOD」で変えられます。インポスターは板1枚に、2048×2048の画像を1枚と、1024×1024の画像を2枚使います。' }));
   }
-  return { update, pause, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
+  return { set full(n){ full = n; }, update, pause, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
 })();

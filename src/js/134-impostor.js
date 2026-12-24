@@ -2,7 +2,8 @@
    LOD のいちばん遠い段。木を半球の grid × grid 方向から平行投影で焼いて1枚に並べ、いつもカメラを向く板1枚に、
    見る向きに近い3方向の絵を混ぜて映す（octahedral impostor と呼ばれる方式）。木は地面の下から見ないので、
    全球ではなく上半分だけに画素を使う。向きの並べ方は、八面体の上半分を正方形に開いた形で、縁が真横、中央が真上になる。
-     color：A が切り抜き、normal：木の座標での向きと、A に奥行き（その向きの手前が明るい）、mask：R 遮蔽、G 葉・花の所、B 粗さ
+     color（2048画素）：A が切り抜き、normal と mask は半分の大きさ（使う大きさでは見分けがつかず、メモリが半分になる）。
+     normal：木の座標での向きと、A に奥行き（その向きの手前が明るい）、mask：R 遮蔽、G 葉・花の所、B 粗さ
    奥行きは、焼いた向きと見る向きのずれで絵が動く分（視差）を補うのに使う。
    材質には専用のシェーダーが要る。計算の部分（IMPOSTOR_CORE）は GLSL と HLSL のどちらでも読める書き方にし、画面と書き出しで同じものを使う */
 const CARD = { grid: 16, cell: 128, over: 3, cut: .5 };   // 1辺に並べる向きの数、1方向の画素数、縮小前の倍率、切り抜きのしきい値
@@ -49,7 +50,7 @@ void arboraAdd(float2 cell, float weight, float3 from, float3 ray, inout float4 
   float2 flat0 = (cell + arboraAim(cell, from, ray, 0.0)) / ARBORA_GRID;
   float2 dx = ddx(flat0);
   float2 dy = ddy(flat0);
-  // 奥行きは 4 画素分をならして読む。葉1枚ずつの凹凸でずらすと、近くで絵が渦を巻く
+  // 奥行きは、色の画像の 4 画素分をならして読む。葉1枚ずつの凹凸でずらすと、近くで絵が渦を巻く
   float2 wx = float2(4.0 / (ARBORA_GRID * ARBORA_CELL), 0.0);
   float2 wy = wx.yx;
   float depth = ARBORA_NORMAL(flat0, wx, wy).a * 2.0 - 1.0;
@@ -157,9 +158,9 @@ const impostor = (() => {
     await Promise.all([...imageBarkPending.values()]);
     await Promise.all([...surfaceTextures].map(t => t.userData.ready));
     if (mossMesh) await readyMoss(mossMesh.userData.barkStage).then(syncMossMaterial).catch(() => {});
-    // 1方向の 128 画素は LOD2 を使う大きさと同じくらいなので、LOD2 の形で焼く。針葉だけは LOD3 で目立って濃くなるので、切り替わりに合わせて LOD3 の形にする
+    // 1方向の 128 画素は、標準の LOD2 を使う大きさと同じくらいなので、その形で焼く。設定で段を変えても、焼く形は変えない（明るさの係数を合わせてあるため）
     const woods = await lodWood.get(); if (!woods || made !== mine) return null;
-    const canopy = P.leaves ? finishedLeaves() : null, geo = mossColors(woods[1]), box = [];
+    const canopy = P.leaves ? finishedLeaves() : null, geo = mossColors(woods.far), box = [];
     // 木の全体が入る球。地中の根は写さない
     const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) if (pos.getY(i) > -.05) box.push(pos.getX(i), pos.getY(i), pos.getZ(i));
     if (canopy) { const M = canopy.instanceMatrix.array; for (let i = 0; i < canopy.count; i++) box.push(M[i*16+12], M[i*16+13], M[i*16+14]); }
@@ -169,7 +170,7 @@ const impostor = (() => {
 
     const sphere = new THREE.Vector4(center.x, center.y, center.z, radius), mats = new Map(), swap = m => Array.isArray(m) ? m.map(swap) : mats.get(m) ?? mats.set(m, bakeMaterial(m, sphere)).get(m);
     const stage = new THREE.Scene(), wood = new THREE.Mesh(geo, swap(LOD_WOOD_MATS)); wood.frustumCulled = false; stage.add(wood);
-    const crown = canopy && sprigMesh(canopy, sprigsFor(canopy, LOD_STEPS[SPECIES[P.species].needle ? 3 : 2]), swap(leafMat)); if (crown) stage.add(crown);
+    const crown = canopy && sprigMesh(canopy, sprigsFor(canopy, { canopy: SPECIES[P.species].needle ? LOD_BAKE.needles : LOD_BAKE.canopy }), swap(leafMat)); if (crown) stage.add(crown);
     // 1行ずつ、横に並べて描く
     const { grid, cell } = CARD, over = Math.min(CARD.over, Math.floor(renderer.capabilities.maxTextureSize / (CARD.grid * CARD.cell))), N = grid * cell, big = cell * over, W = grid * big, maps = [0, 1, 2].map(() => new Uint8Array(N * N * 4));
     const target = new THREE.WebGLRenderTarget(W, big, { count: 3, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), px = maps.map(() => new Uint8Array(W * big * 4));
@@ -194,19 +195,20 @@ const impostor = (() => {
         if (made !== mine) return null;
       }
     } finally { target.dispose(); for (const m of mats.values()) m.dispose(); if (crown) { crown.geometry.dispose(); crown.dispose(); } }
-    const [color, normal, mask] = maps;
+    const [color, full, marks] = maps;
     // 板1枚では枝葉が落とし合う影が付かないので、樹冠の中と幹の暗さを、色に焼き込む
     const [base, open] = SPECIES[P.species].needle || SPECIES[P.species].kind === 'conifer' ? [.3, .95] : P.species === 'サクラ' && P.blossom ? [.55, .8] : [.42, .6];   // LOD3 と並べて、同じ明るさに見える値
-    const dim = (i, leaf) => { const ao = mask[i] / 255; return leaf ? base + open * ao : canopy ? .38 + .5 * ao : 1; };
-    for (let i = 0; i < color.length; i += 4) if (color[i+3]) { const f = Math.min(1, dim(i, mask[i+1] > 127)) ** (1 / 2.2); for (let c = 0; c < 3; c++) color[i+c] *= f; }
-    if (canopy) rough(color, mask, N, 4);
-    bleed(normal, color, N, cell, 4); bleed(mask, color, N, cell, 3); bleed(color, color, N, cell, 3);
+    const dim = (i, leaf) => { const ao = marks[i] / 255; return leaf ? base + open * ao : canopy ? .38 + .5 * ao : 1; };
+    for (let i = 0; i < color.length; i += 4) if (color[i+3]) { const f = Math.min(1, dim(i, marks[i+1] > 127)) ** (1 / 2.2); for (let c = 0; c < 3; c++) color[i+c] *= f; }
+    if (canopy) rough(color, marks, N, 4);
+    const half = N / 2, some = shrinkCells(color, color, N, N, 2, true), normal = shrinkCells(full, color, N, N, 2), mask = shrinkCells(marks, color, N, N, 2);
+    bleed(normal, some, half, cell / 2, 4); bleed(mask, some, half, cell / 2, 3); bleed(color, color, N, cell, 3);
     for (let i = 3; i < mask.length; i += 4) mask[i] = 255;
-    keepCover(color, mask);
-    const texture = (data, srgb) => { const t = new THREE.DataTexture(data, N, N); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+    keepCover(color, marks);
+    const texture = (data, srgb) => { const n = Math.sqrt(data.length / 4), t = new THREE.DataTexture(data, n, n); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
     // 板。頂点の位置はシェーダーが決める。シェーダーのない所でも大きさが分かるよう、正面を向いた板の位置を入れておく
     const geometry = new THREE.PlaneGeometry(2 * radius, 2 * radius).translate(center.x, center.y, center.z); geometry.boundingSphere = new THREE.Sphere(center, radius * 1.5);
-    return mine.value = { size: N, color, normal, mask, center, radius, geometry, textures: [texture(color, true), texture(normal), texture(mask)] };
+    return mine.value = { color, normal, mask, center, radius, geometry, textures: [texture(color, true), texture(normal), texture(mask)] };
   }
   function drop(){ if (made?.value) { made.value.geometry.dispose(); made.value.textures.forEach(t => t.dispose()); } made = null; }
   const fresh = () => made?.trunk === trunk && made.leaves === P.leaves && made.look === look();
