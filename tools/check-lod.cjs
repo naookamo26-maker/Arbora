@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), THREE=require
 const dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).filter(n=>/^0[1-8]/.test(n)).sort().map(n=>fs.readFileSync(dir+n,'utf8')).join('\n');
 const app=new Function('THREE',code+';return {P,speciesDefaults,derive,generate,windRigOf,woodMaterialGeometry,simplifyWood};')(THREE);
-const list=process.argv.length>2 ? process.argv.slice(2) : ['サクラ,7784,30','スギ,7,30'];
+const list=process.argv.length>2 ? process.argv.slice(2) : ['サクラ,7784,30','スギ,7,30','ケヤキ,12,50','マツ,7,60'];
 for(const item of list){
   const [species,seed,age]=item.split(','), p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age}), tree=app.generate(p);
   tree.rig=app.windRigOf(tree);
@@ -12,7 +12,7 @@ for(const item of list){
   const points=J.controlPoints??g.attributes.position.count, seams=J.seamSources??new Uint32Array(0), at=v=>v<points?v:seams[v-points];
   const index=Uint32Array.from(g.index.array), material=new Uint8Array(index.length/3);
   for(const {start,count,materialIndex} of g.groups) material.fill(materialIndex,start/3,(start+count)/3);
-  const before=index.slice(), goals=[60000,16000,4000], levels=app.simplifyWood({index,position:pos,normal:g.attributes.normal.array,uv,seams,points,material},goals);
+  const before=index.slice(), goals=[80000,16000,4000], levels=app.simplifyWood({index,position:pos,normal:g.attributes.normal.array,uv,seams,points,material},goals);
   assert.deepEqual(index,before,'元の面を書き換えない');
   // 1本の辺を使う面は、元の形で2枚までの所では、減らした後も2枚まで
   const shape=ix=>{
@@ -31,12 +31,12 @@ for(const item of list){
   levels.forEach((l,i)=>{
     const s=shape(l.index), faces=l.index.length/3, height=full.box[4]-full.box[1];
     assert.equal(l.material.length,faces);assert.equal(l.normal.length,pos.length);assert.ok(l.normal.every(Number.isFinite));
-    // いちばん軽い段は、幹とつながった枝が3面の筒より減らないので、少し多く残ることがある
-    assert.ok(faces<=goals[i]*[1.02,1.02,1.5][i] && (faces>goals[i]*.9 || faces===index.length/3),`${species} 段${i+1}の面 ${faces}`);
+    // つながった枝も枝先から切るので、枝の多い木でも目標に収まる
+    assert.ok(faces<=goals[i]*1.02 && (faces>goals[i]*.9 || faces===index.length/3),`${species} 段${i+1}の面 ${faces}`);
     assert.ok(s.crowded<=full.crowded,'重なった辺 '+s.crowded);
     assert.ok(s.open<=full.open,'開いた辺が増えた');
     assert.ok(s.turned<=full.turned,'樹皮の絵の裏返り '+s.turned);
-    assert.ok(Math.abs(s.box[4]-full.box[4])<height*[.02,.06,.15][i],'高さの変わり');
+    assert.ok(Math.abs(s.box[4]-full.box[4])<height*[.02,.06,.15][i],'高さの変わり '+(s.box[4]-full.box[4]).toFixed(2)+' / '+height.toFixed(1)+' m');
     console.log(species,seed,age,`段${i+1}`,'面',faces,'面積の比',(s.area/full.area).toFixed(2));
   });
 }

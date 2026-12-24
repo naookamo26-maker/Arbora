@@ -3,7 +3,8 @@
    頂点は新しく作らず、元の頂点のどれかへ寄せる。UV・風の揺れ・骨・遮蔽の値が元のまま使えるので、
    どの段でも樹皮の絵がずれず、同じように揺れる。
    ・UVの切れ目（seamSources）は、切れ目に沿ってだけ縮める。両側の頂点は対で動くので、すき間は開かない
-   ・筒の周りは3面より減らない。目標に届かないときは、離れた小枝を小さいものから外す
+   ・筒の周りは3面より減らない。目標に届かないときは、小枝を小さいものから外す。
+     幹とつながった枝は、周りが3点になった所で枝先を切り落とし、切り口を1枚の面でふさぐ
    Worker でも動く（画面に触らない）。
    m：{ index, position, normal, uv, seams（切れ目の複製が指す元の頂点）, points（元の頂点の数）, material（面ごとの材質の番号） }
    goals：残す三角形の数（多い順）。戻り値は段ごとの { index, material, normal } で、頂点の番号は元のまま */
@@ -87,6 +88,12 @@ function simplifyWood({ index, position: P3, normal, uv, seams, points, material
     }
     return shared === n;
   }
+  // 木のてっぺんと、四方のいちばん外へ伸びた枝は動かさず、外しもしない。全体の輪郭を保つ
+  const ends = [[0, 1], [0, -1], [1, 1], [2, 1], [2, -1]].map(([k, way]) => { let far = -1; for (let i = 0; i < faces * 3; i++) { const p = at(ix[i]); if (far < 0 || way * P3[p*3+k] > way * P3[far*3+k]) far = p; } return far; });
+  // 1度に許すずれの幅（面からの平均の距離、m）。幹や太い枝がこれより歪むなら、先に小枝を外す。外せる小枝がなくなったら広げる。
+  // 面がいちばん足りない最後の段だけで使う
+  const SLACK = .003 * (P3[ends[0]*3+1] - P3[ends[1]*3+1]); let slack = SLACK;
+  const weight = v => Q[v*10] + Q[v*10+4] + Q[v*10+7];   // 誤差の式に入れた面の広さの和
   const locked = new Uint32Array(points), near = new Int32Array(32), toll = new Float64Array(32); let round = 0;
   // 点ごとの、いちばん狂わない寄せ先と、その誤差。前の回から周りが変わった点（stale）だけを選び直す
   const best = new Int32Array(points).fill(-1), price = new Float64Array(points), stale = new Uint8Array(points).fill(1);
@@ -94,7 +101,7 @@ function simplifyWood({ index, position: P3, normal, uv, seams, points, material
     link(); if (!round++) rims();
     const list = [];
     for (let a = 0; a < points; a++) {
-      if (start[a] === start[a+1]) continue;
+      if (start[a] === start[a+1] || ends.includes(a)) continue;
       if (!stale[a]) { if (best[a] >= 0) list.push(a); continue; }
       stale[a] = 0;
       // 狂いの小さい候補から順に、寄せてよいかを調べる（調べるほうが重いので、最初に通ったもので決める）
@@ -106,6 +113,7 @@ function simplifyWood({ index, position: P3, normal, uv, seams, points, material
       let low = Infinity, to = -1;
       for (let t = 0; t < Math.min(n, 5); t++) {
         let j = 0; for (let k = 1; k < n; k++) if (toll[k] < toll[j]) j = k;
+        if (toll[j] > slack * slack * (weight(a) + weight(near[j]))) { stale[a] = 1; break; }
         if (allowed(a, near[j])) { low = toll[j]; to = near[j]; break; }
         toll[j] = Infinity;
       }
@@ -138,23 +146,82 @@ function simplifyWood({ index, position: P3, normal, uv, seams, points, material
     const gone = faces - n; faces = n;
     return gone;
   }
-  // 離れた小枝を、小さいものから外す
+  // 小枝を、表面積の小さいものから外す：離れた小枝は丸ごと、つながった枝は切れる所から先
   function prune(goal){
-    const up = Int32Array.from({ length: points }, (_, i) => i), top = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
-    for (let f = 0; f < faces; f++) { const a = top(at(ix[f*3])); up[top(at(ix[f*3+1]))] = a; up[top(at(ix[f*3+2]))] = top(a); }
-    const size = new Map(), many = new Map();
-    for (let f = 0; f < faces; f++) { const r = top(at(ix[f*3])); size.set(r, (size.get(r) || 0) + cross(at(ix[f*3]), at(ix[f*3+1]), at(ix[f*3+2]))); many.set(r, (many.get(r) || 0) + 1); }
-    const order = [...size.keys()].sort((a, b) => size.get(a) - size.get(b)), drop = new Set(); let left = faces;
-    order.pop();   // いちばん大きいもの（幹）は残す
-    for (const r of order) { if (left <= goal) break; drop.add(r); left -= many.get(r); }
+    link();
+    // 辺ごとの、両側の面。3枚以上が使う辺は通れない（-2）
+    const sides = new Map(), key = (p, q) => p < q ? p * points + q : q * points + p, size = new Float64Array(faces);
+    for (let f = 0; f < faces; f++) {
+      const v = [0, 1, 2].map(k => at(ix[f*3+k])); size[f] = cross(...v);
+      for (let k = 0; k < 3; k++) { const e = key(v[k], v[(k+1)%3]), s = sides.get(e); if (!s) sides.set(e, [f, -1]); else if (s[1] === -1) s[1] = f; else s[1] = -2; }
+    }
+    // f から辺づたいに届く面。ring の辺は越えない。most 枚を超えるか、stop に着いたら null
+    const seen = new Uint32Array(faces); let visit = 0;
+    function reach(f, ring, most, stop){
+      const out = [f]; seen[f] = ++visit;
+      for (let i = 0; i < out.length; i++) {
+        if (out.length > most) return null;
+        const v = [0, 1, 2].map(k => at(ix[out[i]*3+k]));
+        for (let k = 0; k < 3; k++) {
+          const e = key(v[k], v[(k+1)%3]); if (ring.includes(e)) continue;
+          for (const g of sides.get(e)) if (g >= 0 && seen[g] !== visit) { if (g === stop) return null; seen[g] = visit; out.push(g); }
+        }
+      }
+      return out;
+    }
+    const copies = p => { const out = new Set(); for (let i = start[p]; i < start[p+1]; i++) out.add(ix[around[i]]); return out; };
+    const parts = [], add = (list, ring) => { if (!list.some(f => [0, 1, 2].some(k => ends.includes(at(ix[f*3+k]))))) parts.push({ list, ring, area: list.reduce((t, f) => t + size[f], 0) }); };
+    // 離れた小枝。いちばん面の多いもの（幹）は残す
+    const done = new Uint8Array(faces), alone = [];
+    for (let f = 0; f < faces; f++) if (!done[f]) { const list = reach(f, [], Infinity, -1); for (const g of list) done[g] = 1; alone.push(list); }
+    const trunk = alone.reduce((p, q) => q.length > p.length ? q : p);
+    for (const list of alone) if (list !== trunk) add(list, null);
+    // つながった枝の切れる所：互いに辺でつながっているのに面がない3点。その先が木から離れるなら、枝先として外せる
+    const MOST = 300, next = new Map();
+    for (const e of sides.keys()) { const p = Math.floor(e / points), q = e % points; for (const [m, n] of [[p, q], [q, p]]) { const l = next.get(m); if (l) l.add(n); else next.set(m, new Set([n])); } }
+    for (const [e, [f, g]] of sides) {
+      const a = Math.floor(e / points), b = e % points; if (g < 0) continue;
+      for (const c of next.get(a)) {
+        if (c < b || !next.get(b).has(c)) continue;   // a < b < c の順に1度だけ調べる
+        const ring = [e, key(b, c), key(c, a)];
+        if ([f, g].some(t => [0, 1, 2].some(k => at(ix[t*3+k]) === c)) || ring.some(t => sides.get(t)[1] < 0)) continue;
+        const one = reach(f, ring, MOST, g), two = reach(g, ring, MOST, f), list = one && two ? (one.length < two.length ? one : two) : one ?? two;
+        if (list && list.length > 1) add(list, ring);
+      }
+    }
+    parts.sort((p, q) => p.area - q.area);
+    const gone = new Uint8Array(faces), keep = new Uint8Array(faces), caps = []; let left = faces;
+    for (const { list, ring } of parts) {
+      if (left <= goal) break;
+      if (list.some(f => gone[f] || keep[f])) continue;
+      if (ring) {
+        const inside = new Set(list), stay = ring.map(e => sides.get(e).find(f => !inside.has(f)));
+        if (stay.some(f => f === undefined || gone[f])) continue;
+        // ふたは、残る側の頂点を使い、残る側の面と逆の順に回す
+        const [p, q, r] = [Math.floor(ring[0] / points), ring[0] % points, ring[1] % points], f = stay[0] * 3, v = [0, 1, 2].map(k => at(ix[f+k]));
+        const turn = v[(v.indexOf(p) + 1) % 3] === q ? [q, p, r] : [p, q, r], [A, B, C] = turn.map(copies);
+        // UVの切れ目をまたぐ点は複製から選べる。樹皮の絵が裏返らず、いちばん伸びない組にする。なければ切らない
+        let cap = null, least = Infinity;
+        for (const a of A) for (const b of B) for (const c of C) { const u = flat(a, b, c); if (u > 1e-9 && u < least) { least = u; cap = [a, b, c]; } }
+        if (!cap) continue;
+        for (const t of stay) keep[t] = 1;
+        for (const n of [p, q, r]) stale[n] = 1;
+        for (const n of [p, q, r]) for (const o of next.get(n)) stale[o] = 1;
+        caps.push([...cap, mat[stay[0]]]); left++;
+      }
+      for (const f of list) gone[f] = 1;
+      left -= list.length;
+    }
     let n = 0;
-    for (let f = 0; f < faces; f++) if (!drop.has(top(at(ix[f*3])))) { ix.copyWithin(n * 3, f * 3, f * 3 + 3); mat[n++] = mat[f]; }
+    for (let f = 0; f < faces; f++) if (!gone[f]) { ix.copyWithin(n * 3, f * 3, f * 3 + 3); mat[n++] = mat[f]; }
+    for (const [a, b, c, m] of caps) { ix.set([a, b, c], n * 3); mat[n++] = m; }
     faces = n;
   }
-  return goals.map(goal => {
+  return goals.map((goal, step) => {
+    slack = step === goals.length - 1 ? SLACK : Infinity;
     // 小枝だけで目標の半分を超えるときは、先に減らしておく（残りは、幹と主枝の丸みに使う）
-    for (let i = 0; i < 60 && faces > goal; i++) {
-      if (pass(goal) < Math.max(8, .004 * faces)) { const before = faces; prune(Math.max(goal, faces * .8)); if (before === faces) break; }
+    for (let i = 0; i < 200 && faces > goal; i++) {
+      if (pass(goal) < Math.max(8, .004 * faces)) { const before = faces; prune(Math.max(goal, faces * .8)); if (before === faces) { if (slack === Infinity) break; slack = Infinity; } }
     }
     const out = new Float32Array(vertices * 3);
     for (let v = 0; v < vertices; v++) { const p = at(v) * 3, l = Math.hypot(N[p], N[p+1], N[p+2]) || 1; for (let k = 0; k < 3; k++) out[v*3+k] = N[p+k] / l; }
