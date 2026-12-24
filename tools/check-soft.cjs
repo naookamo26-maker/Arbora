@@ -9,9 +9,9 @@ const scope={THREE,$,camera,canvas,document:{querySelectorAll:()=>[],createEleme
   scene:new THREE.Scene(),controls:{},innerWidth:800,tcShow:noop,refresh:noop,
   // 履歴は本物（145）を使う。自動保存はしない（スマホ扱い）
   isMobile:()=>true,addEventListener:noop,rootEditor:{close:noop},stopGrowth:noop,treePreview:{end:noop,trunk:noop,live:noop,request:noop},
-  modeler:{base:null,dragging:false,reset:noop,synced:()=>TC.synced(),leave:noop}};
+  tree:null,grownNow:()=>null,modeler:{base:null,dragging:false,reset:noop,synced:()=>TC.synced(),leave:noop}};
 const {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}=new Function(...Object.keys(scope),
-  ['010-params','011-edit-state','012-soft','145-history','155-trunk-curve'].map(read).join('\n')+
+  ['010-params','011-edit-state','041-grown-tree','012-soft','145-history','155-trunk-curve'].map(read).join('\n')+
   '\nfunction schedule(){ editHistory.record(); }\nconst applyTreeChange=schedule;'+
   '\nreturn {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}')( ...Object.values(scope));
 P.trunkCurveMode='guide';
