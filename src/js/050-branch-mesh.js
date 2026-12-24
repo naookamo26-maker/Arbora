@@ -5,6 +5,9 @@ const vnoise1 = (seed, x) => {
   const h = k => { const v = Math.sin((k + seed * 131.7) * 12.9898 + seed * 4.1414) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
   return h(i) * (1 - u) + h(i + 1) * u;
 };
+// 根元からの隔たり。立った幹では地面からの高さと同じ。横へ寝たり、いったん下がったりする幹では、軸の長さで測る。
+// 根元だけに効かせる処理が、地面の近くまで下がった幹の途中にも掛かるのを防ぐ
+const riseOf=(y,along)=>y+Math.max(0,along-1.25*Math.max(0,y));
 // 根を伸ばす向きの手がかり：マツの樹齢の効き、樹冠の荷重、幹から出る主枝の向き。
 // 枝メッシュ（buildBranches）と簡易表示の根（087-skeleton.js の previewRoots）で共有する
 function rootBasis(T, p){
@@ -12,14 +15,15 @@ function rootBasis(T, p){
   const pineAge=p.species==='マツ' ? THREE.MathUtils.smoothstep(p.age,12,64) : 0;
   const load=crownLoad(T,p);
   const supports=[];
-  for(let q=0;q>=0 && T.rad[q]>maxR*0.28;q=T.cont[q]){
+  for(let q=0,along=0;q>=0 && T.rad[q]>maxR*0.28;q=T.cont[q]){
+    if(q) along+=Math.hypot(T.px[q]-T.px[T.par[q]],T.py[q]-T.py[T.par[q]],T.pz[q]-T.pz[T.par[q]]);
     for(const k of T.kids[q]){
       if(k===T.cont[q] || T.rad[k]<maxR*0.1) continue;
       // 最初の節の向きは股で急に変わる。数半径先の荷重方向を使う。
       let j=k;
       while(T.cont[j]>=0 && Math.hypot(T.px[j]-T.px[q],T.py[j]-T.py[q],T.pz[j]-T.pz[q])<6*T.rad[k])j=T.cont[j];
       const angle=pineAge?Math.atan2(T.dz[k],T.dx[k]):Math.atan2(T.pz[j]-T.pz[q],T.px[j]-T.px[q]);
-      supports.push({y:T.py[q],angle,weight:Math.min(1,T.rad[k]/maxR*2)});
+      supports.push({y:riseOf(T.py[q],along),angle,weight:Math.min(1,T.rad[k]/maxR*2)});
     }
   }
   // 地際の水平な輪から斜めの断面に戻す内側には、隆起を加える余地が少ない。
@@ -465,6 +469,8 @@ function buildBranches(T, p, {barkStages=false}={}){
       return pts[k-1].clone().lerp(pts[k], L > 1e-9 ? Math.min(1, Math.max(0, (u - arc[k-1]) / L)) : 0);
     };
     const bendS0 = J ? J.Lb : 0, bendS1 = arc[Math.max(0, pts.length - 2)], tc = new THREE.Vector3(), mU = new THREE.Vector3();
+    // 幹の、輪ごとの根元からの隔たり
+    const ground=FL ? arc[Math.max(0,pts.findIndex(v=>v.y>=0))] : 0, rise=pts.map((v,i)=>s ? v.y : riseOf(v.y,arc[i]-ground));
     let girth = Infinity;   // ケヤキの幹：1つ下の断面の広さ（円に直した半径）
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i-1)], b = pts[Math.min(pts.length-1, i+1)];
@@ -484,16 +490,18 @@ function buildBranches(T, p, {barkStages=false}={}){
       if (turn) { tan.copy(turn); mK = 0; }   // 丸めた角は円弧の接線に垂直な断面にする
       // 太い下幹は節の前後にわたって断面を回す。折れの内側で隣の輪が
       // 追い越すと、根と幹の境に横向きの折り返しができる。
-      if(s===0 && FL?.hasRoots && p.rootSurface==='ground' && pts[i].y<6*maxR && tan.y>0){
+      if(s===0 && FL?.hasRoots && p.rootSurface==='ground' && rise[i]<6*maxR && tan.y>0){
         let lo=i,hi=i;
         while(lo>0 && pts[i].distanceTo(pts[lo])<1.45*maxR) lo--;
         while(hi+1<pts.length && pts[i].distanceTo(pts[hi])<1.45*maxR) hi++;
         const axis=pts[hi].clone().sub(pts[lo]).normalize();
         if(axis.y>0){
-          const h=pts[i].y/maxR;
+          const h=rise[i]/maxR;
           const tilt=THREE.MathUtils.smoothstep(h,.5,5.4);
           axis.set(axis.x*tilt,axis.y,axis.z*tilt).normalize();
-          tan.lerp(axis,1-THREE.MathUtils.smoothstep(h,4,6)).normalize();
+          // 寝た幹の断面まで水平に近づけると、幹が板のようにつぶれる。根元から離れたら、幹の向きに従わせる
+          const lying=THREE.MathUtils.smoothstep(h,1,3)*(1-THREE.MathUtils.smoothstep(tan.y,.35,.7));
+          tan.lerp(axis,(1-THREE.MathUtils.smoothstep(h,4,6))*(1-lying)).normalize();
           mK=0;
         }
       }
@@ -560,7 +568,7 @@ function buildBranches(T, p, {barkStages=false}={}){
         const nx = N.x*c + B.x*sn, ny = N.y*c + B.y*sn, nz = N.z*c + B.z*sn;
         let rr = rs[i];
         if (FL) {
-          const y = Math.max(0, pts[i].y), e = Math.exp(-y / (FL.h * 0.42)), e2 = Math.exp(-y / (FL.h * 0.45));
+          const y = Math.max(0, rise[i]), e = Math.exp(-y / (FL.h * 0.42)), e2 = Math.exp(-y / (FL.h * 0.45));
           let L = 0;
           for (const o of FL.lob) { const cth = Math.cos(th - o.a); if (cth > 0) L += o.m * Math.pow(cth, o.w); }
           // 根を表示するときは、張り出し（簡易的な根の表現）は付けず、根元をなめらかに少し太らせるだけにする。
@@ -598,7 +606,7 @@ function buildBranches(T, p, {barkStages=false}={}){
           const angle=Math.atan2(nz,nx);
           let support=0;
           for(const limb of supports){
-            const d=(limb.y-pts[i].y)/maxR;
+            const d=(limb.y-rise[i])/maxR;
             if(!pineAge){
               // 枝下の張り出しを主根の稜へつなぐ。付け根を過ぎたら急に切らず股まで減衰。
               if(d< -1.4 || d>7) continue;
@@ -611,7 +619,7 @@ function buildBranches(T, p, {barkStages=false}={}){
             }
             if(d<0) continue;
             if(limb.toRoot!=null && limb.y<maxR*11){
-              const u=THREE.MathUtils.smoothstep(pts[i].y,0,limb.y);
+              const u=THREE.MathUtils.smoothstep(rise[i],0,limb.y);
               const dir=limb.angle+(1-u)*limb.toRoot;
               const rib=Math.max(0,Math.cos(angle-dir))**9;
               support=Math.max(support,limb.weight*rib*(.83*(1-.72*u)+.49*pineSupport*(1-u*u)));
@@ -622,7 +630,7 @@ function buildBranches(T, p, {barkStages=false}={}){
           }
           const ridge=0.065*Math.cos(2*(angle-twist))+0.041*Math.cos(3*angle-twist)
             +0.034*Math.cos(5*angle-2*twist);
-          if(!pineAge) rr+=.42*support*rs[i]*THREE.MathUtils.smoothstep(pts[i].y,0,2*maxR);
+          if(!pineAge) rr+=.42*support*rs[i]*THREE.MathUtils.smoothstep(rise[i],0,2*maxR);
           rr*=1+ageWood*(ridge+0.21*support+0.13*Math.exp(-pts[i].y*0.72));
         }
         // 接合部の共有頂点を保ち、主枝の下側へ稜線を引き継ぐ。
@@ -740,7 +748,7 @@ function buildBranches(T, p, {barkStages=false}={}){
     }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
-      trunkGrid = {pts, rs, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
+      trunkGrid = {pts, rs, rise, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
       if(p.species==='サクラ' && p.age>26 && barkAges && p.barkRelief!==0)
         trunkGrid.peel={seed:p.seed,age:p.age};
       if(p.species==='ケヤキ') trunkGrid.slim=true;   // 分かれ目の下を太らせず、扇の柄のようにすぼめる（052 の slimStem）

@@ -308,7 +308,7 @@ function trunkJunctions(pos, nor, idx, trunk, children, channels){
   stats.extruded=0;
   if(trunk.collar){
     const {top,bottom,sectors}=trunk.collar;
-    for(let i=bottom-1;i<=trunk.last && trunk.pts[i].y<6*trunk.rs[0];i++)
+    for(let i=bottom-1;i<=trunk.last && trunk.rise[i]<6*trunk.rs[0];i++)
       for(let j=0;j<trunk.seg;j++) blend.add(trunk.at(i,j));
     for(const {col} of sectors)
       for(let i=bottom;i<top;i++) for(let j=col-2;j<col+2;j++) trunk.cuts.add(trunk.at(i,j));

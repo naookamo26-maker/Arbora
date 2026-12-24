@@ -145,7 +145,7 @@ function formRootCollar(grid,roots,pos,R,strength,load){
   const a0=Math.atan2(pos[3*at(top,0)+2],pos[3*at(top,0)]);
   const sectors=rootSectors(roots,seg,a0,R);
   if(!sectors.length) return;
-  const end=pts.findIndex(p=>p.y>=4.5*R);
+  const end=grid.rise.findIndex(h=>h>=4.5*R);   // 高さではなく、幹に沿った隔たり（050 の riseOf）で測る
   const head=pts[end];
   const length=head ? Math.hypot(head.x,head.z) : 0;
   const lean=smooth(length/R,.4,3.2);
@@ -167,14 +167,21 @@ function formRootCollar(grid,roots,pos,R,strength,load){
     s.shoulder={power:.55+.3*size+.25*s.root.load,width:.235+.085*size};
   }
   const cedar=(grid.cedarFoot||0)*smooth(R,.08,.24);
+  // 断面を水平へ寄せるのは、幹が立っている所だけ。横へ寝た所まで寄せると、幹がつぶれる
+  const upright=pts.map((p,i)=>{
+    let a=i, b=i;
+    while(a>top && p.distanceTo(pts[a])<R) a--;
+    while(b<pts.length-1 && p.distanceTo(pts[b])<R) b++;
+    return Math.max(smooth((pts[b].y-pts[a].y)/(pts[b].distanceTo(pts[a]) || 1),.1,.6),1-smooth(grid.rise[i]/R,1,3));
+  });
   for(let j=0;j<seg;j++){
     for(let i=bottom-1;i<pts.length-1;i++){
       // 地際に集中した断面を、傾斜した幹の軸に沿って配分し直す。
       const t=head && i<=end ? Math.max(0,(i-top)/(end-top)) : 1;
       const h=i<top ? .14*(i-top) : t<1 ? t*head.y/R : pts[i].y/R;
-      if(h>=6) break;
+      const d=i<top ? 0 : (t<1 ? t*grid.rise[end] : grid.rise[i])/R;
+      if(d>=6) break;
       const v=3*at(i,j);
-      const d=Math.max(0,h);
       // 地際では、主根の列をその根が伸びる向きへ寄せる。上では等間隔に戻す。
       const swing=1-smooth(d,.6,4), direction=k=>a0-2*Math.PI*k/seg-swing*turned[k];
       const angle=direction(j), x=Math.cos(angle), z=Math.sin(angle);
@@ -209,7 +216,7 @@ function formRootCollar(grid,roots,pos,R,strength,load){
       }
       // スギの裾は根ごとの稜が低く、全周がなだらかに広がって土に入る（写真）。
       ridge*=1-.45*cedar; rib*=1-.45*cedar;
-      const fade=1-smooth(d,1.45,5.8);
+      const fade=(1-smooth(d,1.45,5.8))*upright[i];
       const scale=smooth(i,0,bottom+1);
       const extra=(grid.pineMaturity||0)*(.32-.22*smooth(d,0,5))+cedar*.78*Math.exp(-d/.75);
       const radius=scale*(1+extra+.16*(load?.support(x,z)??0)+strength*(.28/(1+.85*d)));
@@ -274,7 +281,8 @@ function fluteTrunk(trunk,grids,pos,vertices){
       ribs.push({a:wrap(a),power:.5+.25*vary(a),width:.16,top:2.3+1.8*vary(a+1)});
     }
   }
-  const axis=trunk.pts.filter(q=>q.y>=0 && q.y<10*R);
+  // 寝た幹では、下り始める手前まで
+  const axis=trunk.pts.filter((q,i,a)=>q.y>=0 && trunk.rise[i]<10*R && !a.some((o,k)=>k<i && o.y>q.y+.02*R));
   if(axis.length<2) return null;
   const center=y=>{
     let i=1;
