@@ -111,7 +111,10 @@ const lodView = (() => {
       if (!lodWood.ready || lodSettings.value.card && !impostor.ready) { prepare(); name('LODモデルを作っています'); tell('LODモデルを作っています'); return; }
       set = { trunk, leaves: P.leaves && leaves, key, shape: 0, steps: [], meshes: lodSettings.steps().map(s => s.tris || s.card ? null : []) };
     }
-    if (set.shape !== lodSettings.value.shape) { set.shape = leafView.level = lodSettings.value.shape; set.counts = countsOf(); shadowDirty = true; }
+    if (set.shape !== lodSettings.value.shape) { set.shape = lodSettings.value.shape; set.counts = countsOf(); shadowDirty = true;
+      // スマホのGPUは、三角形が多すぎると表示が壊れる（112）。LOD0 の葉・花だけ軽い形で映し、数は書き出す形のまま出す
+      set.light = isMobile() && !lodSettings.value.steps[0].tris && set.counts[0].canopy > lodBudget(); leafView.level = set.light ? 3 : set.shape;
+    }
     set.steps = lodSettings.steps();
     level = state.mode === LOD_AUTO ? byDistance() : Math.min(state.mode, set.steps.length - 1);
     if (!set.meshes[level]) { set.meshes[level] = meshesOf(level); scene.add(...set.meshes[level]); }
@@ -120,7 +123,7 @@ const lodView = (() => {
       shown = level; shadowDirty = true; invalidate();
     }
     hideTree(set.meshes[level].length > 0); name(set.steps[level].name, Math.round(set.counts[level].all));
-    tell('いまは ' + set.steps[level].name + ' を表示しています。ゲームでは約' + metres(lodSettings.distanceAt(share())) + ' m 離れた大きさです。');
+    tell('いまは ' + set.steps[level].name + ' を表示しています。ゲームでは約' + metres(lodSettings.distanceAt(share())) + ' m 離れた大きさです。' + (level === 0 && set.light ? 'スマホでは重すぎるので、葉・花は軽い形で映しています。' : ''));
   }
   // 段ごとの設定の表。数を確定するたびに作り直さず、値だけを入れ直す（入力中の欄から出ないように）
   function settings(parent){
@@ -150,7 +153,7 @@ const lodView = (() => {
     ctls.push(K.select(parent, count, 'n', { label: 'LODの段の数', options: Object.fromEntries(Array.from({ length: LOD_MAX }, (_, i) => [i ? (i + 1) + '段（LOD0〜' + i + '）' : '1段（LOD0だけ）', i + 1])) }),
       K.toggle(parent, value, 'card', { label: '最後にインポスターを使う', onChange: () => lodSettings.done() }));
     parent.append(grid);
-    const shapeCtl = K.select(parent, value, 'shape', { label: 'LOD0の葉・花', options: { '標準': 3, '細かい（ポリゴンは約2倍）': 2 }, onChange: () => lodSettings.done() }); ctls.push(shapeCtl);
+    const shapeCtl = K.select(parent, value, 'shape', { label: 'LOD0の葉・花', options: { '近景の形（標準）': 2, '軽い形（約半分のポリゴン）': 3 }, onChange: () => lodSettings.done() }); ctls.push(shapeCtl);
     parent.append(K.el('p', { className: 'hint', textContent: '距離は、縦の画角' + LOD_FOV + '°のゲームのカメラで測った目安です。LOD0のポリゴン数は、空にすると元の木のままです。設定はFBXの「ゲーム用」の書き出しにも使い、次に開いたときも残ります。' }));
     const back = K.button(parent, 'LODの設定を標準に戻す', () => lodSettings.reset());
     lodSettings.onChange = () => { document.activeElement?.closest?.('.lodset') && document.activeElement.blur(); paint(); invalidate(); };

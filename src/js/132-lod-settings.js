@@ -10,7 +10,7 @@ const LOD_STANDARD = [
 const lodSettings = (() => {
   const KEY = 'arbora.lod.v1', standard = count => LOD_STANDARD.slice(0, count).map(s => ({ tris: s.tris, from: null }));
   // steps：段ごとの { tris, from }。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。shape：LOD0 の葉・花の形（110 の段の番号）
-  const value = { steps: standard(4), card: true, cardFrom: null, shape: 3 };
+  const value = { steps: standard(4), card: true, cardFrom: null, shape: 2 };
   let ls = null, doc = null, timer = 0, changed = () => {}, touched = false;
   let tall = 10, about = null;
   const height = () => { if (tree && about !== tree) { about = tree; tall = tree.py.reduce((m, y) => Math.max(m, y), .5); } return tall; };
@@ -40,7 +40,7 @@ const lodSettings = (() => {
     try {
       const v = JSON.parse(saved), number = (x, low, high) => x === null || Number.isFinite(x) && x >= low && x <= high;
       if (!(Array.isArray(v?.steps) && v.steps.length >= 1 && v.steps.length <= LOD_MAX && v.steps.every((s, i) => number(s.tris, 100, 1e7) && (s.tris !== null || !i) && number(s.from, 0, LOD_FAR)) && number(v.cardFrom, 0, LOD_FAR))) return false;
-      Object.assign(value, { steps: v.steps.map(({ tris, from }) => ({ tris, from })), card: !!v.card, cardFrom: v.cardFrom, shape: v.shape === 2 ? 2 : 3 });
+      Object.assign(value, { steps: v.steps.map(({ tris, from }) => ({ tris, from })), card: !!v.card, cardFrom: v.cardFrom, shape: v.shape === 3 ? 3 : 2 });
       return true;
     } catch (e) { return false; }
   }
@@ -85,7 +85,7 @@ const lodSettings = (() => {
   return {
     value, height, steps, starts, distanceAt, screenAt, setTris, setFrom, setCount, done,
     set onChange(f){ changed = f; },
-    reset(){ Object.assign(value, { steps: standard(4), card: true, cardFrom: null, shape: 3 }); done(); },
-    get standard(){ return text() === JSON.stringify({ steps: standard(4), card: true, cardFrom: null, shape: 3 }); },
+    reset(){ Object.assign(value, { steps: standard(4), card: true, cardFrom: null, shape: 2 }); done(); },
+    get standard(){ return text() === JSON.stringify({ steps: standard(4), card: true, cardFrom: null, shape: 2 }); },
   };
 })();
