@@ -151,26 +151,35 @@ const lodView = (() => {
       rows.forEach((r, i) => {
         for (const [e, text] of [[r.tris, r.tris && (value.steps[i].tris?.toLocaleString('ja-JP') ?? '')], [r.from, String(metres(starts[i]))]]) if (e && e !== document.activeElement && e.value !== text) e.value = text;
       });
+      for (const c of cardCtls) c.show(value.card);
+      cardNote.hidden = !value.card; cardNote.textContent = 'インポスターは、撮影の数が多いほど回り込んだときに滑らかで、1方向の絵が大きいほど細かく映ります。今は1方向が' + cardLook().cell + '×' + cardLook().cell + '画素、メモリは木1種類で約' + cardMemory(value.cardSize) + '（圧縮時）です。';
+      if (cardSizes) { const n = value.cardSize; cardSizes.textContent = value.card ? 'インポスターは板1枚に、' + n + '×' + n + 'の画像を1枚と、' + n / 2 + '×' + n / 2 + 'の画像を2枚使います。' : ''; }
       ctls.forEach(c => c.update()); shapeCtl.show(value.steps[0].tris === null && P.leaves); back.show(!lodSettings.standard);
     }
     const pickCtl = ctls[1];
     ctls.push(K.select(parent, count, 'n', { label: 'LODの段の数', options: Object.fromEntries(Array.from({ length: LOD_MAX }, (_, i) => [i ? (i + 1) + '段（LOD0〜' + i + '）' : '1段（LOD0だけ）', i + 1])) }),
       K.toggle(parent, value, 'card', { label: '最後にインポスターを使う', onChange: () => lodSettings.done() }));
     parent.append(grid);
+    // スマホでは、4096 はメモリに収まらないことがあるので選べない
+    const sizes = CARD_SIZES.filter(n => n <= 2048 || !isMobile() || n === value.cardSize);
+    const cardCtls = [K.select(parent, value, 'cardGrid', { label: '撮影の数', options: Object.fromEntries(CARD_GRIDS.map(n => [n * n + '方向' + (n === 16 ? '（標準）' : ''), n])), onChange: () => lodSettings.done() }),
+      K.select(parent, value, 'cardSize', { label: '画像の大きさ', options: Object.fromEntries(sizes.map(n => [n + '×' + n + (n === 2048 ? '（標準）' : ''), n])), onChange: () => lodSettings.done() })];
+    const cardNote = K.el('p', { className: 'hint' }); parent.append(cardNote); ctls.push(...cardCtls);
     const shapeCtl = K.select(parent, value, 'shape', { label: 'LOD0の葉・花', options: { '近景の形（標準）': 2, '軽い形（約半分のポリゴン）': 3 }, onChange: () => lodSettings.done() }); ctls.push(shapeCtl);
     parent.append(K.el('p', { className: 'hint', textContent: '距離は、縦の画角' + LOD_FOV + '°のゲームのカメラで測った目安です。LOD0のポリゴン数は、空にすると減らしません。設定はFBXの「ゲーム用」の書き出しにも使い、次に開いたときも残ります。' }));
     const back = K.button(parent, 'LODの設定を標準に戻す', () => lodSettings.reset());
     lodSettings.onChange = () => { document.activeElement?.closest?.('.lodset') && document.activeElement.blur(); paint(); invalidate(); };
     return paint;
   }
-  let paint = () => {}, painted = '';
+  let paint = () => {}, painted = '', cardSizes = null;
   function mount(parent){
     ctls = [K.toggle(parent, state, 'auto', { label: '距離によって自動的にLODを切り替える', onChange: () => invalidate() }),
       K.select(parent, state, 'pick', { label: '表示するLOD', options: {}, onChange: () => invalidate() })];
     status = K.el('p', { className: 'hint' }); parent.append(status);
     paint = settings(parent);
     table = K.el('table', { className: 'lodsteps' }); wait = K.el('p', { className: 'hint', textContent: 'LODモデルを作っています' });
-    $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。距離は、環境タブの「LOD」で変えられます。インポスターは板1枚に、2048×2048の画像を1枚と、1024×1024の画像を2枚使います。' }));
+    $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。距離は、環境タブの「LOD」で変えられます。' }), cardSizes = K.el('p', { className: 'hint' }));
+    paint();
   }
   return { set full(n){ full = n; }, update, pause, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
 })();
