@@ -271,8 +271,8 @@ function buildBranches(T, p, {barkStages=false}={}){
           // 桜では、親が節で折れている分だけ付け根を深く沈める。前後の節の平均の軸に沿わせるので、折れが大きいと付け根の輪が親の面の外へ出て枝が浮く
           const bent = p.species==='サクラ' && nx !== parent && pv !== parent ? V(parent).sub(V(pv)).angleTo(V(nx).sub(V(parent))) : 0;
           const L01 = pts[0].distanceTo(pts[1]);
-          // 親の面からわずかに出るだけの折れた短枝も、親がならされて細くなると浮くので、深く沈める
-          const stub = p.species==='サクラ' && L01 < 2 * Rt ? .2 * Ri : 0;
+          // 太い親は面をならすときに細くなって、付いた枝が浮くことがあるので、少し深く沈める。親の面からわずかに出るだけの折れた短枝は、もっと深くする
+          const stub = p.species==='サクラ' ? (L01 < 2 * Rt ? .2 : .15 * THREE.MathUtils.smoothstep(Rt, .05, .1)) * Ri : 0;
           const sink = Math.min(Ri * .45, stub + 1.4 * rbase * Math.tan(Math.min(1.2, bent) / 2)), Re = Ri - sink;
           const t0 = Re / Math.sqrt(A);
           // 親の実際の太さは節の上下で変わる（分かれ目の上では急に細い）。付け根の輪は、その高さでの親の太さの円柱に沿わせる
