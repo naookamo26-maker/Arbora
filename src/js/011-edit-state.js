@@ -1,4 +1,4 @@
-/* 手描きは樹種ごとに保持。従来の編集画面と derive の入力は P のままにする。 */
+/* 手で編集した形は樹種ごとに保持。編集画面と derive の入力は P のままにする。編集は1本の木（シード）のもので、別のシードには引き継がない（145） */
 const treeProject = (() => {
   const empty = () => ({
     rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
@@ -56,13 +56,13 @@ const treeProject = (() => {
   function limbList(list){
     check(Array.isArray(list) && list.length<=256);
     const seen=new Set();
-    return list.map(({seed,id,seat,turn,hold,points,length,thick,foot=1})=>{
+    return list.map(({seed,id,seat,turn,hold,points,length,thick,foot=1,leaf=1,twig=1})=>{
       check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(id) && id>=0);
       check(!seen.has(seed+'-'+id)); seen.add(seed+'-'+id);
-      check((seat===null || address(seat)) && range(turn,-180,180) && typeof hold==='boolean' && range(length,.4,1.8) && range(thick,.4,2.5) && range(foot,...POINT_THICK));
+      check((seat===null || address(seat)) && range(turn,-180,180) && typeof hold==='boolean' && range(length,.4,1.8) && range(thick,.4,2.5) && range(foot,...POINT_THICK) && range(leaf,0,2) && range(twig,0,1));
       check(Array.isArray(points) && points.length>0 && points.length<=LIMB_POINTS && points.at(-1)?.at===1);
       check(points.every((q,k)=>typeof q?.pin==='boolean' && range(q.thick,...POINT_THICK) && range(q.sharp,0,1) && Number.isFinite(q.at) && q.at>=(k ? points[k-1].at : 0)+LIMB_GAP-1e-3));
-      return {seed,id,seat:seat && seat.slice(),turn,hold,points:points.map(({at,move,thick,sharp,pin})=>({at,move:triple(move,3),thick,sharp,pin})),length,thick,foot};
+      return {seed,id,seat:seat && seat.slice(),turn,hold,points:points.map(({at,move,thick,sharp,pin})=>({at,move:triple(move,3),thick,sharp,pin})),length,thick,foot,leaf,twig};
     });
   }
   function addList(list){
@@ -152,5 +152,11 @@ const treeProject = (() => {
     // 保存していない値（根の本数・葉と樹皮の色など）は樹種の標準で決まる。前の樹種の値を残さない
     Object.assign(P,speciesDefaults(d.base.species),d.base);
   }
-  return {save,restore,snapshot,load,clear(){ layers.set(P.species,empty()); }};
+  // 編集で形が変わっているか。パスを開いただけ（作った時の形のまま）は数えない
+  const edited=()=>[P.limbEdits,P.branchAdds,P.branchCuts,P.crownEdits,P.rootEdits,P.trunkPins].some(a=>a.length) || !!P.trunkProfile || !!P.woodSculpt ||
+    P.trunkCurveMode!=='bend' || JSON.stringify(P.trunkCurve)!==JSON.stringify(P.trunkCurveRest);
+  // いまの木だけの値の文字列：造形の編集と、手で決めた幹の傾き・向き（自動ならシードが決める）。別のシードには引き継がない（145・165）
+  const lean=from=>Object.fromEntries(autoKeys.map(k=>[k,from[k] ?? null]));
+  const edits=()=>JSON.stringify({...(edited() ? layers.get(P.species) : empty()),...lean(P)}), putEdits=text=>{ Object.assign(P,JSON.parse(text)); };
+  return {save,restore,snapshot,load,edits,edited,putEdits,NO_EDITS:JSON.stringify({...empty(),...lean({})}),clear(){ layers.set(P.species,empty()); }};
 })();

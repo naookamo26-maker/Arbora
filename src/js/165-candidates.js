@@ -5,13 +5,15 @@
    絵は、先に全部を粗く（年ごとの形の履歴を省いて）出し、そのあと1枚ずつ仕上げる。仕上げた骨格は絵と一緒に受け取っておき、
    選んだときに本体（130 の rebuild）がそのまま使う。選んだ候補の仕上げがまだなら、それを先に作る。
    Worker は 131 の startMeshWorker で起動する（枝メッシュ・簡易表示とは別の Worker）。使えないときはこのスレッドで1つずつ作る。
+   候補には造形の編集と手で決めた幹の傾きを引き継がず（011 の NO_EDITS）、樹種・樹齢・ほかのスライダーの値だけを同じにする。編集した木から開いたときは、その木の絵にだけ編集を残し、
+   選び直すと編集ごと戻る（ほかの候補を選んだあとに編集した木も同じ）。
    選ぶと editHistory.changeSeed（145）でシードを変える。戻すで元のシードに戻せる。
    PC では画面の左に開いたままの窓にし（3Dビューはその右に縮める）、選んでも閉じない。いまのシードの絵に枠を付け、
    見比べながら選び直せる。シード以外の設定が変わったら、同じシードの並びで描き直す。
    スマホは同じ挙動で、3Dビューの上に横に並べる窓にする（3Dビューはその下に縮める）。 */
 const candidates = (() => {
   const COUNT = () => isMobile() ? 6 : 8;   // いまの木を含めた数
-  let box = null, grid = null, tiles = [], run = 0, phone = false, key = '', workers = [], starting = null, queue = [], busyN = 0, scale = null;
+  let box = null, grid = null, tiles = [], run = 0, phone = false, key = '', species = '', workers = [], starting = null, queue = [], busyN = 0, scale = null;
   const blooming = () => P.species === 'サクラ' && P.blossom;
 
   /* ---------- 骨格を作る ---------- */
@@ -56,11 +58,11 @@ const candidates = (() => {
     }, 0));
   }
   function request(tile){
-    tile.edits = editsOf(tile.seed);
-    queue.push({ id: ++jobId, run, tile, p: { ...P, seed: tile.seed }, leaf: P.leaves, rough: true });
+    tile.drawn = tile.edits; tile.tree = null; tile.settled = false;
+    queue.push({ id: ++jobId, run, tile, edits: tile.edits, p: { ...P, ...JSON.parse(tile.edits), seed: tile.seed }, leaf: P.leaves, rough: tile.edits === treeProject.NO_EDITS });   // 編集は年ごとの履歴がないと形がずれるので、編集した木は粗い絵を飛ばす
   }
   function done(j, d, x){
-    if (j.run !== run) return;
+    if (j.run !== run || j.edits !== j.tile.drawn) return;   // 編集して描き直したら、前の依頼の結果は使わない
     const t = j.tile;
     if (d.last === 'later') {   // 粗い絵。仕上げは全部の粗い絵のあと（選ばれた候補だけは先）
       const fine = { ...j, id: ++jobId, rough: false, on: x };
@@ -83,7 +85,7 @@ const candidates = (() => {
   async function skeleton(){
     if (!box || box.hidden || keyOf() !== key) return null;
     const t = tiles.find(t => t.seed === P.seed), mine = run;
-    if (!t || !workers.length || t.edits !== editsOf(P.seed)) return null;
+    if (!t || !workers.length || t.drawn !== treeProject.edits()) return null;
     if (!t.settled) {
       const k = queue.findIndex(j => j.tile === t);
       if (k > 0) queue.unshift(queue.splice(k, 1)[0]);
@@ -143,22 +145,20 @@ const candidates = (() => {
   }
 
   /* ---------- 画面 ---------- */
-  function tile(seed, now){
+  function tile(seed, now, edits){
     const canvas = K.el('canvas', { className: 'cand-pic' });
     const note = K.el('span', { className: 'cand-seed', textContent: 'シード ' + seed + (now ? '（開いたとき）' : '') });
     const size = K.el('span', { className: 'cand-size', textContent: '作成中…' });
     const b = K.el('button', { type: 'button', className: 'cand', title: 'この木にする' }, canvas, note, size);
-    const t = { seed, now, canvas, note, size, el: b, data: null };
+    const t = { seed, now, edits, canvas, note, size, el: b, data: null };
     b.onclick = () => pick(t);
     return t;
   }
   function status(){
     box.querySelector('.cand-status').textContent = busyN > 0 ? '候補を作っています…（残り ' + busyN + '）' : tiles.every(t=>!t.data) ? '候補を作れませんでした。「別の候補」で再試行できます。' : '絵を押すとその木にします。戻す（↶）で元に戻せます';
   }
-  // シード以外の設定（樹種・樹齢・形の値・編集）。変わったら候補を描き直す
-  // 主枝と塊の編集はそのシードだけのものなので、編集のたびに全部を描き直さない
-  const keyOf = () => JSON.stringify({ ...P, seed: 0, limbEdits: 0, branchAdds: 0, branchCuts: 0, crownEdits: 0 });
-  const editsOf = seed => JSON.stringify([P.limbEdits.filter(e => e.seed === seed), P.branchAdds.filter(e => e.seed === seed), P.branchCuts.filter(e => e.seed === seed), P.crownEdits.filter(e => e.seed === seed)]);
+  // シード以外の設定（樹種・樹齢・形の値）。変わったら候補を描き直す。造形の編集と幹の傾きはその木だけのものなので含めない
+  const keyOf = () => JSON.stringify({ ...P, ...JSON.parse(treeProject.NO_EDITS), seed: 0 });
   // いまのシードの絵に枠を付ける
   function mark(){ for (const t of tiles) t.el.classList.toggle('now', t.seed === P.seed); }
   // 作りかけの依頼を捨てる。骨格を待っている本体には、自分で作ってもらう
@@ -172,7 +172,9 @@ const candidates = (() => {
       seeds = [P.seed];
       while (seeds.length < COUNT()) { const s = 1 + Math.floor(Math.random() * 9998); if (!seen.has(s)) { seen.add(s); seeds.push(s); } }
     }
-    tiles = seeds.map((s, i) => tile(s, i === 0));
+    const had = new Map(keep && species === P.species ? tiles.map(t => [t.seed, t.edits]) : []).set(P.seed, treeProject.edits());
+    species = P.species;
+    tiles = seeds.map((s, i) => tile(s, i === 0, had.get(s) ?? treeProject.NO_EDITS));
     mark();
     grid.append(...tiles.map(t => t.el));
     for (const t of tiles) { request(t); busyN++; }
@@ -215,8 +217,12 @@ const candidates = (() => {
     $('cands').classList.remove('on');
     document.documentElement.classList.remove('cands-open'); requestAnimationFrame(() => resize());
   }
-  async function pick(t){
-    if (t.seed !== P.seed) await editHistory.changeSeed(t.seed);
+  function pick(t){
+    if (t.seed === P.seed) return;
+    // 離れる木の編集を控える。絵を作ったあとに編集していたら、その木だけ描き直す
+    const from = tiles.find(t => t.seed === P.seed);
+    if (from) { from.edits = treeProject.edits(); if (from.edits !== from.drawn) { if (from.data) busyN++; from.data = null; request(from); status(); pump(); } }
+    editHistory.changeSeed(t.seed, t.edits);
     mark();
   }
   // 木を作り直すたび（130 の schedule）。シードが変わったら枠を移し、ほかの設定が変わったら同じシードで描き直す

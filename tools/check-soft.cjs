@@ -10,10 +10,10 @@ const scope={THREE,$,camera,canvas,document:{querySelectorAll:()=>[],createEleme
   // 履歴は本物（145）を使う。自動保存はしない（スマホ扱い）
   isMobile:()=>true,addEventListener:noop,rootEditor:{close:noop},stopGrowth:noop,treePreview:{end:noop,trunk:noop,live:noop,request:noop},
   modeler:{base:null,dragging:false,reset:noop,synced:()=>TC.synced(),leave:noop}};
-const {P,TC,treeProject,trunkWeights,editHistory}=new Function(...Object.keys(scope),
+const {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}=new Function(...Object.keys(scope),
   ['010-params','011-edit-state','012-soft','145-history','155-trunk-curve'].map(read).join('\n')+
-  '\nfunction schedule(){ editHistory.record(); }'+
-  '\nreturn {P,TC,treeProject,trunkWeights,editHistory}')( ...Object.values(scope));
+  '\nfunction schedule(){ editHistory.record(); }\nconst applyTreeChange=schedule;'+
+  '\nreturn {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}')( ...Object.values(scope));
 P.trunkCurveMode='guide';
 P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,4,0],[0,6,0],[0,8,0]];
 assert.deepEqual(trunkWeights(P.trunkCurve,2,.5),[0,.5,1,.5,0]);
@@ -91,6 +91,25 @@ console.log('固定・複数選択 OK');
   $('redo').onclick(); editHistory.forward();
   assert.equal(treeProject.save(),moved);
   console.log('パネルと画面上の履歴の一本化 OK');
+}
+{ // シードを変えたら造形の編集はすべて外れ、樹齢と形の値は残る。戻すと編集ごと戻る
+  TC.close();
+  const seed=P.seed, bare=JSON.parse(treeProject.NO_EDITS);
+  P.age=33; P.heightScale=1.2; P.trunkLean=40; P.trunkLeanDir=180; P.trunkPins=[1]; P.trunkProfile=P.trunkCurve.map((q,i)=>[i ? 20 : 0,0,0]);
+  P.limbEdits=[{seed,id:3}]; P.branchAdds=[{seed,no:1}]; P.branchCuts=[{seed,cuts:[]}]; P.crownEdits=[{seed,key:1}]; P.rootEdits=[{seed,slot:1}]; P.woodSculpt={seed,age:33,strokes:[]};
+  editHistory.record();
+  const edited=treeProject.snapshot(), edits=treeProject.edits();
+  assert.ok(treeProject.edited());
+  const clean=()=>{ for(const k of Object.keys(bare)) assert.deepEqual(P[k],bare[k],k); assert.ok(!treeProject.edited()); assert.equal(P.age,33); assert.equal(P.heightScale,1.2); };
+  editHistory.changeSeed(seed+1); assert.equal(P.seed,seed+1); clean();
+  editHistory.back(); assert.equal(treeProject.snapshot(),edited);
+  P.seed=seed+2; editHistory.changeSeed(seed+2); clean();   // スライダー・数値の入力（値はもう入っている）
+  editHistory.changeSeed(seed,edits); assert.equal(treeProject.snapshot(),edited);   // 候補から編集した木へ戻る
+  // 別の樹種を見て戻る：初期値のシードになるので、別のシードの編集は掛けない
+  const visit=k=>{ P.species=k; Object.assign(P,speciesDefaults(k)); editHistory.speciesChanged(); };
+  const home=P.species; visit('ケヤキ'); visit(home);
+  assert.equal(treeProject.edited(),P.seed===seed);
+  console.log('シードを変えたら造形をリセット OK');
 }
 const adjust=new Function(read('012-soft')+'\nreturn adjustTrunkBend')();
 const curve=[[0,0,0],[1,2,0],[0,4,0],[0,8,0]];
