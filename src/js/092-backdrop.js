@@ -8,17 +8,17 @@ const backdrop = (() => {
      key：主光源の向き・色・強さ・広がり（度）。radiance(d)：向き d から来る光（主光源を除く。「光の強さ」を掛ける前の値）。
      trans・bounce：静止画で、光の側から花や葉を透ける量と、枝葉の中で散った光（174）を足す量。
      studio は写真のスタジオのように、光の向きをカメラに合わせる */
-  const EXPOSURE = 1.25, FLOOR = color(0.41, 0.39, 0.36);   // 床の反射率
+  const EXPOSURE = 1.35, FLOOR = color(0.41, 0.39, 0.36);   // 床の反射率
   const SETUPS = {
     studio(view){
       const right = V().crossVectors(UP, view), rim = V().addScaledVector(right, 0.9).addScaledVector(UP, 0.35).addScaledVector(view, -0.5).normalize();
       return {
         trans: 0.25, bounce: 0.7,
-        key: { dir: V().addScaledVector(right, -0.8).addScaledVector(UP, 1).addScaledVector(view, 0.6).normalize(), color: color(1, 0.92, 0.8), intensity: 4.3, spread: 18 },
+        key: { dir: V().addScaledVector(right, -0.8).addScaledVector(UP, 1).addScaledVector(view, 0.6).normalize(), color: color(1, 0.92, 0.8), intensity: 4.7, spread: 18 },
         radiance(d){
-          // 水平に近い向きには、床から続く明るい壁がある。幹はこの光を横から受ける
-          const top = 0.22 + 0.2 * d.y, low = 0.55 * Math.exp(-5 * Math.max(0, d.y)), cool = 1.5 * Math.exp(5 * (d.dot(rim) - 1));
-          return d.y < 0 ? [0.55, 0.52, 0.47] : [top + low + 0.62 * cool, top * 1.03 + low * 0.95 + 0.8 * cool, top * 1.08 + low * 0.87 + cool];
+          // 水平に近い向きには、床から続く明るい壁がある。幹はこの光を横から受ける（強すぎると、幹の下側の陰が消えて平たく見える）
+          const top = 0.22 + 0.2 * d.y, low = 0.36 * Math.exp(-5 * Math.max(0, d.y)), cool = 1.5 * Math.exp(5 * (d.dot(rim) - 1));
+          return d.y < 0 ? [0.38, 0.36, 0.32] : [top + low + 0.62 * cool, top * 1.03 + low * 0.95 + 0.8 * cool, top * 1.08 + low * 0.87 + cool];
         },
       };
     },
