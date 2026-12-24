@@ -78,10 +78,10 @@ const UIKit = (() => {
     sel.onchange = () => { obj[key] = c.values.get(sel.value); onChange?.(obj[key]); };
     return c.options(options);
   }
-  function button(parent, label, fn, { main = false, title } = {}) {
+  function button(parent, label, fn, { title } = {}) {
     let row = parent.lastElementChild;
     if (!row || !row.classList.contains('btnrow')) parent.append(row = el('div', { className: 'btnrow' }));
-    const b = el('button', { type: 'button', textContent: label, className: main ? 'main' : '' });
+    const b = el('button', { type: 'button', textContent: label });
     if (title) b.title = title;
     b.onclick = fn;
     row.append(b);
