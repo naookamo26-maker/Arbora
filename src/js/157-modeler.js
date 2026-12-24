@@ -11,7 +11,7 @@ const modeler=(()=>{
     trunk:'幹の点をドラッグして曲げます。',
     limbs:'主枝を押して選び、点をドラッグして曲げます。',
     twigs:'主枝を押すと、そこから出る枝が表示されます。枝を押して選び、点をドラッグします。',
-    cut:'太い枝を押すと、その場所で切ります。細い枝は切れません。まとめて切るときは「線で切る」を押します。赤い点を押すと、切った枝が戻ります。',
+    cut:'太い枝を押すと、その場所で切ります。細い枝は切れません。まとめて切るときは「線で切る」を押します。切り口の点を押すと、年数を変えたり、枝を戻したりできます。',
     line:TOUCH ? '木の上に指で線を引いてください。線に重なった太い枝を、まとめて切ります。引き終えると、1本指で視点を回せるように戻ります。' :
       '木の上にドラッグで線を引いてください。線に重なった太い枝を、まとめて切ります。引き終えると、左ドラッグで視点を回せるように戻ります。',
     crown:'線を押して選び、外へ引くとふくらみ、内へ引くとへこみます。横の線は上下にも動きます。上下の端の点で、高さを変えます。',
@@ -198,6 +198,7 @@ const modeler=(()=>{
   /* ---------- 切る ----------
      枝の1節ずつを画面へ写し、押した所にいちばん近い節か、引いた線と交わる節を切る。奥の枝も切れる。
      切れるのは太い枝だけ（042 の cutLeast）。線に重なった細い枝は残し、太い枝に付いた小枝は一緒に落ちる */
+  let picked=null;    // 選んでいる切り口（042 の cutPlace）
   let lining=false;   // 「線で切る」を押した後、次に引く線を待っている
   const cutsHere=()=>branchCutsOf(P);
   function putCuts(cuts){ P.branchCuts=[...P.branchCuts.filter(e=>e.seed!==P.seed),...(cuts.length ? [{seed:P.seed,saw:look.saw,cuts}] : [])]; }
@@ -300,7 +301,7 @@ const modeler=(()=>{
     // 切った所の点。太い枝から順に見せる
     if(!stroke) for(const m of cutsHere().map(c=>({c,i:cutNode(B,c)})).filter(m=>m.i>0 && B.rad[m.i]>.012 && !M.gone?.[B.par[m.i]]).sort((a,b)=>B.rad[b.i]-B.rad[a.i]).slice(0,60)){
       const q=B.par[m.i];
-      handles.push({kind:'cut',cut:m.c,at:M.gone?.[m.i] ? spot(M,q) : spot(M,m.i),color:COLOR.cut});
+      handles.push({kind:'cut',cut:m.c,at:M.gone?.[m.i] ? spot(M,q) : spot(M,m.i),color:cutPlace(m.c)===picked ? COLOR.on : COLOR.cut});
     }
   }
   function cutNow(list){
@@ -309,7 +310,7 @@ const modeler=(()=>{
     const cuts=withCuts(list);
     if(cuts.length>CUT_MAX){ redraw(); K.tell('切った所が多すぎて、これ以上は覚えられません'); return; }
     putCuts(cuts); preview();
-    commit(list.length>1 ? list.length+' か所で切りました。↶ で戻せます' : '枝を切りました。↶ か赤い点で戻せます');
+    commit(list.length>1 ? list.length+' か所で切りました。↶ で戻せます' : '枝を切りました。↶ で戻せます');
   }
   function cutDown(e){
     if(stroke){ stroke=null; falling=[]; redraw(); return; }   // 2本目の指が触れたら、線をやめて視点を動かす
@@ -344,9 +345,10 @@ const modeler=(()=>{
   }
   function cutTap(e){
     const h=handleAt(e);
-    if(h){ putCuts(cutsHere().filter(c=>cutPlace(c)!==cutPlace(h.cut))); preview(); commit('切った枝を戻しました'); return; }
+    if(h){ picked=cutPlace(h.cut); sync(); return; }
     const at=woodAt(e);
-    cutNow(at ? [at] : []);
+    picked=at ? cutPlace(cutAddress(live.B,at.i,at.u)) : null;
+    if(at) cutNow([at]); else { falling=[]; sync(); }
     if(!at && woodAt(e,.003)) editHistory.say('細い枝は切れません。太い枝を押してください');
   }
 
@@ -502,7 +504,7 @@ const modeler=(()=>{
   const hint=K.el('p',{className:'hint'}), pane={};
   pane.branch=K.el('div',{className:'tool'}); pane.crown=K.el('div',{className:'tool'}); pane.cut=K.el('div',{className:'tool'}); pane.root=rootEditUI;
   shapeUI.append(tabs,hint,pane.branch,pane.cut,pane.crown,pane.root);
-  const state={length:100,thick:100,wide:100,high:0,leaf:100}, carry={value:true}, ease={value:true};
+  const state={length:100,thick:100,wide:100,high:0,leaf:100,years:0}, carry={value:true}, ease={value:true};
   // スライダーは、動かしている間も形を見せる。離したときに1手として残す
   function live_(parent,key,label,min,max,write,step=5,normal=100){
     let from=null;
@@ -542,6 +544,11 @@ const modeler=(()=>{
   ctls.push(K.select(pane.cut,look,'saw',{label:'切り口',options:{'自然に折れたように':false,'のこぎりで切ったように':true},onChange:()=>{ if(cutsHere().length){ putCuts(cutsHere()); commit(); } }}));
   // スマホではパネルを閉じて使うので、木の画面の上に置く
   $('cutline').onclick=()=>{ lining=!lining; falling=[]; sync(); };
+  const cutYears=K.slider(pane.cut,state,'years',{min:0,max:CUT_YEARS,step:1,label:'すべての年数',def:()=>0,onChange:y=>{ putCuts(cutsHere().map(c=>c.with(2,y))); commit(); }}); ctls.push(cutYears);
+  $('cutyears').max=CUT_YEARS;
+  $('cutyears').oninput=()=>{ $('cutyearsout').textContent=$('cutyears').value+' 年'; };
+  $('cutyears').onchange=()=>{ putCuts(cutsHere().map(c=>cutPlace(c)===picked ? c.with(2,+$('cutyears').value) : c)); commit(); };
+  $('cutundo').onclick=()=>{ putCuts(cutsHere().filter(c=>cutPlace(c)!==picked)); picked=null; preview(); commit('切った枝を戻しました'); };
   const cutReset=K.button(pane.cut,'切った枝をすべて戻す',()=>{ putCuts([]); preview(); commit(); });
   // 樹冠
   const crownName=K.el('p',{className:'target'}); pane.crown.append(crownName);
@@ -588,6 +595,9 @@ const modeler=(()=>{
     }
     look.saw=P.branchCuts.find(e=>e.seed===P.seed)?.saw ?? look.saw;
     cutCount.textContent=!live ? '木を作っています…' : cutsHere().length ? '切った所：'+cutsHere().length+' か所' : 'まだ切っていません';
+    const years=cutsHere().map(c=>c[2]);
+    state.years=Math.max(0,...years);
+    cutYears.show(!!SPROUT[P.species] && years.length>0);
     cutReset.show(cutsHere().length>0);
     allReset.show(P.crownEdits.some(e=>e.seed===P.seed));
     for(const c of ctls) c.update();
@@ -602,13 +612,18 @@ const modeler=(()=>{
     const on=open_ && tool==='cut' && lining;
     controls.mouseButtons.LEFT=on ? null : LEFT; controls.mouseButtons.RIGHT=on ? THREE.MOUSE.ROTATE : RIGHT; controls.touches.ONE=on ? null : ONE;
   }
-  function lineButton(){ const b=$('cutline'); b.hidden=!(open_ && tool==='cut'); b.textContent=lining ? '線を引いてください（やめる）' : '線で切る'; }
+  function cutButtons(){ const b=$('cutline'); b.hidden=!(open_ && tool==='cut'); b.textContent=lining ? '線を引いてください（やめる）' : '線で切る';
+    const cut=picked!==null && !b.hidden && !lining && cutsHere().find(c=>cutPlace(c)===picked);
+    if(!cut) picked=null;
+    $('cutbar').hidden=!cut;
+    if(cut){ $('cutyears').value=cut[2]; $('cutyearsout').textContent=cut[2]+' 年'; $('cutbar').firstElementChild.hidden=!SPROUT[P.species]; }
+  }
   function sync(){
     if(!open_) return;
     if(limb!==null && live && !limbNow()) limb=null;   // 樹齢などを変えて、選んでいた枝がなくなった
     if(loop && live && !shells().some(s=>s.key===loop.key)) loop=null;
     if(limb!==null && live && cutView().gone?.[limbNow().nodes[1]]) limb=null;   // 枝ごと切った
-    steer(); lineButton();
+    steer(); cutButtons();
     if(tool==='branch' && look.stage==='trunk' && live) TC.open(); else TC.close();
     if(tool==='root') rootEditor.open(live); else rootEditor.close();
     group.visible=tool!=='root';
@@ -626,7 +641,7 @@ const modeler=(()=>{
   function close(){
     stopDrag(false);
     open_=false; hover=null; tap=null; lining=false; group.visible=false; canvas.style.cursor='';
-    TC.close(); rootEditor.close(); veil(); steer(); lineButton();
+    TC.close(); rootEditor.close(); veil(); steer(); cutButtons();
   }
   // 樹種・樹齢・シードが変わるとき。選択を外し、新しい骨格ができるまで表示を消す
   function reset(){

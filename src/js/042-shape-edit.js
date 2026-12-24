@@ -229,7 +229,7 @@ function shapeMove(B,p){
   const limbs=limbEditsOf(p), crowns=crownEditsOf(p), cuts=branchCutsOf(p);
   if(!limbs.length && !crowns.length && !cuts.length) return null;
   const {n,par,rad:r0}=B, smooth=THREE.MathUtils.smoothstep;
-  const M={ px:B.px.slice(), py:B.py.slice(), pz:B.pz.slice(), rad:r0.slice(), gone:new Uint8Array(n), gain:new Float32Array(n).fill(1), turn:new Map(), cuts:[] };
+  const M={ px:B.px.slice(), py:B.py.slice(), pz:B.pz.slice(), rad:r0.slice(), gone:new Uint8Array(n), gain:new Float32Array(n).fill(1), turn:new Map(), cuts:new Map() };
   const {px,py,pz,rad,gone}=M;
   if(limbs.length) bendLimbs(B,M,limbs);
   if(crowns.length) warpCrown(B,M,crowns,shellsFor(B,limbs,M));
@@ -300,7 +300,8 @@ const cutLeast=B=>THREE.MathUtils.clamp(.05*B.rad[B.cont[0]>=0 ? B.cont[0] : 0],
 const branchCutsOf=p=>(p.branchCuts||[]).find(e=>e.seed===p.seed)?.cuts || [];
 // 切り口：ふつうは自然に折れた見た目。saw なら、のこぎりで切ったように平らにする
 const sawnOf=p=>!!(p.branchCuts||[]).find(e=>e.seed===p.seed)?.saw;
-const cutPlace=c=>c[0]+':'+c.slice(2).join('.');
+const CUT_YEARS=10;   // 切ってからの年数の上限（芽吹き。043）
+const cutPlace=c=>c[0]+':'+c.slice(3).join('.');
 function branchMap(B){
   if(B.map) return B.map;
   const {n,par,cont,key}=B, find=new Map([[0,0]]), side=Array.from({length:n},()=>[]), turn=new Int32Array(n);
@@ -310,8 +311,8 @@ function branchMap(B){
   }
   return B.map={find,side,turn};
 }
-// 節 i の中の割合 at を、保存する形にする
-function cutAddress(B,i,at){
+// 節 i の中の割合 at と、切ってからの年数を、保存する形 [番号, 割合, 年数, 道順…] にする
+function cutAddress(B,i,at,years=0){
   const {turn}=branchMap(B), way=[];
   let steps=0;
   while(i>0 && B.key[i]<=0){
@@ -319,9 +320,9 @@ function cutAddress(B,i,at){
     i=B.par[i];
   }
   if(steps || way.length) way.unshift(steps);
-  return [i>0 ? B.key[i] : 0,+at.toFixed(3),...way];
+  return [i>0 ? B.key[i] : 0,+at.toFixed(3),years,...way];
 }
-function cutNode(B,[id,,...way]){
+function cutNode(B,[id,,,...way]){
   const {find,side}=branchMap(B);
   let i=find.get(id) ?? -1;
   for(let k=0;k<way.length && i>=0;k++){
@@ -329,20 +330,21 @@ function cutNode(B,[id,,...way]){
   }
   return i>0 ? i : -1;
 }
-// 切った先の節を落とし、残った端を切った所まで縮める。M.cuts は残った端の節
+// 切った先の節を落とし、残った端を切った所まで縮める。M.cuts は残った端の節から、切ってからの年数
 function cutBranches(B,M,cuts){
   const {n,par,cont}=B, {px,py,pz,rad,gone}=M, where=new Map(), end=new Uint8Array(n);
-  for(const c of cuts){ const i=cutNode(B,c); if(i>0) where.set(i,Math.min(c[1],where.get(i) ?? 1)); }
+  for(const c of cuts){ const i=cutNode(B,c); if(i>0) where.set(i,c); }
   for(let i=1;i<n;i++){
-    const q=par[i], u=where.get(i);
+    const q=par[i], c=where.get(i);
     if(gone[q] || end[q]){ gone[i]=1; continue; }
-    if(u===undefined) continue;
+    if(!c) continue;
+    const u=c[1];
     const length=Math.hypot(px[i]-px[q],py[i]-py[q],pz[i]-pz[q]), side=cont[q]!==i;
     // 付け根の近くで切った枝は、短い切り株を残さずに付け根から落とす
-    if(side ? u*length<rad[q]+rad[i] : u<.15){ gone[i]=1; if(!side) M.cuts.push(q); continue; }
+    if(side ? u*length<rad[q]+rad[i] : u<.15){ gone[i]=1; if(!side) M.cuts.set(q,c[2]); continue; }
     px[i]=px[q]+(px[i]-px[q])*u; py[i]=py[q]+(py[i]-py[q])*u; pz[i]=pz[q]+(pz[i]-pz[q])*u;
     if(!side) rad[i]=rad[q]+(rad[i]-rad[q])*u;
-    end[i]=1; M.cuts.push(i);
+    end[i]=1; M.cuts.set(i,c[2]);
   }
 }
 
@@ -423,9 +425,9 @@ function shapeTree(T,p,rest){
   }
   for(let i=0;i<n;i++){ T.px[i]=M.px[i]; T.py[i]=M.py[i]; T.pz[i]=M.pz[i]; T.rad[i]=M.rad[i]; }
   T.leafGain=M.gain; T.home=Int32Array.from({length:n},(_,i)=>i);
-  for(const c of M.cuts){
+  for(const [c,years] of M.cuts){
     // 細い枝先は、切り口を作っても見えないので、ふつうの枝先として閉じる
-    if(T.rad[c]>.005){ if(!T.broken) T.broken=new Map(); T.broken.set(c,{year:p.age-1,load:4,cut:true,saw:sawnOf(p)}); }
+    if(T.rad[c]>.005){ if(!T.broken) T.broken=new Map(); T.broken.set(c,{year:p.age-1-years,load:4,cut:true,saw:sawnOf(p)}); }
   }
   if(M.gone.some(x=>x)){
     const drop=new Uint8Array(T.n);
@@ -437,6 +439,13 @@ function shapeTree(T,p,rest){
       for(const k of T.kids[i]) if(T.rad[k]>T.rad[best]) best=k;
       T.cont[i]=best;
     }
+  }
+  if([...M.cuts.values()].some(years=>years)){
+    // 折れてなくなった節の位置を、折れ口ごとに集める
+    const now=new Map(), space=new Map([...M.cuts.keys()].map(c=>[c,[]])), from=new Int32Array(n);
+    T.home.forEach((h,i)=>now.set(h,i));
+    for(let i=1;i<n;i++) if(M.gone[i]){ const q=B.par[i]; from[i]=M.gone[q] ? from[q] : q; space.get(from[i])?.push(new THREE.Vector3(M.px[i],M.py[i],M.pz[i])); }
+    cutSprouts(T,p,[...space].filter(([c])=>now.has(c)).map(([c,space])=>({node:now.get(c),space,years:M.cuts.get(c),seed:p.seed*7919+c})));
   }
   // 枝の数が変わっても、残りの葉を増やしたり減らしたりしない（060）
   if(was){
