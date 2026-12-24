@@ -1,5 +1,5 @@
 /* ---------- LOD を画面で確かめる ----------
-   環境 → LOD。いつもの表示（葉・花は距離で細かさが変わる）のほかに、書き出す LOD を1つずつ見る表示と、
+   環境 → LOD。制作用モデル（葉・花は距離で細かさが変わる）のほかに、書き出す LOD を1つずつ見る表示と、
    距離に合わせてゲームと同じように切り替わる表示を選べる。段の数、ポリゴン数、切り替わる距離もここで決める（132）。各 LOD の三角形の数は「詳細」に一覧で出す。
    いま表示しているモデルの名前と三角形の数は、状態バー（#modelNow）にいつも出す。
    元の木（幹・苔・葉の区画）は visible を変えず、レイヤーだけ外して隠す。visible は簡易表示や造形が使っているため */
@@ -83,7 +83,7 @@ const lodView = (() => {
     [...table.rows].forEach((r, i) => r.classList.toggle('on', i > 0 && i - 1 === shown));
   }
   // 状態バーに、いま表示しているモデルと三角形の数を出す。tris がなければ作成中
-  let full = 0;   // いつもの表示の三角形の数（130-rebuild.js が入れる）
+  let full = 0;   // 制作用モデルの三角形の数（130-rebuild.js が入れる）
   function name(text, tris){
     const now = $('modelNow'), line = tris === undefined ? text : tris ? text + '　△ ' + tris.toLocaleString('ja-JP') : '';
     if (now.textContent !== line) now.textContent = line;
@@ -102,7 +102,7 @@ const lodView = (() => {
     // 見上げる向きのまま離れると地面の下に出て、木が空に浮いて見える
     if (state.mode === LOD_AUTO) camera.position.y = Math.max(camera.position.y, .02 * camera.position.distanceTo(controls.target));
     if (!on || !usable()) {
-      pause(); name('いつもの表示', full);
+      pause(); name('制作用モデル', full);
       tell(on ? '木ができると表示します。' : ''); return;
     }
     const key = [MAT.key, lodWood.key, lodSettings.value.card].join('|');
@@ -136,10 +136,10 @@ const lodView = (() => {
         const card = i === value.steps.length;
         return { tr: null, text, card, tris: card ? null : box(text + ' のポリゴン数', x => Number.isNaN(x) ? paint() : lodSettings.setTris(i, x)), from: i ? box(text + ' に切り替わる距離（m）', x => x ? lodSettings.setFrom(i, x) : paint()) : null };
       });
-      if (rows[0].tris) rows[0].tris.placeholder = '元のまま';
+      if (rows[0].tris) rows[0].tris.placeholder = '減らさない';
       grid.replaceChildren(K.el('tr', {}, ...['LOD', 'ポリゴン数', '距離（m）'].map(textContent => K.el('th', { textContent }))),
         ...rows.map(r => K.el('tr', {}, K.el('td', { textContent: r.text }), K.el('td', {}, r.tris ?? '2'), K.el('td', {}, r.from ?? '0'))));
-      pickCtl.options({ 'いつもの表示': LOD_OFF, ...Object.fromEntries(names.map((s, i) => [s, i])) });
+      pickCtl.options({ '制作用モデル（LODなし）': LOD_OFF, ...Object.fromEntries(names.map((s, i) => [s, i])) });
     }
     function paint(){
       if (rows.length !== value.steps.length + value.card || rows.at(-1).card !== value.card) { if (state.pick >= value.steps.length + value.card) state.pick = LOD_OFF; lay(); }
@@ -154,7 +154,7 @@ const lodView = (() => {
       K.toggle(parent, value, 'card', { label: '最後にインポスターを使う', onChange: () => lodSettings.done() }));
     parent.append(grid);
     const shapeCtl = K.select(parent, value, 'shape', { label: 'LOD0の葉・花', options: { '近景の形（標準）': 2, '軽い形（約半分のポリゴン）': 3 }, onChange: () => lodSettings.done() }); ctls.push(shapeCtl);
-    parent.append(K.el('p', { className: 'hint', textContent: '距離は、縦の画角' + LOD_FOV + '°のゲームのカメラで測った目安です。LOD0のポリゴン数は、空にすると元の木のままです。設定はFBXの「ゲーム用」の書き出しにも使い、次に開いたときも残ります。' }));
+    parent.append(K.el('p', { className: 'hint', textContent: '距離は、縦の画角' + LOD_FOV + '°のゲームのカメラで測った目安です。LOD0のポリゴン数は、空にすると減らしません。設定はFBXの「ゲーム用」の書き出しにも使い、次に開いたときも残ります。' }));
     const back = K.button(parent, 'LODの設定を標準に戻す', () => lodSettings.reset());
     lodSettings.onChange = () => { document.activeElement?.closest?.('.lodset') && document.activeElement.blur(); paint(); invalidate(); };
     return paint;
