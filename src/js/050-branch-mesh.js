@@ -336,10 +336,15 @@ function buildBranches(T, p, {barkStages=false}={}){
       }
       for (let i = i0; i < pts.length - 1; i++) {
         const L = pts[i].distanceTo(pts[i + 1]), r = Math.max(rs[i], 0.01);
-        const a = pts[Math.max(i0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(pts.length - 1, i + 2)];
+        let a = pts[Math.max(i0, i - 1)], d = pts[Math.min(pts.length - 1, i + 2)];
+        const b = pts[i], c = pts[i + 1];
         // 曲がっている所（幹のカーブで曲げた所など）は、曲がりの角度に応じて細かく分ける（約2.3°ごと、最大8分割）
         const ang = (p0, p1, p2) => { const u = p1.clone().sub(p0), w = p2.clone().sub(p1); return u.lengthSq() > 1e-10 && w.lengthSq() > 1e-10 ? u.angleTo(w) : 0; };
         const bendA = Math.max(ang(a, b, c), ang(b, c, d));
+        // 手で角ばらせた節（T.corner）では、その前後をまっすぐにして折る
+        const sharp=[b,c].map(v=>T.corner?.get(nodeOf.get(v)) || 0);
+        if(sharp[0]) a=a.clone().lerp(b.clone().multiplyScalar(2).sub(c),sharp[0]);
+        if(sharp[1]) d=d.clone().lerp(c.clone().multiplyScalar(2).sub(b),sharp[1]);
         // 傷口の縁と内部に十分な断面を確保する。
         let rings=1;
         for(const w of sites||[]){

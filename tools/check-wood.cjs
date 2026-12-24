@@ -33,7 +33,7 @@ if(process.argv.includes('--profile')){
   const line=[[0,0,0],[0,2,0],[0,5,0],[0,10,0]];
   samples.splice(0,samples.length,...Object.keys(SPECIES).map(species=>({
     species,age:25,trunkCurveRest:line,trunkCurve:line,
-    trunkProfile:[[0,0],[60,90],[-30,-90],[0,0]]
+    trunkProfile:[[0,0,0],[60,90,0],[-30,-90,0],[0,0,0]]
   })));
 }
 if(process.argv.includes('--roots')){

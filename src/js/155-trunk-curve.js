@@ -1,6 +1,6 @@
 /* ---------- 幹のパス（3Dビューで制御点をドラッグして編集） ----------
    開く・閉じるは 157-modeler.js が決める（「造形」で幹を選んでいる間だけ開く）。
-   P.trunkCurve は制御点 [x,y,z]（m）の配列。1点目は根元（0,0,0）で動かさない。
+   P.trunkCurve は制御点 [x,y,z]（m）の配列。1点目は根元（0,0,0）で動かさない（太さだけ変えられる）。
    カーブは成長の「道しるべ」で、主軸がこのカーブに沿って伸びる（020・030 の trunkSteer / trunkCurveAt）。
    編集中は、カーブの線と制御点を木の手前に重ねて表示する（奥行きで隠れない）。点のドラッグは、
    カメラに向いた平面の上で動かす（視点を回すと、奥行き方向にも動かせる） */
@@ -19,7 +19,7 @@ const TC = (() => {
   cage.renderOrder = 998; cage.frustumCulled = false;
   group.add(line, cage, pts); scene.add(group);
   const C_BASE = new THREE.Color(0x9a9a9a), C_PT = new THREE.Color(0xffb02e), C_ON = new THREE.Color(0xff5a2e);
-  let open_ = false, drag = null, hover = -1;
+  let open_ = false, drag = null, hover = -1, onPick = null;   // onPick：選んだ点が変わったとき（157 が、点の太さと角ばりのスライダーを出す）
   const msg = t => $('tcmsg').textContent = t;
   // 編集前の骨格（157 が持つ）。主枝や塊の編集を掛ける前の形から、幹のパスを作る
   const bare = () => modeler.base;
@@ -49,10 +49,8 @@ const TC = (() => {
     }
     let L = 0; const acc = [0]; for (let i = 1; i < path.length; i++) acc.push(L += Math.hypot(path[i][0] - path[i-1][0], path[i][1] - path[i-1][1], path[i][2] - path[i-1][2]));
     if (L < 1) return straight(Math.max(3, rebuildTop() * 0.6));
-    const N = 6, out = [[0, 0, 0]];
-    for (let k = 1; k < N; k++) { const s = L * k / (N - 1); let i = 1; while (i < acc.length - 1 && acc[i] < s) i++;
-      const t = (s - acc[i-1]) / Math.max(1e-6, acc[i] - acc[i-1]), a = path[i-1], b = path[i];
-      out.push([0, 1, 2].map(c => +(a[c] + (b[c] - a[c]) * t).toFixed(3))); }
+    const share=acc.map(l=>l/L), out=[[0,0,0]];
+    for(const t of curveSpots(path,share,L)){ const i=share.findIndex(x=>x>=t-1e-4); out.push(path[i].map(x=>+x.toFixed(3))); }
     return out;
   }
   const rebuildTop = () => { let t = 0; const tree = bare(); if (tree) for (const y of tree.py) t = Math.max(t, y); return t; };
@@ -107,15 +105,15 @@ const TC = (() => {
   }
   $('tcsoften').onclick=()=>changeBend(-.2);
   $('tcsharpen').onclick=()=>changeBend(.2);
-  const profileActions={tcthin:[0,-10],tcthick:[0,10],tcleft:[1,-15],tcright:[1,15],tcneutral:null};
+  const profileActions={tcleft:[1,-15],tcright:[1,15],tcneutral:null};
   for(const [id,op] of Object.entries(profileActions)) $(id).onclick=()=>{
     if(drag || !selected.size) return;
     const next=P.trunkCurve.map((_,i)=>{
-      const q=P.trunkProfile?.[i]?.slice() || [0,0];
+      const q=P.trunkProfile?.[i]?.slice() || [0,0,0];
       if(!i || !selected.has(i) || P.trunkPins.includes(i)) return q;
-      if(!op) return [0,0];
+      if(!op) return [0,0,0];
       const [k,d]=op;
-      q[k]=THREE.MathUtils.clamp(q[k]+d,k?-90:-30,k?90:60);
+      q[k]=THREE.MathUtils.clamp(q[k]+d,-90,90);
       return q;
     });
     if(JSON.stringify(next)===JSON.stringify(P.trunkProfile)) return;
@@ -124,11 +122,9 @@ const TC = (() => {
   };
   function redraw(){
     for(const id of Object.keys(profileActions)) $(id).disabled=!!drag || !selected.size;
-    for(const [k,id] of ['tcsize','tcangle'].entries()){
-      const values=new Set([...selected].map(i=>P.trunkProfile?.[i]?.[k]||0));
-      const value=[...values][0];
-      $(id).textContent=!values.size?'—':values.size>1?'混在':k?value+'°':(100+value)+'%';
-    }
+    const values=new Set([...selected].map(i=>P.trunkProfile?.[i]?.[1]||0));
+    $('tcangle').textContent=!values.size?'—':values.size>1?'混在':[...values][0]+'°';
+    onPick?.();
     action.disabled=!!drag;
     $('tcflatten').disabled=!P.trunkLocal || !!drag || !!P.trunkPins.length;
     for(const id of ['tcadd','tcdel','tcstraight','tcnow']) $(id).disabled=!!drag || (id!=='tcadd' && !!P.trunkPins.length);
@@ -137,7 +133,7 @@ const TC = (() => {
     $('tcsoften').disabled=$('tcsharpen').disabled=!!drag || !editable;
     // 木全体を曲げるときは、点を結ぶ折れ線の角を丸めた線（小さな角はなめらかに、大きな角は節で折れたように）。点どうしは点線で結ぶ
     const bend = P.trunkCurveMode !== 'guide';
-    updateLine(lineGeo,bend ? elbowPoints(a, trunkRadiusFn(bare())) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
+    updateLine(lineGeo,bend ? elbowPoints(a, trunkRadiusFn(bare()), P.trunkProfile?.map(q=>q[2]/100)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
     updateLine(cageGeo,a.map(q => new THREE.Vector3(q[0], q[1], q[2]))); cage.computeLineDistances(); cage.visible = bend;
     const pos = new Float32Array(a.length * 3), col = new Float32Array(a.length * 3);
     const weights=drag?.weights || (hover>0?groupWeights(hover):[]);
@@ -152,11 +148,11 @@ const TC = (() => {
   // 編集したら、カーブに沿って育て直す（カメラはそのまま）
   const regrow = () => { treePreview.end(true); P.useTrunkCurve = true; tcShow(); refresh(); schedule(false); };
 
-  // 画面上でいちばん近い制御点（根元を除く。CSS px で 18 以内）
+  // 画面上でいちばん近い制御点（CSS px で 18 以内）
   const v3 = new THREE.Vector3();
   function pick(e){
     const r = canvas.getBoundingClientRect(); let best = -1, bd = 18 * 18;
-    P.trunkCurve.forEach((q, i) => { if (!i) return; v3.set(q[0], q[1], q[2]).project(camera); if (v3.z > 1) return;
+    P.trunkCurve.forEach((q, i) => { v3.set(q[0], q[1], q[2]).project(camera); if (v3.z > 1) return;
       const sx = (v3.x + 1) / 2 * r.width + r.left, sy = (1 - v3.y) / 2 * r.height + r.top, d = (sx - e.clientX) ** 2 + (sy - e.clientY) ** 2;
       if (d < bd) { bd = d; best = i; } });
     return best;
@@ -168,6 +164,10 @@ const TC = (() => {
     if (drag || !open_ || !P.trunkCurve || e.button !== 0) return;
     const i = pick(e); if (i < 0) return;
     e.stopImmediatePropagation(); e.preventDefault();
+    if(!i){   // 根元は動かせない。選んで太さだけを変える
+      if(action.value==='move'){ selected.clear(); selected.add(0); msg('根元は動かせません。太さを変えられます'); redraw(); }
+      return;
+    }
     if(action.value==='pin'){
       P.trunkPins=P.trunkPins.includes(i)?P.trunkPins.filter(k=>k!==i):[...P.trunkPins,i];
       msg(P.trunkPins.length?'紫の点は固定中。全体のリセットや点の削除は固定解除後に行えます。':'固定を解除しました');
@@ -244,13 +244,16 @@ const TC = (() => {
   $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; P.trunkLocal=null; P.trunkProfile=null; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('幹を元の形に戻しました'); };
 
 
-  // まだ動かしていないパスは、樹齢などが変わったら今の木から作り直す
+  // まだ動かしていないパスは、樹齢などが変わったら今の木から作り直す。traced は最後に木から作ったパス（点を足したり消したりしたら、作り直さない）
+  let traced='';
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-  const untouched=()=>!P.trunkCurve || (same(P.trunkCurve,P.trunkCurveRest) && !P.trunkProfile && !P.trunkPins.length && P.trunkCurve.length===6 && P.trunkCurveMode==='bend');
+  const untouched=()=>!P.trunkCurve || (same(P.trunkCurve,P.trunkCurveRest) && !P.trunkProfile && !P.trunkPins.length && P.trunkCurveMode==='bend' && JSON.stringify(P.trunkCurve)===traced);
   function trace(){
-    if(!bare() || drag || !untouched()) return;
+    if(!bare() || drag) return;
     const next=fromTree();
-    if(same(next,P.trunkCurveRest)) return;
+    if(same(next,P.trunkCurveRest)) traced=JSON.stringify(next);
+    if(same(next,P.trunkCurveRest) || !untouched()) return;
+    traced=JSON.stringify(next);
     P.trunkCurve=next; P.trunkCurveRest=next.map(q=>q.slice()); P.trunkLocal=null;
     editHistory.amend();
   }
@@ -278,5 +281,19 @@ const TC = (() => {
     $('tccontacts').hidden=!points.length;
     $('tccontacts').textContent='赤い点は主枝が干渉する可能性のある位置です（'+points.length+'か所）';
   }
-  return { open, close, redraw, contacts, synced, dot, get dragging(){ return !!drag; } };
+  // 選んでいる点の太さと角ばり（%）。固定した点は変えられない
+  const chosen=()=>[...selected].filter(i=>!P.trunkPins.includes(i));
+  function spot(){
+    const list=open_ && P.trunkCurve ? chosen() : [];
+    if(!list.length) return null;
+    const mean=k=>Math.round(list.reduce((s,i)=>s+(P.trunkProfile?.[i]?.[k]||0),0)/list.length);
+    return {thick:100+mean(0),sharp:P.trunkCurveMode==='guide' || list.includes(0) ? null : mean(2)};
+  }
+  function setSpot(key,value){
+    const list=chosen(), k=key==='thick' ? 0 : 2;
+    P.useTrunkCurve=true;
+    P.trunkProfile=P.trunkCurve.map((_,i)=>{ const q=P.trunkProfile?.[i] || [0,0,0]; return list.includes(i) ? q.with(k,k ? value : value-100) : q; });
+    redraw();
+  }
+  return { open, close, spot, setSpot, regrow, set onPick(f){ onPick=f; }, redraw, contacts, synced, dot, get dragging(){ return !!drag; } };
 })();

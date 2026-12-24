@@ -220,7 +220,7 @@ function generate(p, quick = false){
   const rest={px:Float32Array.from(tree.px),py:Float32Array.from(tree.py),pz:Float32Array.from(tree.pz)};
   sculptTree(tree,p);
   tree.lean=measureLean(tree,p.species);
-  const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1]) ||
+  const monitor=p.useTrunkCurve && p.trunkCurve && (p.trunkProfile?.some(q=>q[1] || q[2]) ||
     (p.trunkCurveMode==='bend' && p.trunkCurveRest && p.trunkCurve.some((q,i)=>q.some((x,k)=>x!==p.trunkCurveRest[i][k]))));
   const before=monitor && {px:tree.px.slice(),py:tree.py.slice(),pz:tree.pz.slice()};
   trunkBend(tree,p);
@@ -440,13 +440,14 @@ function trunkBow(T, p){
    成長シミュレーションは変えないので、点を動かしても速い */
 function trunkBend(T, p){
   if (!p.useTrunkCurve || p.trunkCurveMode === 'guide' || !p.trunkCurve || !p.trunkCurveRest || p.trunkCurve.length !== p.trunkCurveRest.length) return;
-  if(p.trunkCurve.every((pt,i)=>pt.every((x,j)=>x===p.trunkCurveRest[i][j]))) return;
+  const sharp=p.trunkProfile?.map(q=>q[2]/100);
+  if(!sharp?.some(Boolean) && p.trunkCurve.every((pt,i)=>pt.every((x,j)=>x===p.trunkCurveRest[i][j]))) return;
   const collar=Math.max(0.32,T.rad[0]*1.65);
   // 幹の太さ（高さごと）。太い所ほど急には曲がらない
   const rAt = trunkRadiusFn(T);
   const LR0 = trunkCurveLen(p.trunkCurveRest); if (LR0 < 0.1) return;
   const N = Math.max(16, Math.min(800, Math.ceil(LR0 / 0.05)));
-  const sR = trunkBendPath(p.trunkCurveRest, N, rAt), sC = trunkBendPath(p.trunkCurve, N, rAt);
+  const sR = trunkBendPath(p.trunkCurveRest, N, rAt), sC = trunkBendPath(p.trunkCurve, N, rAt, sharp);
   const LR = pathLen(sR), cC = { getLength: () => pathLen(sC) };
   const frames = s => { const Ts = [], Ns = []; for (let i = 0; i <= N; i++) { const a = s[Math.max(0, i - 1)], b = s[Math.min(N, i + 1)]; Ts.push(b.clone().sub(a).normalize()); }
     let n0 = new THREE.Vector3(1, 0, 0); n0.addScaledVector(Ts[0], -n0.dot(Ts[0])).normalize(); if (n0.lengthSq() < 0.5) n0.set(0, 0, 1);
@@ -483,6 +484,19 @@ function trunkBend(T, p){
   // 高さだけで曲げると、垂れ下がった枝先が別の高さの枠で動いて、地面まで伸びる線になった
   const trunk = new Uint8Array(n);
   for (let i = 0; i >= 0; i = T.cont[i]) { const k = kk[i]; if (Math.hypot(T.px[i] - sR[k].x, T.pz[i] - sR[k].z) > Math.max(1.0, 4 * T.rad[i]) && T.py[i] <= ys[N]) break; trunk[i] = 1; }
+  // 角ばらせた点は、いちばん近い幹の節を角に合わせる。幹の面は、そこで折れる（050）
+  sharp?.forEach((s,k)=>{
+    if(!s || !k || k===sharp.length-1) return;
+    const [x,y,z]=p.trunkCurve[k]; let i=-1, near=Infinity;
+    for(let j=T.cont[0];j>=0 && trunk[j];j=T.cont[j]){ const c=sC[kk[j]], d=Math.hypot(c.x-x,c.y-y,c.z-z); if(d<near){ near=d; i=j; } }
+    if(i<0 || near>1.5*T.rad[i]+.3) return;
+    const c=sC[kk[i]], w=s*THREE.MathUtils.smoothstep(T.py[i],collar,collar*3.6);
+    const out=elbowKnee(...[k-1,k,k+1].map(j=>new THREE.Vector3(...p.trunkCurve[j])),T.rad[i]);
+    // 近くの節も、離れるほど小さく一緒に動かす。角の節だけを出すと、こぶになる
+    const at=j=>new THREE.Vector3(mx[j],my[j],mz[j]), home=at(i), reach=KNEE_REACH*T.rad[i], move=new THREE.Vector3(x-c.x+out.x,y-c.y+out.y,z-c.z+out.z).multiplyScalar(w);
+    for(let j=T.cont[0];j>=0 && trunk[j];j=T.cont[j]){ const near=1-at(j).distanceTo(home)/reach; if(near>0){ mx[j]+=move.x*near; my[j]+=move.y*near; mz[j]+=move.z*near; } }
+    (T.corner??=new Map()).set(i,w);
+  });
   const nx = new Float32Array(n), ny = new Float32Array(n), nz = new Float32Array(n), Q = new Array(n);
   const d0 = new THREE.Vector3(), d1 = new THREE.Vector3(), qf = new THREE.Quaternion();
   for (let i = 0; i < n; i++) {
@@ -521,8 +535,9 @@ function trunkBend(T, p){
      その前後はほぼまっすぐ（ケヤキ・ナラ・サクラなど、仮軸分枝の木でよく見る）。
    そこで制御点を結ぶ折れ線を幹の骨組みとし、各点の角を丸める。向きの変化が小さい点（約15°未満）は区間の半分近くまで使って大きく丸め、
    大きい点（約45°以上）は幹の半径の ELBOW_R 倍の小さな半径で丸めて、節で折れ曲がったような形にする。その間はなめらかに切り替える。
+   手で角ばらせた点（sharp。trunkProfile の3つ目）は、角度によらず CORNER_R 倍まで小さく丸め、前後をまっすぐにする。
    最初の版は点を通る Catmull-Rom でゴムのようにうねり、次の版は B スプライン＋曲がりの上限でゆるすぎた（大きな角度でも丸いだけ）（ユーザーの指摘） */
-const ELBOW_R = 3;
+const ELBOW_R = 3, CORNER_R = 1.1, KNEE_REACH = 3;
 const trunkRadiusFn = T => { const tY = [], tR = []; if (T && T.cont) for (let i = 0; i >= 0; i = T.cont[i]) { tY.push(T.py[i]); tR.push(T.rad[i]); }
   return y => { if (!tY.length) return 0.15; let k = 0; while (k < tY.length - 1 && tY[k + 1] < y) k++; return Math.max(0.06, tR[k]); }; };
 const pathLen = S => { let L = 0; for (let i = 1; i < S.length; i++) L += S[i].distanceTo(S[i - 1]); return L; };
@@ -534,7 +549,7 @@ function resamplePath(S, N){
   return out;
 }
 // 角を丸めた折れ線（細かい点の並び）。rAt が無いときは幹の半径 0.15m とみなす
-function elbowPoints(pts, rAt){
+function elbowPoints(pts, rAt, sharp){
   const P = pts.map(q => new THREE.Vector3(q[0], q[1], q[2])), n = P.length, out = [P[0].clone()];
   if (n < 3) { out.push(P[n - 1].clone()); return out; }
   const segL = []; for (let i = 0; i < n - 1; i++) segL.push(P[i].distanceTo(P[i + 1]));
@@ -543,8 +558,8 @@ function elbowPoints(pts, rAt){
     const th = a.angleTo(b) || 0, maxT = 0.48 * Math.min(segL[i - 1], segL[i]);
     if (th < 1e-3 || maxT < 1e-3) { out.push(P[i].clone()); continue; }
     const w = THREE.MathUtils.smoothstep(th, 0.26, 0.79);   // 15°〜45°
-    const tE = Math.min(maxT, ELBOW_R * (rAt ? rAt(P[i].y) : 0.15) * Math.tan(th / 2));
-    const t = maxT * (1 - w) + tE * w;
+    const r = (rAt ? rAt(P[i].y) : 0.15) * Math.tan(th / 2), s = sharp?.[i] || 0;
+    const t = (maxT * (1 - w) + Math.min(maxT, ELBOW_R * r) * w) * (1 - s) + Math.min(maxT, CORNER_R * r) * s;
     const p0 = P[i].clone().addScaledVector(a, -t), p1 = P[i].clone().addScaledVector(b, t), m = 16;
     for (let k = 0; k <= m; k++) { const u = k / m;   // 2次ベジェで角を丸める（制御点は角）
       out.push(new THREE.Vector3().addScaledVector(p0, (1 - u) * (1 - u)).addScaledVector(P[i], 2 * u * (1 - u)).addScaledVector(p1, u * u)); }
@@ -552,8 +567,13 @@ function elbowPoints(pts, rAt){
   out.push(P[n - 1].clone());
   return out;
 }
+// 角ばらせた所の、外側への張り出し。折れて脇の枝が継いだ幹は、曲がり角が少し出っ張る。a・b・c は角の前・角・後の位置、r は太さ
+function elbowKnee(a, b, c, r){
+  const u = b.clone().sub(a).normalize(), v = c.clone().sub(b).normalize();
+  return u.sub(v).multiplyScalar(.5 * r);   // 長さは、曲がる角度の半分の正弦に比例する
+}
 const trunkCurveLen = pts => pathLen(elbowPoints(pts, null));
-function trunkBendPath(pts, N, rAt){ return resamplePath(elbowPoints(pts, rAt), N); }
+function trunkBendPath(pts, N, rAt, sharp){ return resamplePath(elbowPoints(pts, rAt, sharp), N); }
 
 // 同じ枝の直近の弧に対し、弦が短くなりながら戻る節だけ伸長方向を修正。
 // 側枝は付け根の移動に追従させ、節の長さと手動編集を保つ。

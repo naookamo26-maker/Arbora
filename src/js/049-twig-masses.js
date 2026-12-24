@@ -163,7 +163,7 @@ function pickNodes(T,keep,map){
   T.par=pick(T.par).map(q=>q<0 ? -1 : map[q]);
   T.cont=pick(T.cont).map(c=>c<0 ? -1 : map[c]);
   T.kids=pick(T.kids).map(a=>a.map(c=>map[c]).filter(c=>c>=0));
-  for(const k of ['broken','deadWood','deadWear']) if(T[k]) T[k]=new Map([...T[k]].filter(([i])=>map[i]>=0).map(([i,v])=>[map[i],v]));
+  for(const k of ['broken','deadWood','deadWear','corner']) if(T[k]) T[k]=new Map([...T[k]].filter(([i])=>map[i]>=0).map(([i,v])=>[map[i],v]));
   T.scars=remapScars(T,map);
   T.n=keep.length;
   countTips(T);

@@ -2,7 +2,7 @@
 const treeProject = (() => {
   const empty = () => ({
     rootEdits:[], trunkProfile:null, trunkPins:[], trunkLocal:null, trunkCurve:null, trunkCurveRest:null, trunkCurveMode:'bend', useTrunkCurve:true,
-    limbEdits:[], branchCuts:[], crownEdits:[], woodSculpt:null
+    limbEdits:[], branchAdds:[], branchCuts:[], crownEdits:[], woodSculpt:null
   });
   const layers = new Map(Object.keys(SPECIES).map(k => [k,empty()]));
   for (const key of Object.keys(empty())) Object.defineProperty(P,key,{
@@ -12,7 +12,7 @@ const treeProject = (() => {
   });
 
   // 保存データの形式。値を増減・変更したら上げる。古い形式のファイルは読み込まない
-  const VERSION=7;
+  const VERSION=8;
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
@@ -33,7 +33,7 @@ const treeProject = (() => {
       edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
-        limbs:P.limbEdits, cuts:P.branchCuts, crown:P.crownEdits, sculpt:P.woodSculpt
+        limbs:P.limbEdits, adds:P.branchAdds, cuts:P.branchCuts, crown:P.crownEdits, sculpt:P.woodSculpt
       }
     },null,2);
   }
@@ -51,16 +51,27 @@ const treeProject = (() => {
     check(Array.isArray(a) && a.length===3 && a.every(v=>range(v,-most,most)));
     return a.slice();
   }
+  // 骨格の中の場所（042 の cutAddress）
+  const address=c=>Array.isArray(c) && c.length>=3 && c.length<=64 && Number.isInteger(c[0]) && c[0]>=0 && range(c[1],0,1) && c.slice(2).every(v=>Number.isInteger(v) && range(v,0,1e5));
   function limbList(list){
     check(Array.isArray(list) && list.length<=256);
     const seen=new Set();
-    return list.map(({seed,id,slide,turn,hold,points,length,thick})=>{
+    return list.map(({seed,id,seat,turn,hold,points,length,thick,foot=1})=>{
       check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(id) && id>=0);
       check(!seen.has(seed+'-'+id)); seen.add(seed+'-'+id);
-      check(range(slide,-1,1) && range(turn,-180,180) && typeof hold==='boolean' && range(length,.4,1.8) && range(thick,.4,2.5));
+      check((seat===null || address(seat)) && range(turn,-180,180) && typeof hold==='boolean' && range(length,.4,1.8) && range(thick,.4,2.5) && range(foot,...POINT_THICK));
       check(Array.isArray(points) && points.length>0 && points.length<=LIMB_POINTS && points.at(-1)?.at===1);
-      check(points.every((q,k)=>typeof q?.pin==='boolean' && Number.isFinite(q.at) && q.at>=(k ? points[k-1].at : 0)+LIMB_GAP-1e-3));
-      return {seed,id,slide,turn,hold,points:points.map(({at,move,pin})=>({at,move:triple(move,3),pin})),length,thick};
+      check(points.every((q,k)=>typeof q?.pin==='boolean' && range(q.thick,...POINT_THICK) && range(q.sharp,0,1) && Number.isFinite(q.at) && q.at>=(k ? points[k-1].at : 0)+LIMB_GAP-1e-3));
+      return {seed,id,seat:seat && seat.slice(),turn,hold,points:points.map(({at,move,thick,sharp,pin})=>({at,move:triple(move,3),thick,sharp,pin})),length,thick,foot};
+    });
+  }
+  function addList(list){
+    check(Array.isArray(list) && list.length<=256);
+    const seen=new Set();
+    return list.map(({seed,no,from,yaw,on})=>{
+      check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(no) && range(no,1,ADD_MAX) && !seen.has(seed+'-'+no)); seen.add(seed+'-'+no);
+      check(address(from) && address(on) && range(yaw,-180,180));
+      return {seed,no,from:from.slice(),yaw,on:on.slice()};
     });
   }
   function cutList(list){
@@ -72,7 +83,7 @@ const treeProject = (() => {
       check(Array.isArray(cuts) && cuts.length>0 && cuts.length<=CUT_MAX);
       const places=new Set();
       return {seed,saw,cuts:cuts.map(c=>{
-        check(Array.isArray(c) && c.length>=3 && c.length<=64 && Number.isInteger(c[0]) && c[0]>=0 && range(c[1],0,1) && Number.isInteger(c[2]) && range(c[2],0,CUT_YEARS) && c.slice(3).every(v=>Number.isInteger(v) && range(v,0,1e5)));
+        check(address(c) && c[2]<=CUT_YEARS);
         const place=cutPlace(c); check(!places.has(place)); places.add(place);
         return c.slice();
       })};
@@ -93,7 +104,7 @@ const treeProject = (() => {
     check(d?.format==='Arbora' && d.version===VERSION && d.units==='m' && d.axes==='XYZ-Y-up' && d.origin==='root');
     check(base && layers.has(base.species) && t?.rootLocked===true);
     const edit={rootEdits:d.edits.roots,trunkProfile:t.profile,trunkPins:t.pins,trunkLocal:t.local,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
-      useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),branchCuts:cutList(d.edits.cuts),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null};
+      useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),branchAdds:addList(d.edits.adds),branchCuts:cutList(d.edits.cuts),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null};
     for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
@@ -115,8 +126,8 @@ const treeProject = (() => {
     });
     const profile=edit.trunkProfile;
     if(profile!==null) check(Array.isArray(profile) && profile.length===points?.length &&
-      profile.every((q,i)=>Array.isArray(q) && q.length===2 && range(q[0],-30,60) &&
-        range(q[1],-90,90) && (i || (!q[0] && !q[1]))));
+      profile.every((q,i)=>Array.isArray(q) && q.length===3 && range(q[0],100*POINT_THICK[0]-100,100*POINT_THICK[1]-100) &&
+        range(q[1],-90,90) && range(q[2],0,100) && (i || (!q[1] && !q[2]))));
     const pins=edit.trunkPins;
     check(Array.isArray(pins) && pins.length<=9 && new Set(pins).size===pins.length &&
       pins.every(i=>Number.isInteger(i) && i>0 && i<points?.length));

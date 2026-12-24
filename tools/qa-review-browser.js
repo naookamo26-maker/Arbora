@@ -112,11 +112,31 @@
   // 検証と反映はアプリの「開く」と同じ処理に任せる
   // limbs（主枝）と crown（樹冠の形）は、parts() の番号と変える値だけの短い形でもよい。残りは「変えない」値で補う。
   // swell は全体で1つの倍率、または下からの5段それぞれの倍率でも書ける
+  // adds（足す枝）は {on:{id, at}, size, pick}。on は付ける枝の番号（幹は 0）と、付け根からの割合、size は付ける所の太さに対する比、
+  // pick は候補の何番目を使うか。limbs の seat（付け根を移す所）も {id, at} で書ける。足した枝にも移せる
+  function placeOn(B,{id,at}){
+    const path=id ? mainLimbs(B).find(l=>l.id===id) : trunkLimb(B);
+    if(!path) throw Error('Unknown branch; use parts(): '+id);
+    if(!valid(at,0,1)) throw Error('at must be 0 to 1');
+    const k=Math.max(1,path.at.findIndex(v=>v>=at));
+    return cutAddress(B,path.nodes[k],Math.min(1,Math.max(0,(at-path.at[k-1])/(path.at[k]-path.at[k-1]||1))));
+  }
+  function fillAdds(list){
+    return list.reduce((done,{on,size=ADD_SIZE['ふつう'],pick=0,...e},k)=>{
+      if(!on || Array.isArray(on)) return [...done,{seed:P.seed,no:k+1,...e,on}];
+      const B=branched(tree.shapeBase,{seed:P.seed,branchAdds:done}), spot=placeOn(B,on), offers=branchOffers(B,spot,size);
+      if(!offers.length) throw Error('No room for a branch at '+JSON.stringify(on));
+      return [...done,{seed:P.seed,no:k+1,...offers[pick%offers.length],on:spot}];
+    },[]);
+  }
   function fillShape(edits){
     const out={...edits};
+    if(Array.isArray(out.adds)) out.adds=fillAdds(out.adds);
+    const placed=Array.isArray(out.limbs) && out.limbs.some(e=>e.seat && !Array.isArray(e.seat)) && branched(tree.shapeBase,{seed:P.seed,branchAdds:out.adds ?? P.branchAdds});
     if(Array.isArray(out.limbs)) out.limbs=out.limbs.map(({bend,points,...e})=>{
+      if(e.seat && !Array.isArray(e.seat)) e.seat=placeOn(placed,e.seat);
       const list=points ?? bend?.map((move,k)=>({at:(k+1)/bend.length,move}));
-      return {...limbBlank(P.seed,e.id),...e,...(list && {points:list.map(q=>({pin:false,move:[0,0,0],...q}))})};
+      return {...limbBlank(P.seed,e.id),...e,...(list && {points:list.map(q=>({pin:false,move:[0,0,0],thick:1,sharp:0,...q}))})};
     });
     if(Array.isArray(out.crown)) out.crown=out.crown.map(e=>{
       const full={...crownBlank(P.seed,e.key ?? 0),...e}, rows=Array.isArray(full.swell)?full.swell:Array(RINGS).fill(full.swell);
@@ -129,8 +149,9 @@
   // id と keep は parts() の枝の番号と、残す長さの割合。at は切る所の位置で、いちばん近い枝を選ぶ。
   // years は切ってからの年数（省くと 0）
   const shortCuts=edits=>Array.isArray(edits?.cuts?.list);
+  const needsTree=edits=>shortCuts(edits) || !!edits?.adds?.some?.(e=>!e.from) || !!edits?.limbs?.some?.(e=>e.seat && !Array.isArray(e.seat));
   function fillCuts({saw=false,list}){
-    const B=tree.shapeBase, limbs=new Map(mainLimbs(B).map(l=>[l.id,l]));
+    const B=branched(tree.shapeBase,P), limbs=new Map(mainLimbs(B).map(l=>[l.id,l]));
     const cuts=list.map(({id,keep,at,years=0})=>{
       if(!Number.isInteger(years) || !valid(years,0,CUT_YEARS)) throw Error('years must be an integer from 0 to '+CUT_YEARS);
       if(vec(at)){
@@ -155,9 +176,9 @@
   // 編集できる枝（編集前の位置）と、樹冠の形の一覧。樹冠は、枝の編集を掛けた後の形で答える
   function parts(){
     if(!current||running)throw Error('Generate first; wait for completion');
-    const B=tree.shapeBase, cm=v=>Math.round(v*100)/100, spot=i=>[B.px[i],B.py[i],B.pz[i]].map(cm);
+    const B=branched(tree.shapeBase,P), cm=v=>Math.round(v*100)/100, spot=i=>[B.px[i],B.py[i],B.pz[i]].map(cm);
     return {
-      limbs:mainLimbs(B).map(l=>({id:l.id,parent:l.parent,from:spot(l.nodes[0]),tip:spot(l.nodes.at(-1)),lengthM:cm(l.length),radiusCm:Math.round(B.rad[l.start]*1000)/10})),
+      limbs:[trunkLimb(B),...mainLimbs(B)].filter(Boolean).map(l=>({id:l.id,parent:l.parent,...(l.added && {added:l.added}),from:spot(l.nodes[0]),tip:spot(l.nodes.at(-1)),lengthM:cm(l.length),radiusCm:Math.round(B.rad[l.start]*1000)/10})),
       crown:crownNow(B,P).shells.map(s=>({key:s.key,center:s.center.map(cm),bottomM:cm(s.bottom),topM:cm(s.bottom+s.height),radius:s.radius.map((r,j)=>r.map(v=>cm(v*Math.sin(Math.PI*(j+1)/(RINGS+1)))))})),
     };
   }
@@ -182,12 +203,13 @@
       P.species=c.species; Object.assign(P,base);
       Object.assign(P,speciesDefaults(c.species),c.params,{species:c.species,seed:c.seed,age:c.age,
         windOn:false,petals:false,person:false,textures:true,wire:false});
-      if(shortCuts(c.edits)){
-        // 切る所は枝の並びから決まるので、先に切らない木を作る
-        const {cuts,...others}=c.edits;
+      if(needsTree(c.edits)){
+        // 切る所・枝を足す所・付け根を移す所は枝の並びから決まるので、先に編集しない枝の木を作る
+        const {cuts,adds,limbs,...others}=c.edits;
         applyEdits(others);
         if(await rebuild()===null) throw Error('Build cancelled');
-        applyEdits({cuts:fillCuts(cuts)});
+        applyEdits({...(adds && {adds}),...(limbs && {limbs})});
+        if(cuts) applyEdits({cuts:shortCuts(c.edits) ? fillCuts(cuts) : cuts});
       }else if(c.edits) applyEdits(c.edits);
       person.visible=false; U.uTime.value=0; U.uWind.value=0;
       envProbe.intensity=P.envLight; applyShading(); await setHDRI(P.hdri);
