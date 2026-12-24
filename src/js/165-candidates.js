@@ -59,7 +59,7 @@ const candidates = (() => {
   }
   function request(tile){
     tile.drawn = tile.edits; tile.tree = null; tile.settled = false;
-    queue.push({ id: ++jobId, run, tile, edits: tile.edits, p: { ...P, ...JSON.parse(tile.edits), seed: tile.seed }, leaf: P.leaves, rough: true });
+    queue.push({ id: ++jobId, run, tile, edits: tile.edits, p: { ...P, ...JSON.parse(tile.edits), seed: tile.seed }, leaf: P.leaves, rough: tile.edits === treeProject.NO_EDITS });   // 編集は年ごとの履歴がないと形がずれるので、編集した木は粗い絵を飛ばす
   }
   function done(j, d, x){
     if (j.run !== run || j.edits !== j.tile.drawn) return;   // 編集して描き直したら、前の依頼の結果は使わない
