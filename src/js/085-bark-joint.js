@@ -139,9 +139,9 @@ function jointPatch(mat){
           wood=mix(wood,vec3(.15,.118,.088),smoothstep(.80,.98,r))*(0.86+0.14*grain);
           diffuseColor.rgb=mix(wood,diffuseColor.rgb*mix(0.62,1.0,smoothstep(1.0,1.35,r)),smoothstep(.96,1.04,r));
         }else if(fracture.z< -7.5){
-          // 折れた先。樹皮がはがれて裂けた木部
+          // 折れた先。樹皮がはがれて裂けた木部。x は風化（0〜1）
           float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.33,0.25,0.175)*(0.6+2.0*tone),smoothstep(7.5,9.0,-fracture.z));
+          diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(0.33,0.25,0.175),vec3(0.2,0.18,0.155),fracture.x)*(0.6+2.0*tone),smoothstep(7.5,9.0,-fracture.z));
         }else if(fracture.x>2.0){
           // 枯れ枝。樹皮の割れやむらに沿って灰色の木部が出る。暗い所には樹皮を残す
           float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));

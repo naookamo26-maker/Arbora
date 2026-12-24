@@ -681,7 +681,7 @@ function buildBranches(T, p, {barkStages=false}={}){
         nor.push(qx, qy, qz);
         swa.push(...PA[i]); swb.push(...PB[i]);
         uvs.push(nU*0.5+(j/seg-0.5)*perimeterScale*rs[i], vlen / tileL);
-        if(snapped && endFace) uv2.push(1,0,-9);   // 裂けた木部。縁より下の樹皮へ、1区間でなじむ
+        if(snapped && endFace) uv2.push(endWear,0,-9);   // 裂けた木部。縁より下の樹皮へ、1区間でなじむ
         else if(endFace){
           // 木口のローカル座標。負の第3成分で通常の樹皮から区別し、CUT_FACE から下へ離れるほど風化を表す。
           const rim=i===pts.length-2 ? 1 : 0;
