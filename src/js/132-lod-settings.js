@@ -7,10 +7,14 @@ const LOD_FOV = 60, LOD_MAX = 6, LOD_FAR = 1000;   // 画角（度）、木の�
 const LOD_STANDARD = [
   { tris: null, screen: .55 }, { tris: 280000, screen: .28 }, { tris: 76000, screen: .12 },
   { tris: 20000, screen: .06 }, { tris: 8000, screen: .035 }, { tris: 3000, screen: .02 }];
+// インポスターで選べる、1辺に並べる向きの数と、色の画像の1辺
+const CARD_GRIDS = [8, 16, 32], CARD_SIZES = [1024, 2048, 4096];
+// 3枚の画像（法線と mask は1辺が半分）が GPU で使うメモリ。1画素1バイトの圧縮で、ミップマップを含む
+const cardMemory = size => (size * size * 1.5 * 4 / 3 / 1e6).toFixed(1) + 'MB';
 const lodSettings = (() => {
   const KEY = 'arbora.lod.v1', standard = count => LOD_STANDARD.slice(0, count).map(s => ({ tris: s.tris, from: null }));
-  // steps：段ごとの { tris, from }。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。shape：LOD0 の葉・花の形（110 の段の番号）
-  const value = { steps: standard(4), card: true, cardFrom: null, shape: 2 };
+  // steps：段ごとの { tris, from }。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。cardGrid・cardSize：インポスターに焼く向きの数（1辺）と、色の画像の1辺の画素数。shape：LOD0 の葉・花の形（110 の段の番号）
+  const value = { steps: standard(4), card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 };
   let ls = null, doc = null, timer = 0, changed = () => {}, touched = false;
   let tall = 10, about = null;
   const height = () => { if (tree && about !== tree) { about = tree; tall = tree.py.reduce((m, y) => Math.max(m, y), .5); } return tall; };
@@ -40,7 +44,8 @@ const lodSettings = (() => {
     try {
       const v = JSON.parse(saved), number = (x, low, high) => x === null || Number.isFinite(x) && x >= low && x <= high;
       if (!(Array.isArray(v?.steps) && v.steps.length >= 1 && v.steps.length <= LOD_MAX && v.steps.every((s, i) => number(s.tris, 100, 1e7) && (s.tris !== null || !i) && number(s.from, 0, LOD_FAR)) && number(v.cardFrom, 0, LOD_FAR))) return false;
-      Object.assign(value, { steps: v.steps.map(({ tris, from }) => ({ tris, from })), card: !!v.card, cardFrom: v.cardFrom, shape: v.shape === 3 ? 3 : 2 });
+      Object.assign(value, { steps: v.steps.map(({ tris, from }) => ({ tris, from })), card: !!v.card, cardFrom: v.cardFrom,
+        cardGrid: CARD_GRIDS.includes(v.cardGrid) ? v.cardGrid : 16, cardSize: CARD_SIZES.includes(v.cardSize) ? v.cardSize : 2048, shape: v.shape === 3 ? 3 : 2 });
       return true;
     } catch (e) { return false; }
   }
@@ -85,7 +90,7 @@ const lodSettings = (() => {
   return {
     value, height, steps, starts, distanceAt, screenAt, setTris, setFrom, setCount, done,
     set onChange(f){ changed = f; },
-    reset(){ Object.assign(value, { steps: standard(4), card: true, cardFrom: null, shape: 2 }); done(); },
-    get standard(){ return text() === JSON.stringify({ steps: standard(4), card: true, cardFrom: null, shape: 2 }); },
+    reset(){ Object.assign(value, { steps: standard(4), card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 }); done(); },
+    get standard(){ return text() === JSON.stringify({ steps: standard(4), card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 }); },
   };
 })();

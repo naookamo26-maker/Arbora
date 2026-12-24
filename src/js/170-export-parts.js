@@ -70,13 +70,16 @@ async function encodePNG(size, channels, at){
 }
 /* インポスター（134）を、FBX と一緒に ZIP へ入れるファイル { 名前: 中身 }。
    絵を選んで混ぜる計算は FBX の材質に書けないので、画面と同じ計算（IMPOSTOR_CORE）を HLSL のファイルで添える */
-async function impostorFiles({ color, normal, mask, center, radius }){
+async function impostorFiles({ grid, cell, color, normal, mask, center, radius }){
   const n = x => x.toFixed(4), map = (channels, data) => encodePNG(Math.sqrt(data.length / 4), channels, (o, c) => data[o+c]);
   const shader = `// Arbora：多方向から焼いた木を、カメラを向く板1枚に映す計算（octahedral impostor）。使い方は「使い方.txt」。
 // この木の値。座標は木の根元が原点、Y が上、右手系、メートル
 #define ARBORA_CENTER float3(${[center.x, center.y, center.z].map(n).join(', ')})
 #define ARBORA_RADIUS ${n(radius)}
 #define ARBORA_CUTOFF ${CARD.cut}
+// 画像の1辺に並ぶ向きの数と、1方向の画素数
+#define ARBORA_GRID ${grid}.0
+#define ARBORA_CELL ${cell}.0
 
 // 画像を読む所。エンジンの書き方に合わせて、先に定義しておけば置き換わる
 #ifndef ARBORA_COLOR
@@ -110,20 +113,20 @@ FBX
   Arbora_LOD0〜LOD${last - 1}：近くから順に使う形。Arbora_LOD${last}：いちばん遠くで使うインポスターの板。
 
 インポスター
-  木を上半分の ${CARD.grid}×${CARD.grid} 方向から焼いた絵を並べた画像と、見る向きに近い3枚を混ぜる計算です。
+  木を上半分の ${grid}×${grid} 方向から焼いた絵を並べた画像と、見る向きに近い3枚を混ぜる計算です。
   FBX の材質だけでは映らないので、エンジンで材質を1つ作り、ArboraImpostor.hlsl を組み込んで LOD${last} の板に付けてください。
 
   1. 画像を読み込む
      Impostor_BaseColor.png：sRGB。A は切り抜き
      Impostor_Normal.png：リニア（法線マップとしては扱わない）。RGB は木の座標での向き、A は奥行き
      Impostor_Mask.png：リニア。R 遮蔽、G 葉・花の所、B 粗さ
-     どれも端は Clamp、ミップマップは有り。ミップマップは BaseColor を5段、ほかを4段までにすると、隣の向きの絵がにじみません
+     どれも端は Clamp、ミップマップは有り。ミップマップは BaseColor を${Math.log2(cell) - 2}段、ほかを${Math.log2(cell) - 3}段までにすると、隣の向きの絵がにじみません
      UV は下が 0 です。上が 0 のエンジンでは、画像を読むときに v を 1 - v（dx・dy の y は符号を反対）にする
   2. 頂点シェーダーで ArboraVertex、ピクセルシェーダーで ArboraPixel を呼ぶ
      camera は木の座標でのカメラの位置です。影を描くときは、カメラの代わりに光の側の遠い点を渡す
      座標は、根元が原点、Y が上、右手系、メートル。エンジンの軸が違うときは、渡す前にこの座標へ直し、position と normal は戻す
-     GPU のメモリは、BC7 などの1画素1バイトの圧縮で、木1本の種類につき約 8.4MB（BaseColor 5.6、Normal 1.4、Mask 1.4）。同じ木を何本並べても増えない
-     種類が多いときは、読み込みの設定で BaseColor も 1024 にすると、約 4.2MB になる
+     GPU のメモリは、BC7 などの1画素1バイトの圧縮で、木1本の種類につき約 ${cardMemory(grid * cell)}。同じ木を何本並べても増えない
+     減らしたいときは、「環境 → LOD」でインポスターの画像の大きさを小さくする
   3. アルファの切り抜き（しきい値 ${CARD.cut}）、不透明、片面で描く
 
   この木の中心：${[center.x, center.y, center.z].map(n).join(', ')}　半径：${n(radius)}

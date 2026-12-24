@@ -53,8 +53,10 @@ for(const item of list){
   s.setTris(0,50000);ordered();s.setTris(2,300000);ordered();assert.equal(s.value.steps[2].tris,300000);s.setTris(0,null);ordered();
   s.setFrom(1,79);ordered();assert.equal(s.starts()[1],79);s.setFrom(3,5);ordered();assert.equal(s.starts()[3],5);
   for(const n of [6,1,3]){s.setCount(n);ordered();assert.equal(s.value.steps.length,n);}
+  s.value.cardGrid=32;s.value.cardSize=1024;s.done();
   assert.deepEqual(make().value,s.value,'残した設定');
   s.reset();assert.ok(s.standard);
   for(const bad of ['','{','{"steps":[]}','{"steps":[{"tris":null,"from":null},{"tris":null,"from":null}],"cardFrom":null}']){box['arbora.lod.v1']=bad;assert.ok(make().standard,'壊れた値 '+bad);}
+  box['arbora.lod.v1']=JSON.stringify({...s.value,cardGrid:7,cardSize:9999});assert.ok(make().standard,'選べないインポスターの値');
   console.log('LODの設定 OK');
 }

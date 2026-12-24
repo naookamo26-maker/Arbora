@@ -2,15 +2,14 @@
    LOD のいちばん遠い段。木を半球の grid × grid 方向から平行投影で焼いて1枚に並べ、いつもカメラを向く板1枚に、
    見る向きに近い3方向の絵を混ぜて映す（octahedral impostor と呼ばれる方式）。木は地面の下から見ないので、
    全球ではなく上半分だけに画素を使う。向きの並べ方は、八面体の上半分を正方形に開いた形で、縁が真横、中央が真上になる。
-     color（2048画素）：A が切り抜き、normal と mask は半分の大きさ（使う大きさでは見分けがつかず、メモリが半分になる）。
+     color：A が切り抜き、normal と mask は半分の大きさ（使う大きさでは見分けがつかず、メモリが半分になる）。
      normal：木の座標での向きと、A に奥行き（その向きの手前が明るい）、mask：R 遮蔽、G 葉・花の所、B 粗さ
    奥行きは、焼いた向きと見る向きのずれで絵が動く分（視差）を補うのに使う。
    材質には専用のシェーダーが要る。計算の部分（IMPOSTOR_CORE）は GLSL と HLSL のどちらでも読める書き方にし、画面と書き出しで同じものを使う */
-const CARD = { grid: 16, cell: 128, over: 3, cut: .5 };   // 1辺に並べる向きの数、1方向の画素数、縮小前の倍率、切り抜きのしきい値
+const CARD = { over: 3, cut: .5 };   // 縮小前の倍率、切り抜きのしきい値
+// 1辺に並べる向きの数 grid（撮影の数は grid × grid）と、色の画像の1辺 size は lodSettings で選ぶ。どちらも2の累乗にする（bleed が半分ずつ縮めるため）
+const cardLook = () => { const { cardGrid: grid, cardSize: size } = lodSettings.value; return { grid, size, cell: size / grid }; };
 const IMPOSTOR_CORE = `
-#define ARBORA_GRID ${CARD.grid}.0
-#define ARBORA_CELL ${CARD.cell}.0
-
 // 並びの (列, 行) に焼いてある向き。木の中心から見る側へ向かう。Y が上
 float3 arboraFrame(float2 cell) {
   float2 e = cell / (ARBORA_GRID - 1.0) * 2.0 - 1.0;
@@ -50,8 +49,8 @@ void arboraAdd(float2 cell, float weight, float3 from, float3 ray, inout float4 
   float2 flat0 = (cell + arboraAim(cell, from, ray, 0.0)) / ARBORA_GRID;
   float2 dx = ddx(flat0);
   float2 dy = ddy(flat0);
-  // 奥行きは、色の画像の 4 画素分をならして読む。葉1枚ずつの凹凸でずらすと、近くで絵が渦を巻く
-  float2 wx = float2(4.0 / (ARBORA_GRID * ARBORA_CELL), 0.0);
+  // 奥行きは、1方向の絵の 1/32 の幅をならして読む。葉1枚ずつの凹凸でずらすと、近くで絵が渦を巻く
+  float2 wx = float2(1.0 / (ARBORA_GRID * 32.0), 0.0);
   float2 wy = wx.yx;
   float depth = ARBORA_NORMAL(flat0, wx, wy).a * 2.0 - 1.0;
   float2 uv = (cell + arboraAim(cell, from, ray, depth)) / ARBORA_GRID;
@@ -90,7 +89,7 @@ float3 arboraCorner(float2 corner, float3 view, float far) {
 }
 `;
 // 焼く向きの (列, 行) から向きを求める。IMPOSTOR_CORE の arboraFrame と同じ式
-const frameDir = (i, j) => { const n = CARD.grid - 1, u = i / n * 2 - 1, v = j / n * 2 - 1, x = (u + v) / 2, z = (u - v) / 2; return V3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize(); };
+const frameDir = (i, j, grid) => { const n = grid - 1, u = i / n * 2 - 1, v = j / n * 2 - 1, x = (u + v) / 2, z = (u - v) / 2; return V3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize(); };
 // 画面の材質と同じ計算で、光を当てる前の値だけを出す材質。3枚の画像へ一度に書く
 function bakeMaterial(source, sphere){
   const m = source.clone(), leaf = source === leafMat;
@@ -158,7 +157,7 @@ const impostor = (() => {
   const woodMark = g => g ? shapeMark(g, ['position', 'normal', 'uv', 'aAO', 'color']) : '';
   function body(){
     const canopy = P.leaves ? finishedLeaves() : null;
-    return [woodMark(trunk.geometry), woodMark(mossMesh?.geometry), canopy ? [canopy.instanceMatrix.array, canopy.instanceColor?.array, canopy.geometry.attributes.aAO.array].map(a => a ? dataMark(a) : '').join() : 'bare', P.barkColor].join('|');
+    return [lodSettings.value.cardGrid, lodSettings.value.cardSize, woodMark(trunk.geometry), woodMark(mossMesh?.geometry), canopy ? [canopy.instanceMatrix.array, canopy.instanceColor?.array, canopy.geometry.attributes.aAO.array].map(a => a ? dataMark(a) : '').join() : 'bare', P.barkColor].join('|');
   }
   const markOf = (textured = P.textures) => body() + '|' + materialKey(textured);
   // 「テクスチャ」を切った表示では、画面のシェーダーが色を外すので、テクスチャ付きで焼いた物もそのまま使える。exact は書き出し用で、色も今の表示と同じ物だけ
@@ -186,7 +185,7 @@ const impostor = (() => {
     const stage = new THREE.Scene(), wood = new THREE.Mesh(geo, swap(LOD_WOOD_MATS)); wood.frustumCulled = false; stage.add(wood);
     const crown = canopy && sprigMesh(canopy, sprigsFor(canopy, { canopy: SPECIES[P.species].needle ? LOD_BAKE.needles : LOD_BAKE.canopy }), swap(leafMat)); if (crown) stage.add(crown);
     // 1行ずつ、横に並べて描く
-    const { grid, cell } = CARD, over = Math.min(CARD.over, Math.floor(renderer.capabilities.maxTextureSize / (CARD.grid * CARD.cell))), N = grid * cell, big = cell * over, W = grid * big, maps = [0, 1, 2].map(() => new Uint8Array(N * N * 4));
+    const { grid, cell, size: N } = mine.look, over = Math.max(1, Math.min(cell > 128 ? 2 : CARD.over, Math.floor(renderer.capabilities.maxTextureSize / N))), big = cell * over, W = grid * big, maps = [0, 1, 2].map(() => new Uint8Array(N * N * 4));
     const target = new THREE.WebGLRenderTarget(W, big, { count: 3, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), px = maps.map(() => new Uint8Array(W * big * 4));
     const cam = new THREE.OrthographicCamera(-radius, radius, radius, -radius, .1, 4 * radius), gl = renderer.getContext(); cam.matrixAutoUpdate = false;
     try {
@@ -196,7 +195,7 @@ const impostor = (() => {
         U.uWind.value = U.uNear.value = U.uPlain.value = 0; U.uOpen.value = 1; windRest(true); renderer.shadowMap.needsUpdate = false; renderer.autoClear = false;
         renderer.setClearColor(0, 0); target.viewport.set(0, 0, W, big); renderer.setRenderTarget(target); renderer.clear();
         for (let i = 0; i < grid; i++) {
-          const z = frameDir(i, j), x = V3(z.z, 0, -z.x).normalize();
+          const z = frameDir(i, j, grid), x = V3(z.z, 0, -z.x).normalize();
           cam.matrix.makeBasis(x, V3().crossVectors(z, x), z).setPosition(V3().copy(center).addScaledVector(z, 2 * radius)); cam.updateMatrixWorld(true);
           target.viewport.set(i * big, 0, big, big); renderer.setRenderTarget(target); renderer.render(stage, cam);
         }
@@ -214,7 +213,7 @@ const impostor = (() => {
     const [base, open] = SPECIES[P.species].needle || SPECIES[P.species].kind === 'conifer' ? [.3, .95] : P.species === 'サクラ' && P.blossom ? [.55, .8] : [.42, .6];   // LOD3 と並べて、同じ明るさに見える値
     const dim = (i, leaf) => { const ao = marks[i] / 255; return leaf ? base + open * ao : canopy ? .38 + .5 * ao : 1; };
     for (let i = 0; i < color.length; i += 4) if (color[i+3]) { const f = Math.min(1, dim(i, marks[i+1] > 127)) ** (1 / 2.2); for (let c = 0; c < 3; c++) color[i+c] *= f; }
-    if (canopy) rough(color, marks, N, 4);
+    if (canopy) rough(color, marks, N, Math.max(1, cell / 32));
     const half = N / 2, some = shrinkCells(color, color, N, N, 2, true), normal = shrinkCells(full, color, N, N, 2), mask = shrinkCells(marks, color, N, N, 2);
     bleed(normal, some, half, cell / 2, 4); bleed(mask, some, half, cell / 2, 3); bleed(color, color, N, cell, 3);
     for (let i = 3; i < mask.length; i += 4) mask[i] = 255;
@@ -222,18 +221,21 @@ const impostor = (() => {
     const texture = (data, srgb) => { const n = Math.sqrt(data.length / 4), t = new THREE.DataTexture(data, n, n); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
     // 板。頂点の位置はシェーダーが決める。シェーダーのない所でも大きさが分かるよう、正面を向いた板の位置を入れておく
     const geometry = new THREE.PlaneGeometry(2 * radius, 2 * radius).translate(center.x, center.y, center.z); geometry.boundingSphere = new THREE.Sphere(center, radius * 1.5);
-    return { color, normal, mask, center, radius, geometry, textures: [texture(color, true), texture(normal), texture(mask)] };
+    return { grid, cell, color, normal, mask, center, radius, geometry, textures: [texture(color, true), texture(normal), texture(mask)] };
   }
   return {
     get ready(){ return trunk ? find() : null; },
     get(exact = false){
       const value = find(exact); if (value) return Promise.resolve(value);
       if (job && marks(exact).includes(job.mark)) return job.done;
-      const mine = job = { mark: markOf() };
+      const mine = job = { mark: markOf(), look: cardLook() };
       return mine.done = bake(mine).then(made => {
         if (made) {
           kept.unshift({ mark: mine.mark, value: made });
-          for (const { value } of kept.splice(isMobile() ? 2 : 3)) { value.geometry.dispose(); value.textures.forEach(t => t.dispose()); }
+          // 控えるのは、標準の大きさで3つ分（スマホは2つ分）の画素まで。大きな画像では数を減らす
+          const room = (isMobile() ? 2 : 3) * 2048 ** 2, area = v => (v.grid * v.cell) ** 2; let used = 0, n = 0;
+          while (n < kept.length && n < 4 && (!n || used + area(kept[n].value) <= room)) used += area(kept[n++].value);
+          for (const { value } of kept.splice(n)) { value.geometry.dispose(); value.textures.forEach(t => t.dispose()); }
         }
         return made;
       }).finally(() => { if (job === mine) job = null; });
@@ -241,7 +243,7 @@ const impostor = (() => {
   };
 })();
 // 画面で確かめるための材質。葉・花の所だけ、画面の葉（080）と同じ透ける光を足す（樹冠の中で遮られる分だけ弱める）
-const CARD_U = { cardColor: { value: null }, cardNormal: { value: null }, cardMask: { value: null }, cardBall: { value: new THREE.Vector4(0, 0, 0, 1) } };
+const CARD_U = { cardColor: { value: null }, cardNormal: { value: null }, cardMask: { value: null }, cardGrid: { value: 16 }, cardCell: { value: 128 }, cardBall: { value: new THREE.Vector4(0, 0, 0, 1) } };
 const CARD_GLSL = `#define float2 vec2
 #define float3 vec3
 #define float4 vec4
@@ -250,7 +252,9 @@ const CARD_GLSL = `#define float2 vec2
 #define ARBORA_COLOR(uv, dx, dy) textureGrad(cardColor, uv, dx, dy)
 #define ARBORA_NORMAL(uv, dx, dy) textureGrad(cardNormal, uv, dx, dy)
 #define ARBORA_MASK(uv, dx, dy) textureGrad(cardMask, uv, dx, dy)
-uniform sampler2D cardColor; uniform sampler2D cardNormal; uniform sampler2D cardMask;
+uniform sampler2D cardColor; uniform sampler2D cardNormal; uniform sampler2D cardMask; uniform float cardGrid; uniform float cardCell;
+#define ARBORA_GRID cardGrid
+#define ARBORA_CELL cardCell
 `;
 const CARD_VARY = 'varying vec3 cardFrom; varying vec3 cardRay; varying vec3 cardView; uniform vec4 cardBall;\n';
 function cardPatch(sh){
@@ -295,7 +299,8 @@ impostorMat.onBeforeCompile = sh => {
 };
 const impostorDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: CARD.cut, side: THREE.DoubleSide });
 impostorDepth.onBeforeCompile = cardPatch; impostorDepth.customProgramCacheKey = () => 'impostor';
-function cardMesh({ geometry, center, radius, textures }){
+function cardMesh({ grid, cell, geometry, center, radius, textures }){
+  CARD_U.cardGrid.value = grid; CARD_U.cardCell.value = cell;
   [CARD_U.cardColor.value, CARD_U.cardNormal.value, CARD_U.cardMask.value] = textures; CARD_U.cardBall.value.set(center.x, center.y, center.z, radius);
   const mesh = new THREE.Mesh(geometry, impostorMat); mesh.castShadow = true; mesh.customDepthMaterial = impostorDepth;
   return mesh;
