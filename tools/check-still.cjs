@@ -7,6 +7,10 @@ const swap = (s, a, b) => { assert.equal(s.split(a).length, 2, '差し込む場�
   page = swap(page, 'SAMPLES = 256', 'SAMPLES = 8');
   page = swap(page, 'editHistory.start();', `P.age = 9;
     window.__still = { still, leaves: () => leafChunks.map(m => m.userData.lod), ready: () => !!trunk?.visible && !$('busy').classList.contains('on'),
+      eye: () => camera.position.toArray(), backdrop: () => backdrop.studio() ? 'studio' : 'sky',
+      // 木の骨格が、画面の左右と上、下の操作欄の内側に全部入っているか
+      fits: () => { camera.updateMatrixWorld(); const v = new THREE.Vector3(), low = $('stillbar').hidden ? innerHeight : $('stillbar').getBoundingClientRect().top, c = canvas.getBoundingClientRect();
+        for (let i = 0; i < tree.n; i++) { v.set(tree.px[i], tree.py[i], tree.pz[i]).project(camera); const y = c.top + (1 - v.y) / 2 * c.height; if (Math.abs(v.x) > 1 || v.y > 1 || y > low) return false; } return true; },
       state: () => JSON.stringify([sun.position, sun.color, sun.intensity, sun.castShadow, hemi.intensity, envProbe, ground.material.uuid, ground.material.color, person.visible, petals.active(), scene.children.length, U.uClump.value, U.uFill.value, leafShadow, scene.background?.uuid, renderer.getClearAlpha(), renderer.autoClear, camera.view?.enabled ?? false, canvas.clientWidth]) };`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arbora-still-')), file = path.join(dir, 'still.html');
   fs.writeFileSync(file, page);
@@ -37,8 +41,24 @@ const swap = (s, a, b) => { assert.equal(s.split(a).length, 2, '差し込む場�
       await p.selectOption('#stillsize', '0');
       await p.keyboard.press('Escape');
       await p.waitForTimeout(800);
-      assert.equal(await p.evaluate(() => __still.state()), before, '閉じたあとの表示');
+      // 背景はふだんの画面と共通なので、スタジオのまま残る。空と地面へ戻して閉じると、元の表示と同じになる
+      assert.equal(await p.evaluate(() => __still.backdrop()), scene);
+      if (scene === 'sky') assert.equal(await p.evaluate(() => __still.state()), before, '閉じたあとの表示');
     }
+    // 縦長の画面でも、全体が見えている木は開いたあとも全部入る。視点は閉じると戻る
+    await p.setViewportSize({ width: 420, height: 800 });
+    await p.waitForTimeout(500);
+    await p.click('[data-view=fit]');
+    const eye = () => p.evaluate(() => __still.eye());
+    const from = await eye();
+    assert.ok(await p.evaluate(() => __still.fits()), 'ふだんの画面で全体');
+    await p.click('#stillopen');
+    assert.ok(await p.evaluate(() => __still.fits()), '開いたときに全体');
+    await p.click('#stillfit');
+    assert.ok(await p.evaluate(() => __still.fits()), '「全体」で全体');
+    await p.click('#stillclose');
+    await p.click('[data-view=fit]'); await p.click('#stillopen'); await p.click('#stillclose');
+    assert.ok((await eye()).every((x, i) => Math.abs(x - from[i]) < 1e-3), '閉じると視点が戻る');
     assert.deepEqual(errors, []);
     console.log('高品質の静止画 OK');
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }

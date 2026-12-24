@@ -67,7 +67,7 @@ function setBackground(texture, gain = 1){
 }
 async function setHDRI(name){
   const key = HDRIS[name] ?? 'builtin', light = DAYLIGHT[key], show = SKIES[key], req = ++skyReq;
-  envProbe.sh.fromArray(light.sh);
+  backdrop.apply();
   if (!show || !P.hdriBg) { setBackground(null); return; }
   setBackground(tinySky(light.tiny), show.gain);
   try {
@@ -79,16 +79,17 @@ const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
 sun.position.set(8, 16, 6); sun.castShadow = true;
 const SM = Math.min(4096, renderer.capabilities.maxTextureSize);
 sun.shadow.mapSize.set(SM, SM);
-const SUN_DIR = new THREE.Vector3(8, 16, 6).normalize();
+const SUN_DIR = new THREE.Vector3(8, 16, 6).normalize(), sunDir = SUN_DIR.clone();   // sunDir：いまの背景での向き（092）
 scene.add(sun.target);
 // 影の範囲を木の大きさにぴったり合わせて、影マップの解像度を無駄なく使う
 function fitShadow(top, w){
   const c = new THREE.Vector3(0, top / 2, 0), r = Math.hypot(w / 2 + 2, top / 2 + 0.5);
   sun.target.position.copy(c);
-  sun.position.copy(c).addScaledVector(SUN_DIR, r * 3);
+  sun.position.copy(c).addScaledVector(sunDir, r * 3);
   Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.5, far: r * 6 });
   sun.shadow.camera.updateProjectionMatrix();
 }
+function aimSun(d){ sunDir.copy(d); sun.position.copy(sun.target.position).addScaledVector(d, sun.shadow.camera.right * 3); }
 sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.025;
 scene.add(sun);
 // 4m四方の草と枯れ葉を一度だけ描く。細い葉はミップマップで遠景に馴染ませる。
@@ -175,6 +176,7 @@ const ground = (() => {
   return mesh;
 })();
 scene.add(ground);
+const groundMat = ground.material;   // 背景がスタジオの間は、床の材質に替わる（092）
 
 // 大きさの目安：身長1.7mの人（簡単な形）
 const person = (() => {

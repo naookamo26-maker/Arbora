@@ -73,6 +73,7 @@ renderer.setAnimationLoop(t => {
   if (windy) U.uTime.value += dt;
   controls.update();
   updateLeafLod();
+  if (frame % 3 === 0 && backdrop.follow(0.02)) shadowDirty = true;   // スタジオの光は視点に付いてくる
   const now = performance.now(), sig = sigOf(), cd = camDelta(false), changed = sig !== lastSig || cd > 1e-4;
   if (sig !== lastSig || cd > 2e-3) stillSince = now;
   // カメラが止まってしばらくしたら元の解像度に戻して描き直す

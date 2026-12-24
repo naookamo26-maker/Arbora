@@ -7,85 +7,12 @@
    カメラを動かしている間は、同じ光をふだんの描き方（環境光＋影1つ）で見せる。設定は保存しない */
 const still = (() => {
   const SAMPLES = 256, MOBILE_SAMPLES = 96, REVEAL = 6;   // REVEAL：重ねた枚数がこれより少ない間は、動かしているときの絵を見せておく
-  const S = { scene: 'studio', turn: 0, size: 0 };
-  const { degToRad, clamp } = THREE.MathUtils, V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
-  const color = (r, g, b) => new THREE.Color().setRGB(r, g, b);
+  const S = { size: 0 };
+  const { degToRad } = THREE.MathUtils, V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
-  /* ---------- 光の設定 ----------
-     key：主光源の向き・色・強さ・広がり（度）。fill：花や葉を透けて回り込む光の強さ。radiance(d)：向き d から来る光（主光源を除く）。
-     studio は写真のスタジオのように、光の向きをカメラに合わせる */
-  const FLOOR = color(0.41, 0.39, 0.36);   // 床の反射率
-  const SETUPS = {
-    studio(view){
-      const right = V().crossVectors(UP, view), rim = V().addScaledVector(right, 0.9).addScaledVector(UP, 0.35).addScaledVector(view, -0.5).normalize();
-      return {
-        fill: 0.13,
-        key: { dir: V().addScaledVector(right, -0.8).addScaledVector(UP, 1).addScaledVector(view, 0.6).normalize(), color: color(1, 0.94, 0.86), intensity: 3.7, spread: 18 },
-        radiance(d){
-          const top = 0.28 + 0.2 * d.y, cool = 1.5 * Math.exp(5 * (d.dot(rim) - 1));
-          return d.y < 0 ? [0.42, 0.40, 0.37] : [top + 0.62 * cool, top * 1.03 + 0.8 * cool, top * 1.08 + cool];
-        },
-      };
-    },
-    sky(){
-      const sh = DAYLIGHT[HDRIS[P.hdri] ?? 'builtin'].sh;
-      return {
-        fill: 0.3,
-        key: { dir: SUN_DIR.clone(), color: sunColor, intensity: sunPower, spread: 1.5 },
-        radiance(d){ const b = basis(d); return [0, 1, 2].map(c => Math.max(0, b.reduce((s, v, i) => s + v * sh[3 * i + c], 0)) * P.envLight); },
-      };
-    },
-  };
-  const sunColor = sun.color.clone(), sunPower = sun.intensity;
-  // three.js の LightProbe と同じ並びの球面調和
-  const basis = d => { const b = []; THREE.SphericalHarmonics3.getBasisAt(d, b); return b; };
-
-  /* ---------- 環境から来る光の向きを選ぶ表 ----------
-     半球を格子に分け、明るい所ほど多く選ぶ。選びやすさで割るので、平均は元の明るさに一致する */
-  const ROWS = 24, COLS = 48;
-  function tableOf(radiance){
-    const cells = [], sh = new THREE.SphericalHarmonics3(), solid = 4 * Math.PI / (ROWS * COLS);
-    let sum = 0;
-    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
-      const d = direction((i + 0.5) / COLS, (j + 0.5) / ROWS), L = radiance(d), w = 0.05 + L[0] * 0.3 + L[1] * 0.6 + L[2] * 0.1;
-      sum += w; cells.push(sum);
-      basis(d).forEach((v, k) => { sh.coefficients[k].x += v * L[0] * solid; sh.coefficients[k].y += v * L[1] * solid; sh.coefficients[k].z += v * L[2] * solid; });
-    }
-    return { cells, sum, sh };
-  }
-  // 高さを等分すると、どの行も同じ立体角になる
-  function direction(u, v){ const y = 1 - 2 * v, r = Math.sqrt(Math.max(0, 1 - y * y)), a = u * Math.PI * 2; return V(r * Math.cos(a), y, r * Math.sin(a)); }
-  function pick(table, radiance, u, v, w){
-    const t = u * table.sum; let a = 0, b = table.cells.length - 1;
-    while (a < b) { const m = (a + b) >> 1; if (table.cells[m] < t) a = m + 1; else b = m; }
-    const share = (table.cells[a] - (a ? table.cells[a - 1] : 0)) / table.sum, d = direction((a % COLS + v) / COLS, ((a / COLS | 0) + w) / ROWS);
-    const k = 4 * Math.PI / (ROWS * COLS) / share;
-    return { d, E: radiance(d).map(x => x * k) };
-  }
   // 偏りの少ない乱数の代わり。k 番目の並びの i 個目
   const PRIMES = [2, 3, 5, 7, 11, 13, 17];
   function halton(i, k){ let f = 1, r = 0; for (const b = PRIMES[k]; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; }
-
-  /* ---------- 無地の背景 ----------
-     手前は影の落ちる明るい床で、奥へ行くほど、見上げる角度だけで決まる暗い壁の色へ溶ける */
-  const B = { uNearC: { value: color(0.5, 0.5, 0.5) }, uFarC: { value: color(0.052, 0.058, 0.064) }, uReach: { value: 10 } };
-  const BACKDROP = `uniform vec3 uNearC; uniform vec3 uFarC;
-    vec3 backdrop(vec3 d){ return mix(uNearC, uFarC, smoothstep(-0.2, 0.11, d.y)); }\n`;
-  const wall = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 24), new THREE.ShaderMaterial({
-    uniforms: B, side: THREE.BackSide, depthWrite: false,
-    vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: BACKDROP + 'varying vec3 vD; void main(){ gl_FragColor = vec4(backdrop(normalize(vD)), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
-  }));
-  wall.frustumCulled = false; wall.renderOrder = -10;
-  const floorMat = new THREE.MeshStandardMaterial({ color: FLOOR, roughness: 1 });
-  floorMat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, B);
-    sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);');   // 起伏の陰影は出さない
-    sh.fragmentShader = 'varying vec3 vP; uniform float uReach;\n' + BACKDROP + sh.fragmentShader.replace('#include <opaque_fragment>', `
-      outgoingLight = mix(outgoingLight, backdrop(normalize(vP - cameraPosition)), smoothstep(0.6, 4.5, length(vP.xz) / uReach));
-      #include <opaque_fragment>`);
-  };
 
   /* ---------- 重ね合わせ ---------- */
   const dome = new THREE.DirectionalLight(0xffffff, 0);
@@ -124,44 +51,28 @@ const still = (() => {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     showMat.uniforms.sum.value = sums[0].texture;
     showMat.uniforms.gap.value.set(shrink && shot.width > size.x * 1.2 ? 1 / size.x : 0, 1 / size.y);
-    if (S.scene === 'sky') { behind.background = scene.background; behind.backgroundIntensity = scene.backgroundIntensity; renderer.render(behind, camera); renderer.autoClear = false; }
+    if (!backdrop.studio()) { behind.background = scene.background; behind.backgroundIntensity = scene.backgroundIntensity; renderer.render(behind, camera); renderer.autoClear = false; }
     blit(showMat, null); renderer.autoClear = true;
   }
 
   /* ---------- 進行 ---------- */
-  let on = false, light = null, table = null, saved = null, n = 0, part = 0, parts = [], movedAt = 0, total = SAMPLES, load = 3e6, lastStep = 0;
+  let on = false, saved = null, n = 0, part = 0, parts = [], movedAt = 0, total = SAMPLES, load = 3e6, lastStep = 0;
   const seenCam = new THREE.Matrix4(), lastProj = new THREE.Matrix4();
   const ready = () => !!tree && !!trunk?.visible && !growthShow.running && !treePreview.shown && !$('busy').classList.contains('on');
-  function setLight(){
-    const view = V().subVectors(camera.position, controls.target).setY(0);
-    if (view.lengthSq() < 1e-6) view.set(0, 0, 1);
-    light = SETUPS[S.scene](view.normalize());
-    light.key.dir.applyAxisAngle(UP, degToRad(S.turn));
-    table = tableOf(light.radiance);
-    envProbe.sh.copy(table.sh);
-    sun.color.copy(light.key.color); sun.intensity = light.key.intensity;
-    // 影のない床の明るさを、そのまま背景の手前の色にする（床と背景の継ぎ目が出ない）
-    const E = table.sh.getIrradianceAt(UP, V()), k = light.key.intensity * light.key.dir.y / Math.PI;
-    B.uNearC.value.setRGB(E.x / Math.PI + k * light.key.color.r, E.y / Math.PI + k * light.key.color.g, E.z / Math.PI + k * light.key.color.b).multiply(FLOOR);
-    aim(sun, light.key.dir);
-  }
   function aim(l, d){ l.position.copy(l.target.position).addScaledVector(d, sun.shadow.camera.right * 3); }
   function look(){
-    const studio = S.scene === 'studio';
-    wall.visible = studio; petals.veil(studio); ground.material = studio ? floorMat : saved.ground;
-    saved.ground.color.setScalar(0.7);   // ふだんの地面は環境光を半分ほどに抑えている（090）。ここでは空の光も影付きの光で当たるので、色で合わせる
-    let r = 0; for (let i = 0; i < tree.n; i++) r = Math.max(r, Math.hypot(tree.px[i], tree.pz[i]));
-    B.uReach.value = Math.max(3, r * 1.3);
-    setLight(); restart();
+    backdrop.apply(); petals.veil(backdrop.studio());
+    grassColor(backdrop.studio() ? 1 : 0.7);   // ふだんの地面は環境光を半分ほどに抑えている（090）。ここでは空の光も影付きの光で当たるので、色で合わせる
+    restart();
   }
+  const grassColor = k => groundMat.color.setScalar(k);
   function restart(){ n = part = 0; parts = []; movedAt = performance.now(); paint(); }
 
   // 動かしている間の絵：ふだんの細かさで、環境光と影1つ
   function draft(){
-    if (S.scene === 'studio') setLight();
-    aim(sun, light.key.dir);
-    dome.intensity = 0; envProbe.intensity = 1; U.uFill.value = 1; U.uClump.value = saved.clump; setLeafShadow(LOD_SHADOW);
-    updateLeafLod(); wall.position.copy(camera.position);
+    if (!backdrop.follow()) aimSun(backdrop.light.key.dir);
+    dome.intensity = 0; envProbe.intensity = backdrop.gain; backdrop.ambient.value = 1; U.uFill.value = 1; U.uClump.value = saved.clump; setLeafShadow(LOD_SHADOW);
+    updateLeafLod();
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
   }
@@ -172,19 +83,19 @@ const still = (() => {
       if (n === 0) {   // 細かさをそろえる
         const w = S.size ? S.size : 0, buf = renderer.getDrawingBufferSize(new THREE.Vector2()), k = w ? Math.min(w, renderer.capabilities.maxTextureSize) / Math.max(buf.x, buf.y) : 1;
         targets(Math.round(buf.x * k), Math.round(buf.y * k));
-        wall.position.copy(camera.position);
-        U.uClump.value = 0; U.uFill.value = light.fill; envProbe.intensity = 0.18;
+        backdrop.follow();
+        U.uClump.value = 0; U.uFill.value = backdrop.light.fill; envProbe.intensity = 0.18 * backdrop.gain; backdrop.ambient.value = 0;
         if (all && leaves) {
           closeUp.visible = false; U.uNear.value = 0;
           for (const m of leafChunks) { m.userData.lod = 0; m.onAfterShadow(); }
           setLeafShadow(lods[1].count / 3 * leaves.count < 8e6 ? 1 : LOD_SHADOW);
         }
       }
-      const h = k => halton(n + 1, k), kd = light.key.dir, x = V().crossVectors(Math.abs(kd.y) < 0.95 ? UP : V(1, 0, 0), kd).normalize(), y = V().crossVectors(kd, x);
-      const r = Math.tan(degToRad(light.key.spread)) * Math.sqrt(h(2)), a = h(3) * Math.PI * 2;
+      const h = k => halton(n + 1, k), key = backdrop.light.key, kd = key.dir, x = V().crossVectors(Math.abs(kd.y) < 0.95 ? UP : V(1, 0, 0), kd).normalize(), y = V().crossVectors(kd, x);
+      const r = Math.tan(degToRad(key.spread)) * Math.sqrt(h(2)), a = h(3) * Math.PI * 2;
       aim(sun, V().copy(kd).addScaledVector(x, r * Math.cos(a)).addScaledVector(y, r * Math.sin(a)).normalize());
-      const { d, E } = pick(table, light.radiance, h(4), h(5), h(6));
-      aim(dome, d); dome.intensity = 1; dome.color.setRGB(...E);
+      const { d, E } = backdrop.sample(h(4), h(5), h(6));
+      aim(dome, d); dome.intensity = backdrop.gain; dome.color.setRGB(...E);
       camera.setViewOffset(shot.width, shot.height, h(0) - 0.5, h(1) - 0.5, shot.width, shot.height);
       parts = [[]];
       if (all) {
@@ -245,29 +156,36 @@ const still = (() => {
     asked = true;
     try { downloads = await window.claude?.use?.('downloads') ?? null; } catch (e) { console.warn('保存の仕組みを使えません', e); }
   }
+  // 下の操作欄に隠れる分だけ、画面の上下に余白を足す倍率
+  const room = () => canvas.clientHeight / Math.max(1, canvas.clientHeight - 2 * (bar.offsetHeight + 20));
+  function dolly(k){ camera.position.sub(controls.target).multiplyScalar(k).add(controls.target); controls.update(); }
   function open(){
     if (on) return;
     if (!ready()) { $('msg').textContent = '木ができてから、もう一度押してください'; return; }
     modeler.close(); askDownloads();
-    saved = { ground: ground.material, clump: U.uClump.value, person: person.visible, shadow: sun.castShadow, position: sun.position.clone() };
+    saved = { clump: U.uClump.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };
     setLowRes(false); setFaceOffset(false);
-    person.visible = false; hemi.intensity = 0; sun.castShadow = true;
+    person.visible = false; sun.castShadow = true;
     dome.target.position.copy(sun.target.position); dome.shadow.camera.copy(sun.shadow.camera);
-    scene.add(dome, dome.target, wall);
+    scene.add(dome, dome.target);
     total = isMobile() ? MOBILE_SAMPLES : SAMPLES;
     on = true; bar.hidden = false;
     document.body.classList.add('still'); resize();
+    // ふだんの画面で見えていた範囲が、下の操作欄に隠れずに全部入るだけ離れる。閉じるときに戻す
+    saved.scale = Math.max(saved.aspect / camera.aspect, room());
+    dolly(saved.scale);
+    $('stillscene').value = P.backdrop; $('stillturn').value = 0;
     look();
   }
   function close(){
     if (!on) return;
     on = false; bar.hidden = true; petals.veil(false);
-    scene.remove(dome, dome.target, wall); freeTargets();
-    ground.material = saved.ground; saved.ground.color.setScalar(1); person.visible = saved.person; hemi.intensity = HEMI;
-    sun.castShadow = saved.shadow; sun.position.copy(saved.position); sun.color.copy(sunColor); sun.intensity = sunPower;
-    envProbe.intensity = P.envLight; envProbe.sh.fromArray(DAYLIGHT[HDRIS[P.hdri] ?? 'builtin'].sh);
+    scene.remove(dome, dome.target); freeTargets();
+    grassColor(1); person.visible = saved.person; sun.castShadow = saved.shadow;
+    backdrop.turn = 0; backdrop.ambient.value = 1; backdrop.apply();
     U.uClump.value = saved.clump; U.uFill.value = 1; setLeafShadow(LOD_SHADOW);
     document.body.classList.remove('still'); resize();
+    dolly(1 / saved.scale);
     if (UI.current === 'shape') modeler.open();
     shadowDirty = true; invalidate();
   }
@@ -290,11 +208,17 @@ const still = (() => {
     renderer.setPixelRatio(dpr); renderer.setSize(css.x, css.y, false);
     present(true);
   }
-  $('stillscene').onchange = e => { S.scene = e.target.value; look(); };
-  $('stillturn').oninput = e => { S.turn = +e.target.value; setLight(); restart(); };
+  $('stillscene').onchange = e => { P.backdrop = e.target.value; UIKit.refreshAll(); syncBackdrop(); look(); };
+  $('stillturn').oninput = e => { backdrop.turn = +e.target.value; backdrop.apply(); restart(); };
   $('stillsize').onchange = e => { S.size = +e.target.value; restart(); };
   $('stillsave').onclick = save;
   $('stillclose').onclick = close;
+  $('stillfit').onclick = () => {
+    views.fit();
+    // 縦に余裕のある画面では、離れなくても操作欄に隠れない
+    const high = treeTop() * 0.6 / (camera.position.distanceTo(controls.target) * Math.tan(degToRad(camera.fov / 2)));
+    dolly(Math.max(1, Math.min(1, high) * room())); saved.scale = 1;
+  };
   $('stillopen').onclick = open;
   addEventListener('keydown', e => { if (on && e.key === 'Escape' && !document.querySelector('.askback')) { e.preventDefault(); close(); } });
   return { open, close, step, restart, get on(){ return on; }, get progress(){ return n / total; } };
