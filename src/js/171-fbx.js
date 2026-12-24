@@ -234,7 +234,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     let p=begin('Properties70');
     property('ThresholdsUsedAsPercentage','bool',1);
     property('Thresholds','compound');property('DisplayLevels','compound');
-    options.lods.forEach(({screen},i)=>{ if(screen) property('Thresholds|Level'+i,'double',double(screen*100)); property('DisplayLevels|Level'+i,'enum',0); });
+    options.lods.forEach(({screen},i)=>{ if(screen) property('Thresholds|Level'+i,'double',double(Math.min(100,screen*100))); property('DisplayLevels|Level'+i,'enum',0); });
     p();node('TypeFlags','LodGroup');done();
     done=begin('Model',id(root),label('Arbora','Model'),'LodGroup');
     node('Version',232);
@@ -326,7 +326,7 @@ async function fbxTextures(mat,tint,rows){
     let turn=0;
     const count=async()=>{
       const mine=++turn, stale=()=>mine!==turn || !body.isConnected, ready=on=>{ const b=body.closest('.askbox')?.querySelector('button.main'); if(b) b.disabled=!on; };
-      amountCtl.show(P.leaves && !choice.lods); farCtl.show(!choice.lods); levelCtl.show(P.leaves).name(choice.lods?(bloom?'LOD0の花の形':'LOD0の葉の形'):bloom?'花の形':'葉の形');
+      amountCtl.show(P.leaves && !choice.lods); farCtl.show(!choice.lods); levelCtl.show(P.leaves && !choice.lods).name(bloom?'花の形':'葉の形');
       depthCtl.show(!choice.far && P.roots); steps.hidden=true;
       ready(false);
       try{
@@ -334,11 +334,11 @@ async function fbxTextures(mat,tint,rows){
           counts.textContent='LODモデルを作っています…';
           const lods=await exportLods(choice,t=>{ if(!stale()) counts.textContent=t+'…'; }); if(stale()) return;
           tooMany=lods[0].triangles>EXPORT_MAX;
-          steps.replaceChildren(K.el('tr',{},...['段','三角形','使う大きさ'].map(textContent=>K.el('th',{textContent}))),...lods.map((l,i)=>
-            K.el('tr',{},K.el('td',{textContent:l.name}),K.el('td',{textContent:n(l.triangles)}),K.el('td',{textContent:l.screen?Math.round(l.screen*100)+'%以上':Math.round(lods[i-1].screen*100)+'%未満'}))));
+          steps.replaceChildren(K.el('tr',{},...['LOD','ポリゴン数','使い始める距離'].map(textContent=>K.el('th',{textContent}))),...lods.map(l=>
+            K.el('tr',{},K.el('td',{textContent:l.name}),K.el('td',{textContent:n(l.triangles)}),K.el('td',{textContent:(l.from<10?+l.from.toFixed(1):Math.round(l.from))+' m'}))));
           steps.hidden=false;
-          counts.textContent=tooMany?'LOD0が多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くしてください。':
-            '使う大きさは、画面の高さに対する木の高さの目安です。「環境 → LOD」で、切り替わりを先に確かめられます。FBX と、インポスターの画像・シェーダー・使い方を、1つの ZIP に入れて保存します。インポスターは、エンジンの側で材質を1つ作る必要があります。';
+          counts.textContent=tooMany?'LOD0が多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、ポリゴン数を減らしてください。':
+            '段の数、ポリゴン数、距離は「環境 → LOD」で変えられます。'+(lodSettings.value.card?'FBX と、インポスターの画像・シェーダー・使い方を、1つの ZIP に入れて保存します。インポスターは、エンジンの側で材質を1つ作る必要があります。':'FBX を ZIP に入れて保存します。');
         }else{
           if(choice.far) counts.textContent='LODモデルを作っています…';
           const c=(await exportParts(choice)).counts; if(stale()) return;
@@ -351,7 +351,7 @@ async function fbxTextures(mat,tint,rows){
         ready(!tooMany);
       }catch(e){ if(!stale()) counts.textContent='計算できませんでした。'+e.message; }
     };
-    // 用途を選ぶと下の項目がまとめて決まる。下を変えたら用途は「自分で選ぶ」になる（LOD は、LOD0 の形だけを変えられる）
+    // 用途を選ぶと下の項目がまとめて決まる。下を変えたら用途は「自分で選ぶ」になる（LOD の段の数・ポリゴン数・距離は、環境 → LOD で決めてある値を使う）
     const own='自分で選ぶ', detail=()=>{
       if(!choice.lods) choice.preset=Object.keys(PRESETS).find(k=>Object.entries(PRESETS[k]).every(([f,v])=>choice[f]===v))||own;
       presetCtl.update(); count();
@@ -396,7 +396,7 @@ async function fbxTextures(mat,tint,rows){
       },progress);
       // Artifact の中では用意されている保存の仕組みを使う。FBX は受け付けないので、ZIP に入れる
       const downloads=await window.claude?.use?.('downloads')??null, zip=lods || downloads, file=zip ? name.replace(/fbx$/,'zip') : name;
-      if(zip){ progress('ZIP'); data=await makeZip({[name]:data,...lods && await impostorFiles(await impostor.get())}); }
+      if(zip){ progress('ZIP'); data=await makeZip({[name]:data,...lods && lodSettings.value.card && await impostorFiles(await impostor.get())}); }
       if(downloads) await downloads.save({filename:file,data});
       else{
         const a=document.createElement('a'),url=URL.createObjectURL(data);

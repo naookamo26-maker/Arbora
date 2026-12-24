@@ -81,6 +81,11 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 .lodsteps th,.lodsteps td{padding:3px 0;text-align:left;font-weight:400}
 .lodsteps th{color:var(--muted)}
 .lodsteps tr.on td{font-weight:700}
+.lodset{width:100%;margin:4px 0 8px;border-collapse:collapse;font-size:12px}
+.lodset th{color:var(--muted);font-weight:400;text-align:right;padding:2px 0}
+.lodset td{padding:2px 0 2px 8px;text-align:right}
+.lodset :is(th,td):first-child{text-align:left;padding-left:0;white-space:nowrap}
+.lodset input{width:100%;min-height:28px;padding:0 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);text-align:right;font:inherit;font-variant-numeric:tabular-nums}
 #details .lodsteps{font-size:11px}
 #details .lodsteps :is(th,td){white-space:nowrap}
 #details .lodsteps :is(th,td):nth-child(n+2){text-align:right;padding-left:5px}

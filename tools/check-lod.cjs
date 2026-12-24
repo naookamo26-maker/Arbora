@@ -1,10 +1,10 @@
-// LOD の木部（089-simplify.js）を確かめる。面の数が目標どおりで、壊れた面・裏返った樹皮・新しい穴がなく、輪郭が大きく変わらないこと。
+// LOD の木部（089-simplify.js）と設定（132-lod-settings.js）を確かめる。面の数が目標どおりで、壊れた面・裏返った樹皮・新しい穴がなく、輪郭が大きく変わらないこと。
 // 使い方：node tools/check-lod.cjs [樹種,シード,樹齢 ...]
 const assert=require('node:assert/strict'), fs=require('node:fs'), THREE=require('three');
 const dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).filter(n=>/^0[1-8]/.test(n)).sort().map(n=>fs.readFileSync(dir+n,'utf8')).join('\n');
 const app=new Function('THREE',code+';return {P,speciesDefaults,derive,generate,windRigOf,woodMaterialGeometry,simplifyWood};')(THREE);
-const list=process.argv.length>2 ? process.argv.slice(2) : ['サクラ,7784,30','スギ,7,30','ケヤキ,12,50','マツ,7,60'];
+const list=process.argv[2]==='settings' ? [] : process.argv.length>2 ? process.argv.slice(2) : ['サクラ,7784,30','スギ,7,30','ケヤキ,12,50','マツ,7,60'];
 for(const item of list){
   const [species,seed,age]=item.split(','), p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age}), tree=app.generate(p);
   tree.rig=app.windRigOf(tree);
@@ -39,4 +39,23 @@ for(const item of list){
     assert.ok(Math.abs(s.box[4]-full.box[4])<height*[.02,.06,.15][i],'高さの変わり '+(s.box[4]-full.box[4]).toFixed(2)+' / '+height.toFixed(1)+' m');
     console.log(species,seed,age,`段${i+1}`,'面',faces,'面積の比',(s.area/full.area).toFixed(2));
   });
+}
+// 設定：どの順で変えても、遠い段ほど軽く、遠くから使う。残した値から同じ設定に戻り、壊れた値は使わない
+{
+  const box={}, storage={getItem:k=>box[k]??null,setItem:(k,v)=>{box[k]=v;}}, now=f=>{f();return 0;};
+  const make=()=>new Function('THREE','localStorage','setTimeout','clearTimeout','window','let tree={py:[0,10]},leaves=null;const P={leaves:true};'+fs.readFileSync(dir+'132-lod-settings.js','utf8')+';return lodSettings;')(THREE,storage,now,()=>{},{});
+  const s=make(), ordered=()=>{
+    const list=s.steps(), from=list.map(x=>x.from), tris=s.value.steps.map(x=>x.tris??Infinity);
+    assert.ok(from.every((d,i)=>!i||d>from[i-1]),'距離の順 '+from);assert.ok(tris.every((n,i)=>!i||n<tris[i-1]),'面の順 '+tris);
+    assert.ok(list.every((x,i)=>i===list.length-1?x.screen===0:x.screen>0&&(!i||x.screen<list[i-1].screen)),'切り替える大きさの順');
+  };
+  assert.ok(s.standard);ordered();
+  assert.deepEqual(s.steps().slice(1,4).map(x=>[x.wood,x.canopy]),[[80000,200000],[16000,60000],[4000,16000]],'標準の配分');
+  s.setTris(0,50000);ordered();s.setTris(2,300000);ordered();assert.equal(s.value.steps[2].tris,300000);s.setTris(0,null);ordered();
+  s.setFrom(1,79);ordered();assert.equal(s.starts()[1],79);s.setFrom(3,5);ordered();assert.equal(s.starts()[3],5);
+  for(const n of [6,1,3]){s.setCount(n);ordered();assert.equal(s.value.steps.length,n);}
+  assert.deepEqual(make().value,s.value,'残した設定');
+  s.reset();assert.ok(s.standard);
+  for(const bad of ['','{','{"steps":[]}','{"steps":[{"tris":null,"from":null},{"tris":null,"from":null}],"cardFrom":null}']){box['arbora.lod.v1']=bad;assert.ok(make().standard,'壊れた値 '+bad);}
+  console.log('LODの設定 OK');
 }
