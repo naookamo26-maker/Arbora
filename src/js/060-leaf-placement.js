@@ -153,6 +153,11 @@ function leafMatrices(tree, p, density=false){
         ax.addScaledVector(t,0.24+0.32*Math.cos(th*0.37));
         ax.y+=0.27*Math.sin(th*0.73);
       }
+      if (blooming && m === 0 && !T.kids[i].length) {
+        // 枝先の花の小枝は枝の延長に付け、節の先へ伸びる枝の端まで花で包む。造形で曲げた枝は、曲げた後の向きに合わせる
+        const q=T.par[i], w=tree.leafYaw?.[i] || 0, x=tree.px[i]-tree.px[q], z=tree.pz[i]-tree.pz[q];
+        ax.set(Math.cos(w)*x-Math.sin(w)*z,tree.py[i]-tree.py[q],Math.cos(w)*z+Math.sin(w)*x).normalize().addScaledVector(o,.2);
+      }
       if (broad && m === 0 && !T.kids[i].length) ax.copy(t).addScaledVector(o, 0.25);   // 枝先の小枝は枝の延長に付く
       if(pine){
         // 針葉を支える新梢は枝の上面から光へ立ち上がる。
