@@ -181,7 +181,7 @@ K.slider(windUI,P,'windDir',{min:0,max:360,step:1,label:'風向き（°）',onCh
 
 function tcShow(){
   rootBtn.show(P.roots);
-  clearDrawing.show(!!(P.trunkCurve || P.limbEdits.length || P.branchCuts.length || P.crownEdits.length || P.rootEdits.length || P.woodSculpt));
+  clearDrawing.show(!!(P.trunkCurve || P.limbEdits.length || P.branchAdds.length || P.branchCuts.length || P.crownEdits.length || P.rootEdits.length || P.woodSculpt));
   const active=!!P.trunkCurve && P.useTrunkCurve;
   tcCtl.show(!!P.trunkCurve);
   tcModeCtl.show(active);

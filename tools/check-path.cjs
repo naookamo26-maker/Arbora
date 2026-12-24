@@ -30,7 +30,7 @@ for(const species of ['マツ','サクラ','ケヤキ','スギ']){
     assert.ok(b[i].elements.every(Number.isFinite));
   }
   const spin=generate(derive({...settings,trunkCurveRest:rest,trunkCurve:rest,
-    trunkProfile:[[0,0],[0,75],[0,-45],[0,35]]}));
+    trunkProfile:[[0,0,0],[0,75,0],[0,-45,0],[0,35,0]]}));
   const leaves=leafMatrices(spin,p);
   assert.equal(leaves.length,a.length);
   let turned=0;

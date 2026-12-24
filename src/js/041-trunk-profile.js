@@ -1,3 +1,4 @@
+// P.trunkProfile：幹のパスの点ごとの [太さの増減%, ねじれ°, 角ばり%]。角ばりは 040 の trunkBend が使う。
 // 各節を近いパス区間へ投影。幹から離れた枝は付け根の回転を引き継ぐ。
 function applyTrunkProfile(T,p){
   const profile=p.trunkProfile;
@@ -13,6 +14,7 @@ function applyTrunkProfile(T,p){
   // 側枝は分岐からの枝沿い距離で幹の影響を減らす。幹に戻る枝にも再適用しない。
   const travel=new Float64Array(T.n), reach=new Float64Array(T.n);
   const originalRadius=rad.slice();
+  rad[0]*=1+profile[0][0]/100;
   const twist=profile.some(([,angle])=>angle!==0);
   if(twist) T.leafYaw=new Float32Array(T.n);
   if(twist && !T.leafRest) saveLeafRest(T);
@@ -32,17 +34,18 @@ function applyTrunkProfile(T,p){
     }
     const weight=support*(1-THREE.MathUtils.smoothstep(best,.6,2.2));
     const base=THREE.MathUtils.smoothstep(point.y,collar,collar*2.5);
-    const sample=c=>THREE.MathUtils.lerp(profile[k][c],profile[k+1][c],u*u*(3-2*u))*base;
+    const sample=c=>THREE.MathUtils.lerp(profile[k][c],profile[k+1][c],u*u*(3-2*u));
     // 太くする場合、側枝への伝達は半分に抑える。細くする場合は親との径比を保護。
     const change=weight*sample(0)/100;
     const gain=change>0 && reach[i] ? change*.5 : change;
     const ratio=originalRadius[i]/Math.max(originalRadius[parent],1e-6);
-    rad[i]=Math.min(originalRadius[i]*(1+gain),rad[parent]*Math.max(.96,ratio));
+    // 幹は、点の所だけを太くも細くもできる
+    rad[i]=reach[i] ? Math.min(originalRadius[i]*(1+gain),rad[parent]*Math.max(.96,ratio)) : originalRadius[i]*(1+gain);
     if(!twist) continue;
     axis.copy(axes[k]).lerp(axes[k+1],u).normalize();
     const rot=rotations[parent].clone();
     if(weight && axis.lengthSq()>.5)
-      rot.slerp(new THREE.Quaternion().setFromAxisAngle(axis,sample(1)*Math.PI/180),weight);
+      rot.slerp(new THREE.Quaternion().setFromAxisAngle(axis,sample(1)*base*Math.PI/180),weight);
     rotations.push(rot);
     // 親からのベクトルを回すことで節間長を維持。
     // 同じ分岐から出る全ての節間に共通の回転を使い、股の開き角を保つ。

@@ -52,10 +52,10 @@ for(const species of ['サクラ','マツ','ケヤキ','スギ']){
   Object.assign(P,{species},speciesDefaults(species),{age:25});
   P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,6,0]];
   const a=make();
-  P.trunkProfile=[[0,0],[40,0],[0,0]];
+  P.trunkProfile=[[0,0,0],[40,0,0],[0,0,0]];
   const thick=make();
   for(const k of ["px","py","pz"]) assert.deepEqual(a[k],thick[k]);
-  P.trunkProfile=[[0,0],[40,45],[0,0]];
+  P.trunkProfile=[[0,0,0],[40,45,0],[0,0,0]];
   const b=make();
   assert.equal(a.rad[0],b.rad[0]);
   assert.deepEqual(a.par,b.par);
@@ -78,7 +78,7 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   Object.assign(P,{species},speciesDefaults(species),{age:25});
   P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,5,0],[0,10,0]];
   const a=make();
-  P.trunkProfile=[[0,0],[60,90],[-30,-90],[0,0]];
+  P.trunkProfile=[[0,0,0],[60,90,0],[-30,-90,0],[0,0,0]];
   const b=make();
   let error=0,count=0;
   for(let q=0;q<a.n;q++){

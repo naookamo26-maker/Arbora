@@ -324,7 +324,7 @@ const frameSize = (requested, columns) => {
       await generate(page, specOf(cases[0]), false);
       const {limbs, crown} = await page.evaluate(() => arboraQA.parts()), at = v => `[${v.join(',')}]`;
       console.log(labelOf(cases[0]) + '（枝は編集前の位置）');
-      for (const l of limbs) console.log(`${l.parent === null ? '主枝' : `  ${l.parent}の枝`} ${l.id} | 付け根${at(l.from)} 先${at(l.tip)} 長さ${l.lengthM}m 半径${l.radiusCm}cm`);
+      for (const l of limbs) console.log(`${!l.id ? '幹' : l.parent === null ? '主枝' : `  ${l.parent}の枝`} ${l.id} | 付け根${at(l.from)} 先${at(l.tip)} 長さ${l.lengthM}m 半径${l.radiusCm}cm`);
       for (const c of crown) {
         console.log(`樹冠 ${c.key} | 中心(x,z)${at(c.center)} 高さ${c.bottomM}〜${c.topM}m 半径（1行が1段、下から。左から +x、+x+z、+z … の8方位）`);
         for (const r of c.radius) console.log('  ' + r.map(v => v.toFixed(1)).join(' '));

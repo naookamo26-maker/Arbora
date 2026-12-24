@@ -56,7 +56,16 @@
 </div>
 
 <button id="cutline" type="button" class="main" hidden></button>
+<div id="editbars">
+<div id="editbtns">
+<div id="branchbar" role="group" aria-label="枝を足す" hidden><button id="brnew" type="button">枝を足す</button><button id="brswap" type="button">別の枝ぶり</button><button id="brdel" type="button">足した枝を消す</button></div>
 <div id="limbbar" role="group" aria-label="枝の操作点" hidden><button id="ptadd" type="button">点を足す</button><button id="ptdel" type="button">点を消す</button><button id="ptpin" type="button">固定する</button></div>
+</div>
+<div id="pointbar" role="group" aria-label="選んだ点の形" hidden>
+  <label><span>点の太さ</span><input id="ptthick" type="range" step="5"><output id="ptthickout"></output></label>
+  <label id="ptsharprow"><span>角ばり</span><input id="ptsharp" type="range" min="0" max="100" step="5"><output id="ptsharpout"></output></label>
+</div>
+</div>
 <div id="cutbar" role="group" aria-label="選んだ切り口" hidden>
   <label><span>切ってからの年数</span><input id="cutyears" type="range" min="0" step="1"><output id="cutyearsout"></output></label>
   <button id="cutundo" type="button">枝を戻す</button>
@@ -83,16 +92,15 @@
 </div>
 
 <!-- 幹のパスの操作。「造形」のページへ移して表示する（157-modeler.js） -->
-<div id="tcpanel" role="group" aria-label="幹のパス" hidden>
+<div id="tcpanel" role="group" aria-label="全体のパス" hidden>
   <div class="btnrow bendrow"><span>曲がり</span><button id="tcsoften">緩める</button><button id="tcsharpen">強める</button></div>
-  <div class="btnrow bendrow"><span>太さ</span><output id="tcsize"></output><button id="tcthin">−10%</button><button id="tcthick">＋10%</button></div>
   <label class="tcrange">一緒に動く範囲 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
-  <div class="btnrow"><button id="tcnow">幹を元の形に戻す</button></div>
-  <details class="sec" id="tcmore"><summary>幹の詳しい調整</summary>
+  <div class="btnrow"><button id="tcnow">全体の曲がりを元に戻す</button></div>
+  <details class="sec" id="tcmore"><summary>全体の詳しい調整</summary>
     <div class="btnrow bendrow"><span>点の操作</span><select id="tcaction" aria-label="点の操作"><option value="move">1点ずつ動かす</option><option value="multi">複数の点を選ぶ</option><option value="pin">点を固定・解除</option></select></div>
     <div class="btnrow bendrow"><span>重ね方</span><select id="tclayer" aria-label="編集の重ね方"><option value="base">全体の形</option><option value="local">局所の調整</option></select><button id="tcflatten">局所を解除</button></div>
     <div class="btnrow bendrow"><span>ねじれ</span><output id="tcangle"></output><button id="tcleft">−15°</button><button id="tcright">＋15°</button></div>
-    <div class="btnrow"><button id="tcneutral">選んだ点の太さとねじれを戻す</button></div>
+    <div class="btnrow"><button id="tcneutral">選んだ点の太さ・角ばり・ねじれを戻す</button></div>
     <div class="btnrow"><button id="tcadd">点を増やす</button><button id="tcdel">点を減らす</button><button id="tcstraight">まっすぐにする</button></div>
   </details>
   <p id="tccontacts" hidden role="status"></p>
@@ -110,7 +118,7 @@
     <li>PCでは「保存」で設定と編集をJSONに残し、「書き出し（FBX）」でモデルを書き出します。</li>
   </ol>
   <h3>造形の操作</h3>
-  <p>幹・枝は「幹」「主枝」「その先の枝」の順に表示を細かくできます。押して選び、丸い点をドラッグして動かします。枝の付け根の青い点は、親の幹や枝に沿って動きます。「点を足す」を押してから枝の上を押すと、そこに点が増えます。「固定する」を押した点は、ほかの点を動かしても動きません。「切る」では、太い枝を押すとその場所で切れます。「線で切る」を押してから線を引くと、線に重なった太い枝がまとめて切れます。切り口の点を押して選ぶと、切ってからの年数を変えて新しい枝を芽吹かせたり、枝を元に戻したりできます。樹冠は葉全体を包む縦と横の線を引いて、ふくらみと高さを変えます。点や線のない所をドラッグすると視点が回ります。</p>
+  <p>「全体」では木全体を曲げ、「幹と主枝」「その先の枝」では1本ずつ直します。幹は地面から分かれ目までを直せます。押して選び、丸い点をドラッグして動かします。枝の付け根の青い点は、引くと青く光る幹や枝へ移せます。「枝を足す」を押してから幹や枝の上を押すと、枝が増えます。点を押すと、その点の太さと角ばりを変えられます。「点を足す」を押してから枝の上を押すと、そこに点が増えます。「固定する」を押した点は、ほかの点を動かしても動きません。「切る」では、太い枝を押すとその場所で切れます。「線で切る」を押してから線を引くと、線に重なった太い枝がまとめて切れます。切り口の点を押して選ぶと、切ってからの年数を変えて新しい枝を芽吹かせたり、枝を元に戻したりできます。樹冠は葉全体を包む縦と横の線を引いて、ふくらみと高さを変えます。点や線のない所をドラッグすると視点が回ります。</p>
   <h3>視点の操作</h3>
   <p>マウスは左ドラッグで回転、中ドラッグ（またはShift＋左ドラッグ）で移動、ホイールか右ドラッグでカーソルの位置へズーム。タッチは1本指で回転、2本指で移動とズーム。画面上の「全体・正面・側面・上面・見上げ」で視点を切り替えます。</p>
   <h3>素材</h3>
