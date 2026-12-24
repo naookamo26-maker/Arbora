@@ -365,20 +365,21 @@ function fillCherryCrown(T,p){
     if(cont[q]!==i && whole[i] && count[i]>=25 && count[i]<=600 && span>.8*reach[i]) donors.push({root:i,span});
   }
   if(!donors.length) return;
-  const pick=rng(p.seed*53+19), goals=[[0,0]], turn=pick()*6.283;
-  for(const [r,m] of [[.36,6],[.66,10]]) for(let k=0;k<m;k++) goals.push([r*wide,turn+r*9+k*2*Math.PI/m]);
+  const pick=rng(p.seed*53+19), goals=[[0,0,1]], turn=pick()*6.283;
+  // 半径、本数、高さ（傘の面に対する比）。中ほどの高さにも置き、分かれた大枝の間に丸い穴が開かないようにする
+  for(const [r,m,h] of [[.36,6,1],[.66,10,1],[.2,4,.68],[.45,7,.62]]) for(let k=0;k<m;k++) goals.push([r*wide,turn+r*9+k*2*Math.PI/m,h]);
   const usual=ends.length*.24**2, spots=ends.map(i=>[px[i],py[i],pz[i]]), used=[], add=[];
-  for(const [r,a] of goals){
-    const x=cx+r*Math.cos(a), z=cz+r*Math.sin(a), y=base+1.16*(top-base)*Math.sqrt(1-.85*(r/wide)**2);
+  for(const [r,a,h] of goals){
+    const x=cx+r*Math.cos(a), z=cz+r*Math.sin(a), y=base+1.16*h*(top-base)*Math.sqrt(1-.85*(r/wide)**2);
     let near=0;
-    for(const v of spots) if(v[1]>base+.6*(y-base) && Math.hypot(v[0]-x,v[2]-z)<.24*wide) near++;
+    for(const v of spots) if((h<1 ? Math.abs(v[1]-y)<.24*(top-base) : v[1]>base+.6*(y-base)) && Math.hypot(v[0]-x,v[2]-z)<.24*wide) near++;
     const empty=1-smooth(near/usual,.2,.7), u=[pick(),pick(),pick()];
     if(empty<.15) continue;
     let at=-1, best=1e9;
     for(let i=1;i<n;i++){
       if(low[i] || T.rad[i]<.04 || broken?.has(i) || cont[i]<0) continue;
       const ex=x-px[i], ey=y-py[i], ez=z-pz[i], l=Math.hypot(ex,ey,ez);
-      if(l<.18*wide || l>.8*wide || ey<.35*l || used.some(j=>Math.hypot(px[i]-px[j],py[i]-py[j],pz[i]-pz[j])<.7)) continue;
+      if(l<.18*wide || l>.8*wide || ey<(h<1 ? .1 : .35)*l || used.some(j=>Math.hypot(px[i]-px[j],py[i]-py[j],pz[i]-pz[j])<.7)) continue;
       // 親の枝の向きから30〜70度開く所を選ぶ
       const c=(ex*dx[i]+ey*dy[i]+ez*dz[i])/l, score=l+wide*(1.2*Math.max(0,c-.85)+.5*Math.max(0,.3-c));
       if(score<best){ best=score; at=i; }

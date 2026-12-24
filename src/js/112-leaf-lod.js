@@ -231,7 +231,8 @@ async function colorLeaves(leaves){
     if(P.species==='サクラ' && P.blossom) c.setRGB(1-0.03*(q[2]+0.5),0.925+q[1]*0.14,0.955+q[1]*0.07+q[2]*0.04);
     if(P.species==='サクラ' && P.blossom && ao){
       // 花の塊の下側と奥は、まわりの花の照り返しで赤みのある陰になる
-      const lit=THREE.MathUtils.smoothstep(ao.getZ(i)+.9*(ao.getX(i)-.6),-.35,.75), k=.95*(1-lit)*P.sunTint*2;
+      const lit=THREE.MathUtils.smoothstep(ao.getZ(i)+.9*(ao.getX(i)-.6),-.35,.75), k=.9*(1-lit)*P.sunTint*2, sun=.55*lit;
+      c.g+=(1-c.g)*sun; c.b+=(1-c.b)*sun;   // 日の当たる側の花は白く見える
       c.r*=1-.3*k; c.g*=1-.43*k; c.b*=1-.33*k;
     }
     leaves.setColorAt(i, c);
