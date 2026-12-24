@@ -105,9 +105,10 @@ const dataUI=K.section(generateUI,'編集データ',{open:false});
 dataUI.append(K.el('p',{className:'hint',textContent:'造形の編集は、いまの木だけのものです。シードを変えると外れ、「戻す」で編集した木に戻ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
 const clearDrawing=K.button(dataUI,'造形の編集をすべて消す',async()=>{
   if(!await K.ask('この木の幹・主枝・切った枝・樹冠・根の編集を、すべて消しますか？',{ok:'消す',danger:true})) return;
-  treeProject.clear();
+  const grown=P.grown; treeProject.clear(); P.grown=grown;   // 枝ぶりは今のまま、編集だけを消す
   applyTreeChange();
 });
+const regrowTree=K.button(dataUI,'今の版の枝ぶりで育て直す',()=>{ P.grown=null; applyTreeChange(); });
 if(!isMobile()) K.button(dataUI,'最初からやり直す（自動保存を消す）',()=>editHistory.reset());
 
 /* ---------- 造形（中身は 157-modeler.js が作る） ---------- */
@@ -184,6 +185,7 @@ K.slider(windUI,P,'windDir',{min:0,max:360,step:1,label:'風向き（°）',onCh
 function tcShow(){
   rootBtn.show(P.roots);
   clearDrawing.show(treeProject.edited());
+  regrowTree.show(!!grownFor(P) && grownFor(P).by!==GROWN_BY);
   const active=!!P.trunkCurve && P.useTrunkCurve;
   tcCtl.show(!!P.trunkCurve);
   tcModeCtl.show(active);
@@ -209,7 +211,7 @@ projectFile.onchange=async()=>{
   const file=projectFile.files[0];
   projectFile.value='';
   if(!file) return;
-  if(file.size>1024*1024) return K.tell('1 MB以下の樹形JSONを選んでください。');
+  if(file.size>8*1024*1024) return K.tell('8 MB以下の樹形JSONを選んでください。');
   try {
     treeProject.restore(await file.text());
   } catch {
@@ -218,10 +220,12 @@ projectFile.onchange=async()=>{
   applyTreeChange();
   $('msg').textContent=file.name+' を開きました';
 };
+// いまの木の骨組みの控え。値を変えて作り直している間は null
+const grownNow=()=>grownFor(P) || (tree?.grown?.key===grownKey(P) ? tree.grown : null);
 $('open').onclick=()=>projectFile.click();
 $('save').onclick=()=>{
   const a=document.createElement('a');
-  const blob=new Blob([treeProject.save()],{type:'application/json'});
+  const blob=new Blob([treeProject.save(grownNow() || generate(derive(P)).grown)],{type:'application/json'});
   a.href=URL.createObjectURL(blob);
   a.download='Arbora-'+P.species+'-'+P.seed+'.json';
   document.body.append(a);
