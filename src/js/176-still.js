@@ -57,7 +57,7 @@ const still = (() => {
   }
 
   /* ---------- 進行 ---------- */
-  const BARK_LIFT = 1.3;   // 樹皮の画像は溝の陰まで描き込んであり、影を正しく当てると暗く沈む分を戻す。書き出す画像は変えない
+  const BARK_LIFT = 1.4;   // 樹皮の画像は溝の陰まで描き込んであり、影を正しく当てると暗く沈む分を戻す。書き出す画像は変えない
   let lit = 0;   // 照り返しの計算（174）。0：まだ、1：計算中、2：できた
   let on = false, saved = null, n = 0, part = 0, parts = [], movedAt = 0, total = SAMPLES, load = 3e6, lastStep = 0;
   const seenCam = new THREE.Matrix4(), lastProj = new THREE.Matrix4();
@@ -176,11 +176,14 @@ const still = (() => {
     dome.target.position.copy(sun.target.position); dome.shadow.camera.copy(sun.shadow.camera);
     scene.add(dome, dome.target);
     total = isMobile() ? MOBILE_SAMPLES : SAMPLES;
+    const whole = treeInView(), back = camera.position.clone().sub(controls.target);
+    Object.assign(saved, { eye: camera.position.clone(), look: controls.target.clone() });
     on = true; bar.hidden = false;
     document.body.classList.add('still'); resize();
-    // ふだんの画面で見えていた範囲が、下の操作欄に隠れずに全部入るだけ離れる。閉じるときに戻す
-    saved.scale = Math.max(saved.aspect / camera.aspect, room());
-    dolly(saved.scale);
+    // 木の全体が見えていれば、同じ向きのまま、下の操作欄を除いた範囲の中央へ置き直す。
+    // 手元に寄っていたときは、見えていた範囲が隠れずに入るだけ離れる。どちらも閉じるときに戻す
+    if (whole) frameTree(tree, back.toArray()); else dolly(Math.max(saved.aspect / camera.aspect, room()));
+    saved.scale = camera.position.distanceTo(controls.target) / back.length(); saved.placed = camera.position.clone();
     $('stillscene').value = P.backdrop; $('stillturn').value = 0;
     look();
   }
@@ -192,7 +195,8 @@ const still = (() => {
     backdrop.turn = 0; backdrop.ambient.value = 1; backdrop.apply();
     U.uClump.value = saved.clump; U.uFill.value = 1; U.uTrans.value = saved.trans; bounce.free(); setLeafShadow(LOD_SHADOW);
     document.body.classList.remove('still'); resize();
-    dolly(1 / saved.scale);
+    if (saved.placed?.distanceTo(camera.position) < 1e-4) { camera.position.copy(saved.eye); controls.target.copy(saved.look); controls.update(); }
+    else dolly(1 / saved.scale);   // 静止画の間に動かした向きは残す
     if (UI.current === 'shape') modeler.open();
     shadowDirty = true; invalidate();
   }
@@ -221,10 +225,7 @@ const still = (() => {
   $('stillsave').onclick = save;
   $('stillclose').onclick = close;
   $('stillfit').onclick = () => {
-    views.fit();
-    // 縦に余裕のある画面では、離れなくても操作欄に隠れない
-    const high = treeTop() * 0.6 / (camera.position.distanceTo(controls.target) * Math.tan(degToRad(camera.fov / 2)));
-    dolly(Math.max(1, Math.min(1, high) * room())); saved.scale = 1;
+    frameTree(); saved.scale = 1; saved.placed = null;
   };
   $('stillopen').onclick = open;
   addEventListener('keydown', e => { if (on && e.key === 'Escape' && !document.querySelector('.askback')) { e.preventDefault(); close(); } });

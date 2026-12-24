@@ -34,11 +34,7 @@ async function rebuild(){
     if (!growthShow.running) treePreview.show(grown);
     placePerson(next);
     // 視点を合わせるのも骨格の時点で済ませる（完成を待つ間にカメラを動かしても、あとで戻さない）
-    if (wantFrame) {
-      let top = 0, w = 0;
-      for (let i = 0; i < next.n; i++) { top = Math.max(top, next.py[i]); w = Math.max(w, Math.abs(next.px[i]), Math.abs(next.pz[i])); }
-      frameTree(top, w * 2 + P.leafSize * 2); wantFrame = false;
-    }
+    if (wantFrame) { frameTree(next); wantFrame = false; }
     // 同じスレッドでメッシュを作るときは画面が止まるので、先に骨格を1回描いておく
     if (!meshBuilder.inWorker) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
     if (run !== buildRun) return null;
@@ -186,18 +182,49 @@ function setLeavesShown(){
   showTreeStats();
 }
 
-// 木の全体が画面に収まる斜め前からの視点（140-ui.js の「全体」ボタンでも使う）
-function frameTree(top, width = tree.width){
-  // 木（高さ top・幅 width）が画面に収まる最短の距離を、縦横の画角から求める。少しだけ余白を残す
-  const h = top / 2, w = width / 2;
-  const v = THREE.MathUtils.degToRad(camera.fov) / 2, hz = Math.atan(Math.tan(v) * camera.aspect);
-  const d = Math.max(h / Math.tan(v), w / Math.tan(hz)) * 1.08 + w * 0.6;   // 奥行き（樹冠の手前側）のぶんを足す
-  // 目の高さは以前と同じ樹高の35%（中心より少し下から、わずかに見上げる）。水平方向は斜め前
-  const dir = new THREE.Vector3(0.55, 0, 0.85).normalize();
-  controls.target.set(0, h, 0);
-  camera.position.copy(controls.target).addScaledVector(dir, d);
-  camera.position.y = top * 0.35;
+// 画面に重なる操作欄を除いた、木を置ける範囲（中央から上下の端まで。画面の半分を1とする）
+function openArea(){
+  const c = canvas.getBoundingClientRect(), mid = c.top + c.height / 2; let top = 0, bottom = 0;
+  for (const id of ['views', 'stillopen', 'stillbar']) {
+    const r = $(id).getBoundingClientRect(); if (!r.height) continue;
+    if (r.top < mid) top = Math.max(top, r.bottom - c.top); else bottom = Math.max(bottom, c.bottom - r.top);
+  }
+  return [top, bottom].map(v => Math.max(0.2, 1 - 2 * v / c.height));
+}
+/* 木 T を向き dir（木から見た視点の向き）から、樹冠の端まで画面に収める（最初の視点と、140 の視点のボタンで使う）。
+   幹の位置ではなく、写った範囲の真ん中を画面の中央に置くので、片側へ伸びた木も寄らない。
+   奥行きも含めて、上下左右の端がちょうど入る距離を1回で求める */
+const VIEW_FIT = [0.54, -0.05, 0.84];   // 斜め前の、目の高さからわずかに見上げる向き
+function frameTree(T = tree, dir = VIEW_FIT){
+  const back = new THREE.Vector3(...dir).normalize(), right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), back).normalize(), up = new THREE.Vector3().crossVectors(back, right);
+  const MARGIN = 0.9, tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * MARGIN, tx = tan * camera.aspect, [tu, td] = openArea().map(v => v * tan), pad = P.leafSize;
+  let r = -Infinity, l = Infinity, u = -Infinity, d = Infinity, z0 = Infinity, z1 = -Infinity;
+  const p = new THREE.Vector3();
+  for (let i = 0; i < T.n; i++) {
+    p.set(T.px[i], Math.max(0, T.py[i]), T.pz[i]);
+    const x = p.dot(right), y = p.dot(up), z = p.dot(back) + pad;
+    r = Math.max(r, x + pad + tx * z); l = Math.min(l, x - pad - tx * z);
+    u = Math.max(u, y + pad + tu * z); d = Math.min(d, y - td * z);
+    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  }
+  const D = Math.max(z1 + 0.5, (r - l) / (2 * tx), (u - d) / (tu + td)), y = (u - tu * D + d + td * D) / 2, z = (z0 + z1) / 2;
+  // 高さで距離が決まったときは横に余りが出る。手前と奥で写る大きさが違うので、写った左右の端がそろうまで寄せる
+  let x = (r + l) / 2;
+  for (let step = 0; step < 3; step++) {
+    let a = Infinity, b = -Infinity;
+    for (let i = 0; i < T.n; i++) { p.set(T.px[i], Math.max(0, T.py[i]), T.pz[i]); const s = (p.dot(right) - x) / (D - p.dot(back)); a = Math.min(a, s); b = Math.max(b, s); }
+    x += (a + b) / 2 * (D - z);
+  }
+  controls.target.set(0, 0, 0).addScaledVector(right, x).addScaledVector(up, y).addScaledVector(back, z);
+  camera.position.copy(controls.target).addScaledVector(back, D - z);
+  const low = Math.max(0, 0.3 - camera.position.y); camera.position.y += low; controls.target.y += low;   // 地面より上から見る
   controls.update();
+}
+// 木の全体が画面に入っているか
+function treeInView(){
+  camera.updateMatrixWorld(); const p = new THREE.Vector3();
+  for (let i = 0; i < tree.n; i++) { p.set(tree.px[i], Math.max(0, tree.py[i]), tree.pz[i]).project(camera); if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) return false; }
+  return true;
 }
 // 状態バーの「生成中」の表示と中止ボタン
 function busy(on, text){
@@ -219,7 +246,7 @@ function schedule(frame){
       if (top === null) return;   // 新しい生成に置き換わった
       busy(false); editHistory.built();
       const note = editHistory.takeNote(); if (note) $('msg').textContent = note;
-      if (wantFrame) frameTree(top);
+      if (wantFrame) frameTree();
       wantFrame = false;
     } catch (e) {
       if (e === BUILD_CANCELLED) return;

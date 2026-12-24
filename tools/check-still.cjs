@@ -9,6 +9,8 @@ const swap = (s, a, b) => { assert.equal(s.split(a).length, 2, '差し込む場�
     window.__still = { still, leaves: () => leafChunks.map(m => m.userData.lod), ready: () => !!trunk?.visible && !$('busy').classList.contains('on'),
       // 枝葉の中の照り返し（174）が全部の格子で正しい数になり、使われているか。返すのは、いちばん明るい格子の [赤, 緑, 青]
       bounce: () => { const d = U.uBounceMap.value.image.data, top = [0, 0, 0]; for (let i = 0; i < d.length; i++) { const v = THREE.DataUtils.fromHalfFloat(d[i]); if (!(v >= 0 && v < 100)) return null; if (i % 4 < 3) top[i % 4] = Math.max(top[i % 4], v); } return U.uBounce.value > 0 ? top : null; },
+      // 木の骨格が写る左右の端（画面の端が -1 と 1）
+      sides: () => { camera.updateMatrixWorld(); const v = new THREE.Vector3(); let l = 1, r = -1; for (let i = 0; i < tree.n; i++) { v.set(tree.px[i], Math.max(0, tree.py[i]), tree.pz[i]).project(camera); l = Math.min(l, v.x); r = Math.max(r, v.x); } return [l, r]; },
       eye: () => camera.position.toArray(), backdrop: () => backdrop.studio() ? 'studio' : 'sky',
       // 木の骨格が、画面の左右と上、下の操作欄の内側に全部入っているか
       fits: () => { camera.updateMatrixWorld(); const v = new THREE.Vector3(), low = $('stillbar').hidden ? innerHeight : $('stillbar').getBoundingClientRect().top, c = canvas.getBoundingClientRect();
@@ -54,7 +56,12 @@ const swap = (s, a, b) => { assert.equal(s.split(a).length, 2, '差し込む場�
     // 縦長の画面でも、全体が見えている木は開いたあとも全部入る。視点は閉じると戻る
     await p.setViewportSize({ width: 420, height: 800 });
     await p.waitForTimeout(500);
-    await p.click('[data-view=fit]');
+    for (const view of ['front', 'side', 'top', 'fit']) {
+      await p.click(`[data-view=${view}]`);
+      assert.ok(await p.evaluate(() => __still.fits()), view + ' で全体');
+      const [left, right] = await p.evaluate(() => __still.sides());
+      assert.ok(Math.abs(left + right) < 0.02, view + ' で左右の余白がそろう: ' + [left, right]);
+    }
     const eye = () => p.evaluate(() => __still.eye());
     const from = await eye();
     assert.ok(await p.evaluate(() => __still.fits()), 'ふだんの画面で全体');
