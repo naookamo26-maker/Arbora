@@ -12,8 +12,7 @@ const lodView = (() => {
   function meshesOf(L){
     const step = LOD_STEPS[L], out = [];
     if (!step.screen) { if (impostor.ready) out.push(cardMesh(impostor.ready)); return out; }
-    const g = lodWood.ready[L - 1];
-    if (!g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));   // 苔の材質は頂点の色を掛ける
+    const g = mossColors(lodWood.ready[L - 1]);
     const wood = new THREE.SkinnedMesh(g, LOD_WOOD_MATS);
     wood.boundingSphere = trunk.boundingSphere; wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = trunk.customDepthMaterial;
     wood.bind(trunk.skeleton, trunk.bindMatrix); out.push(wood);

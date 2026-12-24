@@ -209,8 +209,8 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     return key;
   }
   // PBR の各マップをつなぐ FBX のプロパティ。粗さは Blender などと同じく ShininessExponent に置く。
-  // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。Opacity（白が不透明）はインポスターの切り抜き。
-  const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion',Opacity:'TransparentColor'};
+  // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。
+  const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion'};
   // 埋め込み画像（Video）と、それをマテリアルに貼る Texture。Maya は FBX と同じ場所の .fbm フォルダへ取り出す。
   function texture(name,png,parent,slot){
     const file='Arbora_'+name+'.png', video=++serial, key=++serial;
@@ -338,7 +338,7 @@ async function fbxTextures(mat,tint,rows){
             K.el('tr',{},K.el('td',{textContent:l.name}),K.el('td',{textContent:n(l.triangles)}),K.el('td',{textContent:l.screen?Math.round(l.screen*100)+'%以上':Math.round(lods[i-1].screen*100)+'%未満'}))));
           steps.hidden=false;
           counts.textContent=tooMany?'LOD0が多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くしてください。':
-            '使う大きさは、画面の高さに対する木の高さの目安です。「環境 → LOD」で、切り替わりを先に確かめられます。インポスターの材質は、エンジンの側でアルファの切り抜き（しきい値 '+CARD.cut+'）にしてください。';
+            '使う大きさは、画面の高さに対する木の高さの目安です。「環境 → LOD」で、切り替わりを先に確かめられます。FBX と、インポスターの画像・シェーダー・使い方を、1つの ZIP に入れて保存します。インポスターは、エンジンの側で材質を1つ作る必要があります。';
         }else{
           if(choice.far) counts.textContent='軽い形を計算中です…';
           const c=(await exportParts(choice)).counts; if(stale()) return;
@@ -388,16 +388,17 @@ async function fbxTextures(mat,tint,rows){
         const key=m==='Blossoms' ? 'Leaves' : m;
         if(key in textures) continue;
         const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
-        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],white) : m==='Impostor' ? await impostorMaps(await impostor.get())
+        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],white) : m==='Impostor' ? null
           : await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),bloom && source.toneColors);
       }
-      const data=await treeFBX(parts?.wood,parts?.canopy,{
+      let data=await treeFBX(parts?.wood,parts?.canopy,{
         barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts?.moss,lods
       },progress);
-      const a=document.createElement('a'),url=URL.createObjectURL(data);
-      a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+      if(lods){ progress('ZIP'); data=await makeZip({[name]:data,...await impostorFiles(await impostor.get())}); }
+      const file=lods ? name.replace(/fbx$/,'zip') : name, a=document.createElement('a'),url=URL.createObjectURL(data);
+      a.href=url;a.download=file;document.body.appendChild(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
-      message.textContent=name+' のダウンロードを開始しました（静止メッシュ'+
+      message.textContent=file+' のダウンロードを開始しました（静止メッシュ'+
         (textures.Bark||textures.Leaves?'・テクスチャ埋め込み':'')+'）';
     }catch(e){
       message.textContent='FBXの書き出しに失敗しました。'+e.message;

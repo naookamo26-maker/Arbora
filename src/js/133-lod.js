@@ -2,7 +2,7 @@
    画面の木から、遠くに置くほど軽い形を作る。書き出し（171）と、画面での確認（136）が同じものを使う。
      LOD0：画面と同じ木部・苔と、選んだ細かさの葉・花
      LOD1〜3：面を減らした木部（089 の simplifyWood）と、本数を減らして1つずつ大きくした葉・花。苔は、樹皮に苔の画像を貼って表す
-     最後：木を焼いた板（134-impostor.js）
+     最後：多方向から焼いた木を映す板1枚（134-impostor.js）
    木部と葉・花の三角形の数は、樹種や樹齢によらずほぼ一定にする（木が大きくても、遠くで占める画素は変わらないため）。
    screen：画面の高さに対する木の高さ。これより小さく写るときに、次の段へ替える */
 const LOD_STEPS = [
@@ -13,6 +13,8 @@ const LOD_STEPS = [
   { name: 'インポスター', screen: 0 }];
 const LOD_ROOTS = 0.3;       // LOD1 から先に残す根の深さ（m）
 const LOD_WOOD_MATS = [...BARK_MATS, ...MOSS_MATS.slice(0, 4)];   // 木部の面の材質。後ろの4つは苔をかぶった樹皮（薄い順）
+// 苔の材質は頂点の色を掛けるので、白を入れておく
+const mossColors = g => { if (!g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); return g; };
 const triangleCount = g => (g.index?.count ?? g.attributes.position.count) / 3;
 
 // 面の一覧 { index, material, normal? } だけの木部を作る。使わない頂点を詰め、UVの切れ目（seamSources）の対応も付け直す

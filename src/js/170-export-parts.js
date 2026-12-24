@@ -68,8 +68,82 @@ async function encodePNG(size, channels, at){
   const head = new Uint8Array(13), v = new DataView(head.buffer); v.setUint32(0, size); v.setUint32(4, size); head[8] = 8; head[9] = { 1: 0, 3: 2, 4: 6 }[channels];
   return new Uint8Array(await new Blob([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', head), chunk('IDAT', packed), chunk('IEND', new Uint8Array(0))]).arrayBuffer());
 }
-// インポスターの画像。色の画像は A に切り抜きを持ち、同じものを Opacity としても付ける（エンジンごとに読む所が違うため）
-async function impostorMaps({ size, color, normal, orm }){
-  const make = (channels, at) => encodePNG(size, channels, at);
-  return { BaseColor: await make(4, (o, c) => color[o+c]), Normal: await make(3, (o, c) => normal[o+c]), Roughness: await make(1, o => orm[o+2]), AO: await make(1, o => orm[o]), Opacity: await make(1, o => color[o+3]) };
+/* インポスター（134）を、FBX と一緒に ZIP へ入れるファイル { 名前: 中身 }。
+   絵を選んで混ぜる計算は FBX の材質に書けないので、画面と同じ計算（IMPOSTOR_CORE）を HLSL のファイルで添える */
+async function impostorFiles({ size, color, normal, mask, center, radius }){
+  const n = x => x.toFixed(4), map = (channels, data) => encodePNG(size, channels, (o, c) => data[o+c]);
+  const shader = `// Arbora：多方向から焼いた木を、カメラを向く板1枚に映す計算（octahedral impostor）。使い方は「使い方.txt」。
+// この木の値。座標は木の根元が原点、Y が上、右手系、メートル
+#define ARBORA_CENTER float3(${[center.x, center.y, center.z].map(n).join(', ')})
+#define ARBORA_RADIUS ${n(radius)}
+#define ARBORA_CUTOFF ${CARD.cut}
+
+// 画像を読む所。エンジンの書き方に合わせて、先に定義しておけば置き換わる
+#ifndef ARBORA_COLOR
+Texture2D ArboraColor;
+Texture2D ArboraNormal;
+Texture2D ArboraMask;
+SamplerState ArboraSampler;
+#define ARBORA_COLOR(uv, dx, dy) ArboraColor.SampleGrad(ArboraSampler, uv, dx, dy)
+#define ARBORA_NORMAL(uv, dx, dy) ArboraNormal.SampleGrad(ArboraSampler, uv, dx, dy)
+#define ARBORA_MASK(uv, dx, dy) ArboraMask.SampleGrad(ArboraSampler, uv, dx, dy)
+#endif
+${IMPOSTOR_CORE}
+// 頂点：板の UV と、木の座標でのカメラの位置から、頂点の位置を求める。view・from・ray は画素の計算へ渡す
+void ArboraVertex(float2 uv, float3 camera, out float3 position, out float3 view, out float3 from, out float3 ray) {
+  from = (camera - ARBORA_CENTER) / ARBORA_RADIUS;
+  float far = length(from);
+  view = from / far;
+  float3 spot = arboraCorner(uv * 2.0 - 1.0, view, far);
+  ray = spot - from;
+  spot = from + ray * (1.0 - min(0.9, max(0.0, -view.y)) / far);
+  position = ARBORA_CENTER + spot * ARBORA_RADIUS;
+}
+// 画素：color.a が ARBORA_CUTOFF より小さい所は描かない。normal は木の座標での向き。mask は R 遮蔽、G 葉・花の所、B 粗さ
+void ArboraPixel(float3 view, float3 from, float3 ray, out float4 color, out float3 normal, out float3 mask) {
+  arboraImpostor(normalize(view), from, ray, color, normal, mask);
+}
+`;
+  const guide = `Arbora のゲーム用の書き出し
+
+FBX
+  Arbora_LOD0〜LOD${LOD_STEPS.length - 2}：近くから順に使う形。Arbora_LOD${LOD_STEPS.length - 1}：いちばん遠くで使うインポスターの板。
+
+インポスター
+  木を上半分の ${CARD.grid}×${CARD.grid} 方向から焼いた絵を並べた画像と、見る向きに近い3枚を混ぜる計算です。
+  FBX の材質だけでは映らないので、エンジンで材質を1つ作り、ArboraImpostor.hlsl を組み込んで LOD${LOD_STEPS.length - 1} の板に付けてください。
+
+  1. 画像を読み込む
+     Impostor_BaseColor.png：sRGB。A は切り抜き
+     Impostor_Normal.png：リニア（法線マップとしては扱わない）。RGB は木の座標での向き、A は奥行き
+     Impostor_Mask.png：リニア。R 遮蔽、G 葉・花の所、B 粗さ
+     どれも端は Clamp、ミップマップは有り。ミップマップは5段までにすると、隣の向きの絵がにじみません
+     UV は下が 0 です。上が 0 のエンジンでは、画像を読むときに v を 1 - v（dx・dy の y は符号を反対）にする
+  2. 頂点シェーダーで ArboraVertex、ピクセルシェーダーで ArboraPixel を呼ぶ
+     camera は木の座標でのカメラの位置です。影を描くときは、カメラの代わりに光の側の遠い点を渡す
+     座標は、根元が原点、Y が上、右手系、メートル。エンジンの軸が違うときは、渡す前にこの座標へ直し、position と normal は戻す
+  3. アルファの切り抜き（しきい値 ${CARD.cut}）、不透明、片面で描く
+
+  この木の中心：${[center.x, center.y, center.z].map(n).join(', ')}　半径：${n(radius)}
+`;
+  return { 'Impostor_BaseColor.png': await map(4, color), 'Impostor_Normal.png': await map(4, normal), 'Impostor_Mask.png': await map(3, mask), 'ArboraImpostor.hlsl': shader, '使い方.txt': guide };
+}
+// { 名前: Blob・Uint8Array・文字列 } を1つの ZIP にする。FBX と PNG は中で圧縮済みなので、そのまま入れる
+async function makeZip(files){
+  const u8 = new TextEncoder(), body = [], list = []; let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const data = typeof content === 'string' ? u8.encode(content) : content instanceof Blob ? new Uint8Array(await content.arrayBuffer()) : content, title = u8.encode(name);
+    let crc = ~0; for (let i = 0; i < data.length; i++) crc = crcTable[(crc ^ data[i]) & 255] ^ crc >>> 8; crc = ~crc;
+    const head = at => {
+      const b = new Uint8Array(at ? 46 + title.length : 30 + title.length), v = new DataView(b.buffer);
+      v.setUint32(0, at ? 0x02014b50 : 0x04034b50, true); if (at) { v.setUint16(4, 20, true); v.setUint32(42, offset, true); }
+      v.setUint16(4 + at, 20, true); v.setUint16(6 + at, 0x800, true);   // 0x800：名前は UTF-8
+      v.setUint16(12 + at, 0x21, true); v.setUint32(14 + at, crc, true); v.setUint32(18 + at, data.length, true); v.setUint32(22 + at, data.length, true); v.setUint16(26 + at, title.length, true);
+      b.set(title, at ? 46 : 30); return b;
+    };
+    const local = head(0); list.push(head(2)); body.push(local, data); offset += local.length + data.length;
+  }
+  const end = new Uint8Array(22), v = new DataView(end.buffer);
+  v.setUint32(0, 0x06054b50, true); v.setUint16(8, list.length, true); v.setUint16(10, list.length, true); v.setUint32(12, list.reduce((s, b) => s + b.length, 0), true); v.setUint32(16, offset, true);
+  return new Blob([...body, ...list, end]);
 }
