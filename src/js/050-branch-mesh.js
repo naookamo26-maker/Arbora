@@ -756,6 +756,7 @@ function buildBranches(T, p, {barkStages=false}={}){
           trunkGrid.flute=trunkGrid.cedarFoot;
         }
         formRootCollar(trunkGrid,FL.roots,pos,maxR,Math.min(1,FL.F*(1.25+maturity)),load);
+        if(trunkGrid.collar && p.species==='サクラ') FL.roots=leadRootExits(FL.roots,trunkGrid.collar.sectors,pos,maxR,rootSurface(p));
         FL.exits=new Map(trunkGrid.collar?.sectors.map(s=>[s.root,s]));
       }
       continue;
