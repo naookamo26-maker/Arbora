@@ -36,7 +36,7 @@ const lodView = (() => {
     for (const m of [trunk, mossMesh]) if (m) m.layers.set(wood ? HIDDEN : 0);
     for (const m of [closeUp, ...leafChunks]) if (m) m.layers.set(on ? HIDDEN : 0);
   }
-  // 元の木の表示に戻す。高品質の静止画（176）を開くときにも呼ぶ。次の update で、選んだ段に戻る
+  // 元の木の表示に戻す
   function pause(){ if (shown !== -1 || set) { clear(); hideTree(false); leafView.level = -1; shadowDirty = true; } }
   const usable = () => trunk && tree && trunk.visible && !held && !growthShow.running && !leavesVeiled();
   function prepare(){
@@ -47,7 +47,9 @@ const lodView = (() => {
       .catch(e => { console.error(e); state.auto = false; state.pick = LOD_OFF; ctls.forEach(c => c.update()); $('msg').textContent = 'LODモデルを作れませんでした：' + e.message; })
       .finally(() => { waiting = false; invalidate(); });
   }
-  const share = () => height() / (2 * Math.max(.1, camera.position.distanceTo(V3(0, height() / 2, 0))) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  // 高品質の静止画（176）は、操作欄に隠れない所まで視点を離して開く。離した倍率 back の分は、段を選ぶ距離に数えない
+  let back = 1;
+  const share = () => height() / (2 * Math.max(.1, camera.position.distanceTo(V3(0, height() / 2, 0)) / back) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   // 距離で切り替える間は、木が最後の段に替わる大きさの半分に写る所まで離れられるようにする
   const REACH = controls.maxDistance, reach = on => { controls.maxDistance = on ? Math.max(REACH, height() / ((lodSettings.steps().at(-2)?.screen ?? .12) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))) : REACH; };
   // 画面に写る木の高さの割合から段を選ぶ。境目で行き来しないよう、細かくするときは少し待つ
@@ -140,6 +142,8 @@ const lodView = (() => {
     hideTree(set.meshes[level].length > 0, !!(set.steps[level].tris || set.steps[level].card)); name(set.steps[level].name, Math.round(set.counts[level].all));
     tell('いまは ' + set.steps[level].name + ' を表示しています。ゲームでは約' + metres(lodSettings.distanceAt(share())) + ' m 離れた大きさです。' + (level === 0 && set.light ? 'スマホでは重すぎるので、葉・花は軽い形で映しています。' : '') + (uvChecker.cells && set.steps[level].card ? 'インポスターは木を写した画像なので、UVチェッカーは出ません。' : ''));
   }
+  // 高品質の静止画（176）で、視点が動いたときに呼ぶ。距離で切り替える表示なら、段も選び直す
+  function follow(k){ back = k; show(); }
   // 段ごとの設定の表。数を確定するたびに作り直さず、値だけを入れ直す（入力中の欄から出ないように）
   function settings(parent){
     const { value } = lodSettings, count = { get n(){ return value.steps.length; }, set n(n){ lodSettings.setCount(n); } }, grid = K.el('table', { className: 'lodset' });
@@ -196,5 +200,8 @@ const lodView = (() => {
     $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。葉の重なりは、葉が見える所を平均で何回描くかで、少ないほど大きく写したときに軽くなります。距離は、環境タブの「LOD」で変えられます。' }), cardSizes = K.el('p', { className: 'hint' }));
     paint();
   }
-  return { set full(n){ full = n; }, update, pause, recheck, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
+  return { set full(n){ full = n; }, update, follow, recheck, mount, state, get level(){ return shown; }, get ready(){ return !!set; },
+    get waiting(){ return state.mode !== LOD_OFF && shown < 0; },   // 選んだ段を、まだ画面に出せていない
+    get name(){ return shown < 0 ? '制作用モデル' : set.steps[shown].name; },
+    get chunks(){ return shown < 0 || !set.meshes[shown].length; } };   // 葉・花を、区画（112）のまま見せているか
 })();
