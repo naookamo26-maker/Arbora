@@ -68,7 +68,7 @@ function leafLobes(T,p,src){
   const X=T.px, Y=T.py, Z=T.pz, ox=X[fork], oy=Y[fork], oz=Z[fork];
   const far=ends.map(i=>Math.hypot(X[i]-ox,Y[i]-oy,Z[i]-oz)).sort((a,b)=>a-b), spread=far[Math.floor(.9*far.length)];
   const chance=(i,k)=>rng(p.seed*23+7+(src?.[i]??i)*31+k)();
-  const gap=(c,x,y,z)=>Math.hypot(x-c.x,(y-c.y)*LOBE_FLAT,z-c.z);
+  const gap=(c,x,y,z)=>{ const a=x-c.x, b=(y-c.y)*LOBE_FLAT, d=z-c.z; return a*a+b*b+d*d; };   // 距離の2乗
   const found=[];
   for(const i of ends){
     const u=chance(i,0);
@@ -77,7 +77,7 @@ function leafLobes(T,p,src){
     // 近くの枝先の重心へ寄せ、もともと混んでいる所を中心にする
     for(let pass=0;pass<4;pass++){
       let x=0, y=0, z=0, n=0;
-      for(const k of ends) if(gap(c,X[k],Y[k],Z[k])<r){ x+=X[k]; y+=Y[k]; z+=Z[k]; n++; }
+      for(const k of ends) if(gap(c,X[k],Y[k],Z[k])<r*r){ x+=X[k]; y+=Y[k]; z+=Z[k]; n++; }
       if(!n) break;
       c.x=x/n; c.y=y/n; c.z=z/n; c.n=n;
     }
@@ -90,7 +90,7 @@ function leafLobes(T,p,src){
   const kept=[];
   for(const scale of [1,.65]) for(const f of found){
     const c={...f,r:f.r*scale};
-    if(kept.every(k=>gap(k,c.x,c.y,c.z)>LOBE_SPACE*(c.r+k.r))) kept.push(c);
+    if(kept.every(k=>gap(k,c.x,c.y,c.z)>(LOBE_SPACE*(c.r+k.r))**2)) kept.push(c);
   }
   return kept.map(c=>({...c,ox,oz,spread}));
 }
@@ -103,9 +103,9 @@ function drawLobes(T,lobes,amount){
     if(!w) continue;
     let sum=1e-3, a=0, b=0, c=0;
     for(const l of lobes){
-      const x=l.x-px[i], y=l.y-py[i], z=l.z-pz[i], d=Math.hypot(x,y*LOBE_FLAT,z)/l.r;
-      if(d>3) continue;
-      const g=Math.exp(-3*d*d), k=LOBE_PULL*smooth(d,.55,1.35)*g;
+      const x=l.x-px[i], y=l.y-py[i], z=l.z-pz[i], q=(x*x+(y*LOBE_FLAT)**2+z*z)/(l.r*l.r);
+      if(q>9) continue;
+      const g=Math.exp(-3*q), k=LOBE_PULL*smooth(Math.sqrt(q),.55,1.35)*g;
       sum+=g; a+=k*x; b+=k*y; c+=k*z;
     }
     move[3*i]=w*a/sum; move[3*i+1]=w*b/sum; move[3*i+2]=w*c/sum;
