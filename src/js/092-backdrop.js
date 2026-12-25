@@ -14,7 +14,7 @@ const backdrop = (() => {
       const right = V().crossVectors(UP, view), rim = V().addScaledVector(right, 0.9).addScaledVector(UP, 0.35).addScaledVector(view, -0.5).normalize();
       return {
         trans: 0.25, bounce: 0.7,
-        key: { dir: V().addScaledVector(right, -0.8).addScaledVector(UP, 1).addScaledVector(view, 0.6).normalize(), color: color(1, 0.92, 0.8), intensity: 4.7, spread: 18 },
+        key: { dir: V().addScaledVector(right, -0.8).addScaledVector(UP, 1).addScaledVector(view, 0.6).normalize(), color: color(1, 0.92, 0.8), intensity: 4.7, spread: 5 },
         radiance(d){
           // 水平に近い向きには、床から続く明るい壁がある。幹はこの光を横から受ける（強すぎると、幹の下側の陰が消えて平たく見える）
           const top = 0.22 + 0.2 * d.y, low = 0.36 * Math.exp(-5 * Math.max(0, d.y)), cool = 1.5 * Math.exp(5 * (d.dot(rim) - 1));
@@ -26,7 +26,7 @@ const backdrop = (() => {
       const sh = DAYLIGHT[HDRIS[P.hdri] ?? 'builtin'].sh;
       return {
         trans: 0.55, bounce: 1.15,
-        key: { dir: SUN_DIR.clone(), color: SUN_COLOR, intensity: SUN_POWER, spread: 1.5 },
+        key: { dir: SUN_DIR.clone(), color: SUN_COLOR, intensity: SUN_POWER, spread: 0.27 },
         radiance(d){ const b = basis(d); return [0, 1, 2].map(c => Math.max(0, b.reduce((s, v, i) => s + v * sh[3 * i + c], 0))); },
       };
     },
