@@ -18,12 +18,14 @@ const lodView = (() => {
       canopy.castShadow = canopy.receiveShadow = true; out.push(canopy);
     }
     if (!step.tris) return out;   // 木部を減らさない段は、画面の幹と苔をそのまま見せる
-    const g = mossColors(lodWood.ready.steps[L]);
-    const wood = new THREE.SkinnedMesh(g, LOD_WOOD_MATS);
+    const g = lodWood.ready.steps[L];
+    const wood = new THREE.SkinnedMesh(g, displayedWoodMaterial(g));
     wood.boundingSphere = trunk.boundingSphere; wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = trunk.customDepthMaterial;
     wood.bind(trunk.skeleton, trunk.bindMatrix); out.push(wood);
     return out;
   }
+  // UVチェッカーを切り替えたとき（100 の updateChecker）、作ってある段の木部も貼り替える
+  function recheck(){ for (const m of set?.meshes.flat() ?? []) if (m?.isSkinnedMesh) m.material = displayedWoodMaterial(m.geometry); }
   function clear(){
     if (!set) return;
     for (const list of set.meshes) for (const m of list ?? []) { scene.remove(m); if (m.isInstancedMesh) { m.geometry.dispose(); m.dispose(); } }
@@ -136,7 +138,7 @@ const lodView = (() => {
       shown = level; shadowDirty = true; invalidate();
     }
     hideTree(set.meshes[level].length > 0, !!(set.steps[level].tris || set.steps[level].card)); name(set.steps[level].name, Math.round(set.counts[level].all));
-    tell('いまは ' + set.steps[level].name + ' を表示しています。ゲームでは約' + metres(lodSettings.distanceAt(share())) + ' m 離れた大きさです。' + (level === 0 && set.light ? 'スマホでは重すぎるので、葉・花は軽い形で映しています。' : ''));
+    tell('いまは ' + set.steps[level].name + ' を表示しています。ゲームでは約' + metres(lodSettings.distanceAt(share())) + ' m 離れた大きさです。' + (level === 0 && set.light ? 'スマホでは重すぎるので、葉・花は軽い形で映しています。' : '') + (uvChecker.cells && set.steps[level].card ? 'インポスターは木を写した画像なので、UVチェッカーは出ません。' : ''));
   }
   // 段ごとの設定の表。数を確定するたびに作り直さず、値だけを入れ直す（入力中の欄から出ないように）
   function settings(parent){
@@ -194,5 +196,5 @@ const lodView = (() => {
     $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。葉の重なりは、葉が見える所を平均で何回描くかで、少ないほど大きく写したときに軽くなります。距離は、環境タブの「LOD」で変えられます。' }), cardSizes = K.el('p', { className: 'hint' }));
     paint();
   }
-  return { set full(n){ full = n; }, update, pause, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
+  return { set full(n){ full = n; }, update, pause, recheck, mount, state, get level(){ return shown; }, get ready(){ return !!set; } };
 })();

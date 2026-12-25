@@ -45,7 +45,7 @@ async function exportLods({ depth }, progress = () => {}){
     const parts = [];
     if (step.card) parts.push({ source: { geometry: card.geometry }, mats: ['Impostor'] });
     else {
-      parts.push({ source: { geometry: step.tris ? woods.steps[i] : exportWood(trunk.geometry, depth) }, mats: [...FBX_BARKS, ...FBX_MOSS] });
+      parts.push({ source: { geometry: step.tris ? woods.steps[i] : exportWood(trunk.geometry, depth) }, mats: FBX_WOODS });
       if (!step.tris && mossMesh) parts.push({ source: { geometry: mossMesh.geometry }, mats: FBX_MOSS });
       const canopy = leaves && exportCanopy(leaves, stepSprigs(leaves, step), tones);
       if (canopy) parts.push({ source: canopy, mats: [foliage] });

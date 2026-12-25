@@ -1,6 +1,6 @@
 /* Moss assets are shared across generated trees and retained across rebuilds. */
 // 苔の材質。先の4つは樹皮と同じUVで、苔が割れの底から順に広がった樹皮の画像（薄い順）。最後は短い毛
-const MOSS_MATS = [...MOSS_COVER,0].map(thick=>(thick?scatterPatch:m=>m)(windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false)));
+const MOSS_MATS = [...MOSS_COVER,0].map(thick=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
 for(const m of MOSS_MATS)m.userData.faceOffset=-1;
 const mossBladeMat = MOSS_MATS.at(-1);
 const mossDepth = windPatch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide}),false);
@@ -70,7 +70,7 @@ function syncMossMaterial(){
 // 根元で一番広く使われている樹皮の段階。苔の下に見える樹皮を、周りの樹皮とそろえる
 function lowBarkStage(g){
  const count=[0,0,0,0],p=g.attributes.position,ids=g.index.array;
- for(const {start,count:n,materialIndex} of g.groups)for(let i=start;i<start+n;i+=3){const y=p.getY(ids[i]);if(y>0&&y<.5)count[materialIndex]++}
+ for(const {start,count:n,materialIndex} of g.groups)for(let i=start;i<start+n;i+=3){const y=p.getY(ids[i]);if(materialIndex<4&&y>0&&y<.5)count[materialIndex]++}
  return count.indexOf(Math.max(...count));
 }
 function clearMoss(){

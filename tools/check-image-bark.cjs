@@ -14,25 +14,26 @@ function dims(data){
 }
 for(const n of ['pine-color.jpg','pine-normal.jpg','pine-ao.jpg','pine-roughness.jpg','sakura-basecolor.jpg','sakura-normal.png','sakura-orm.png']) assert.deepEqual(dims(fs.readFileSync(path.join(root,'assets/bark',n))),[1024,1024],n);
 const code=fs.readdirSync(dir).filter(n=>/^0[1-8]/.test(n)).sort().map(n=>fs.readFileSync(path.join(dir,n),'utf8')).join('\n');
-const load=()=>new Function('THREE',code+'\nreturn {P,derive,generate,buildBranches,woodRenderUV,woodMaterialGeometry,windRigOf,speciesDefaults}')(require('three'));
+const load=()=>new Function('THREE',code+'\nreturn {P,derive,generate,buildBranches,woodRenderUV,markBareWood,woodMaterialGeometry,windRigOf,speciesDefaults}')(require('three'));
 const sha=a=>crypto.createHash('sha256').update(Buffer.from(a.buffer,a.byteOffset,a.byteLength)).digest('hex');
 const share={};
 for(const [sp,seed,age] of [['サクラ',7784,50],['サクラ',17,25],['マツ',7,60],['マツ',7,15]]){
  const A=load(),B=load();
- const gen=(Z,actual)=>{Object.assign(Z.P,Z.speciesDefaults(sp),{species:sp,seed,age});const Q=Z.derive(Z.P),T=Z.generate(Q);T.rig=Z.windRigOf(T);return actual?Z.woodMaterialGeometry(T,Q):Z.woodRenderUV(Z.buildBranches(T,Q));};
+ const gen=(Z,actual,knots=true)=>{Object.assign(Z.P,Z.speciesDefaults(sp),{species:sp,seed,age});const Q=Z.derive(Z.P),T=Z.generate(Q);if(!knots)T.knots=[];T.rig=Z.windRigOf(T);return actual?Z.woodMaterialGeometry(T,Q):Z.woodRenderUV(Z.markBareWood(Z.buildBranches(T,Q),sp==='サクラ' ? .5 : 1));};
  const a=gen(A,false),b=gen(B,true);
  // 樹皮を古さの4段階に分けるため面の順番は変わるが、面の中身・数・向きは変わらない
  const faces=g=>{const x=g.index.array,out=new Array(x.length/3);for(let i=0;i<out.length;i++)out[i]=x[3*i]+','+x[3*i+1]+','+x[3*i+2];return out.sort();};
  assert.deepEqual(faces(a),faces(b));
  // 段階ごとの組で全部の面をちょうど1回ずつ覆う
- let end=0;for(const g of b.groups){assert.equal(g.start,end);assert.ok(g.count>0&&g.count%3===0&&[0,1,2,3].includes(g.materialIndex));end+=g.count;}
+ let end=0;for(const g of b.groups){assert.equal(g.start,end);assert.ok(g.count>0&&g.count%3===0&&[0,1,2,3,8,9].includes(g.materialIndex));end+=g.count;}
  // 隣り合う面の段階は、太い枝の付け根でも急に飛ばない（老木の樹皮と一番若い樹皮がじかに接しない）
  const near=new Map(),stage=new Int8Array(b.index.count/3);for(const g of b.groups)stage.fill(g.materialIndex,g.start/3,(g.start+g.count)/3);
  const J=b.userData.junctions,real=v=>J?.seamSources&&v>=J.controlPoints?J.seamSources[v-J.controlPoints]:v;let jumps=0,edges=0;
- for(let i=0;i<b.index.count;i+=3)for(let k=0;k<3;k++){const u=real(b.index.array[i+k]),v=real(b.index.array[i+(k+1)%3]),key=Math.min(u,v)*0x4000000+Math.max(u,v),s=stage[i/3];if(near.has(key)){edges++;if(Math.abs(near.get(key)-s)===3)jumps++;}else near.set(key,s);}
+ for(let i=0;i<b.index.count;i+=3)for(let k=0;k<3;k++){const u=real(b.index.array[i+k]),v=real(b.index.array[i+(k+1)%3]),key=Math.min(u,v)*0x4000000+Math.max(u,v),s=stage[i/3];if(s>3)continue;if(near.has(key)){edges++;if(Math.abs(near.get(key)-s)===3)jumps++;}else near.set(key,s);}
  assert.ok(jumps/edges<.0002,'樹皮の段階の飛び '+jumps+'/'+edges);
  assert.equal(end,b.index.count);assert.ok(!b.userData.barkGrade);
- const old=(b.groups.find(g=>g.materialIndex===0)?.count??0)/b.index.count;share[sp+age]=old;
+ // 段階の割合は面の数で比べる。節の周りだけ面を細かく分けるので、節を除いた木で数える
+ const plain=gen(load(),true,false),old=(plain.groups.find(g=>g.materialIndex===0)?.count??0)/plain.index.count;share[sp+age]=old;
  assert.deepEqual(Object.keys(a.attributes),Object.keys(b.attributes));
  for(const k of Object.keys(a.attributes)){const raw=a.attributes[k].array, expected=(sp==='サクラ' && k==='uv')?Float32Array.from(raw,x=>x*.5):raw;assert.equal(sha(expected),sha(b.attributes[k].array),sp+' '+seed+' '+age+' '+k);}
  console.log(sp,seed,age,b.attributes.position.count,b.index.count/3,'raw geometry unchanged; cherry display UV .5x');

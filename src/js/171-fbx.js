@@ -8,6 +8,8 @@
 // options.textures = {Bark:{BaseColor,Normal,Roughness,AO}, Leaves:{…}} の PNG（Uint8Array）は
 // （cutout:true があれば、BaseColor の A で切り抜く）一般的な PBR の1枚ずつの構成で Video の Content に埋め込み、Texture をマテリアルのプロパティへつなぐ。
 const FBX_BARKS=['Bark','BarkMature','BarkSmooth','BarkYoung'], FBX_MOSS=['MossTrace','MossLight','MossMid','MossFull','MossBlades'];
+// 木部の面の材質。並びは 133 の LOD_WOOD_MATS と同じ
+const FBX_WOODS=[...FBX_BARKS,...FBX_MOSS.slice(0,4),'CutWood','DeadBark'];
 async function treeFBX(wood,canopy,options,progress=()=>{}){
   const encoder=new TextEncoder(), bytes=s=>encoder.encode(s);
   const u32=n=>new Uint8Array(new Uint32Array([n]).buffer);
@@ -93,7 +95,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   const slots=g=>g.groups?.length ? [...new Set(g.groups.map(x=>x.materialIndex))].sort() : [0];
   const foliage=options.bloom?'Blossoms':'Leaves', textures=options.textures||{}, moss=options.moss;
   const models=options.lods ? options.lods.map(({parts},i)=>({name:'Arbora_LOD'+i,parts})) : [
-    {name:'Wood',parts:[{source:wood,mats:[...FBX_BARKS,...FBX_MOSS]}]},
+    {name:'Wood',parts:[{source:wood,mats:FBX_WOODS}]},
     canopy?.count && {name:foliage,parts:[{source:canopy,mats:[foliage]}]},
     moss?.geometry?.index?.count && {name:'Moss',parts:[{source:moss,mats:FBX_MOSS}]}].filter(Boolean);
   const used=[...new Set(models.flatMap(m=>m.parts.flatMap(p=>slots(p.source.geometry).map(i=>p.mats[i]))))];
@@ -384,12 +386,12 @@ async function fbxTextures(mat,tint,rows){
       const lods=choice.lods ? await exportLods(choice,t=>{message.textContent=t+'…';}) : null, parts=lods ? null : await exportParts(choice);
       progress('テクスチャ');
       const bloom=P.species==='サクラ' && P.blossom, white=new THREE.Color(0xffffff), textures={};
-      const pieces=lods ? lods.flatMap(l=>l.parts) : [{source:parts.wood,mats:[...FBX_BARKS,...FBX_MOSS]},{source:parts.moss,mats:FBX_MOSS},{source:parts.canopy,mats:['Leaves']}].filter(p=>p.source);
+      const pieces=lods ? lods.flatMap(l=>l.parts) : [{source:parts.wood,mats:FBX_WOODS},{source:parts.moss,mats:FBX_MOSS},{source:parts.canopy,mats:['Leaves']}].filter(p=>p.source);
       for(const {source,mats} of pieces) for(const m of new Set(source.geometry.groups.length ? source.geometry.groups.map(g=>mats[g.materialIndex]) : [mats[0]])){
         const key=m==='Blossoms' ? 'Leaves' : m;
         if(key in textures) continue;
         const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
-        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],white) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(new THREE.Color(P.leafColor),source.toneColors),cutout:true}
+        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],MOSS_MATS[moss].color) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(new THREE.Color(P.leafColor),source.toneColors),cutout:true}
           : await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),bloom && source.toneColors);
       }
       let data=await treeFBX(parts?.wood,parts?.canopy,{
