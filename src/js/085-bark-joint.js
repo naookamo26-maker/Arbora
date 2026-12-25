@@ -68,21 +68,49 @@ function barkNodeGrades(T,p){
 // 隣り合う段階の差は小さく、境目も場所ごとのむらで前後させるので、切り替わりの線は見えない
 const BARK_STAGES=[.76,.5,.24];
 const barkStage=grade=>{let k=0;while(k<BARK_STAGES.length && grade<=BARK_STAGES[k]) k++;return k;};
+// 樹皮のない所の材質の番号。0〜3は樹皮、4〜7は苔をかぶった樹皮（133-lod.js）
+const CUT_WOOD=8, DEAD_BARK=9;
+// 切り口の画像（099-bare-wood.js）の中の円の位置。0：切ったばかり、1：風化した切り口、2：空洞の内側
+const HOLLOW_REACH=1.45;   // 空洞の画像が覆う範囲（口の半径に対する比）。口の外は樹皮の絵
+const cutTile=k=>({u:.25+.5*(k%2),v:.25+.5*(k>>1),half:.235});
+// 切り口・空洞・枯れ枝の面に、専用の材質と UV を割り当てる。scale：後で全部の UV に掛かる倍率
+function markBareWood(g,scale=1){
+  const mark=g.attributes.aUV2.array, ids=g.index.array, charts=g.userData.junctions?.charts, slots=g.userData.woodSlots=new Uint8Array(ids.length/3);
+  const disc=(f,tile,reach)=>{
+    const {u,v,half}=cutTile(tile);
+    charts.set(f,[0,1,2].flatMap(j=>{
+      const x=mark[3*ids[f+j]], y=mark[3*ids[f+j]+1], k=half/reach/Math.max(1,Math.hypot(x,y)/reach)/scale;
+      return [u/scale+x*k,v/scale+y*k];
+    }));
+    slots[f/3]=CUT_WOOD;
+  };
+  for(let f=0;f<ids.length;f+=3){
+    const a=3*ids[f], b=3*ids[f+1], c=3*ids[f+2], top=Math.max(mark[a+2],mark[b+2],mark[c+2]), low=Math.min(mark[a+2],mark[b+2],mark[c+2]);
+    if(charts && top<-9.5) disc(f,top<CUT_FACE-.5 ? 1 : 0,1);
+    else if(charts && low>.8){
+      if([a,b,c].reduce((s,v)=>s+Math.hypot(mark[v],mark[v+1]),0)<3*1.25) disc(f,2,HOLLOW_REACH);
+    }
+    // 折れた先と、樹皮の落ちた枯れ枝
+    else if(top<-7.5 || (low>-.5 && mark[a]+mark[b]+mark[c]>15 && mark[a+1]+mark[b+1]+mark[c+1]>1)) slots[f/3]=DEAD_BARK;
+  }
+  return g;
+}
 function groupBarkStages(g){
   const grade=g.userData.barkGrade;
   if(!grade) return g;
-  delete g.userData.barkGrade;
+  const slots=g.userData.woodSlots;
+  delete g.userData.barkGrade; delete g.userData.woodSlots;
   const ids=g.index.array, pos=g.attributes.position.array, J=g.userData.junctions;
   const base=J?.controlPoints??grade.length, seams=J?.seamSources;
   const at=v=>grade[v<base ? v : seams[v-base]];
   const wave=(x,y,z)=>Math.sin(x*9.1+1.7*Math.sin(y*7.3+z*3.1))*Math.sin(y*11.7+1.3*Math.sin(z*8.9+x*2.3))+
     .6*Math.sin(z*23.3+x*17.9)*Math.sin(y*27.1-z*5.3);
-  const stages=[[],[],[],[]];
+  const stages=Array.from({length:10},()=>[]);
   for(let i=0;i<ids.length;i+=3){
     const a=ids[i],b=ids[i+1],c=ids[i+2], mean=(at(a)+at(b)+at(c))/3;
     const vary=mean>.05 && mean<.95 ? .1*wave(
       (pos[3*a]+pos[3*b]+pos[3*c])/3,(pos[3*a+1]+pos[3*b+1]+pos[3*c+1])/3,(pos[3*a+2]+pos[3*b+2]+pos[3*c+2])/3) : 0;
-    stages[barkStage(mean+vary)].push(a,b,c);
+    stages[slots?.[i/3] || barkStage(mean+vary)].push(a,b,c);
   }
   const out=new ids.constructor(ids.length);
   let n=0;
@@ -96,91 +124,13 @@ function groupBarkStages(g){
 const BARK_IMAGE_TILE={sakura:.8,keyaki:.8};
 const barkImageTile=name=>BARK_IMAGE_TILE[name]??BARK2.tile(name);
 function woodMaterialGeometry(t,p){
-  const g=groupBarkStages(woodRenderUV(sculptWood(buildBranches(t,p,{barkStages:true}),sculptOf(p))));
-  // 形と凹凸を作り終えたあとで、UVを画像の幅へ合わせる
   const name=BARK2_OF[p.species], scale=BARK2.tile(name)/barkImageTile(name);
+  const g=groupBarkStages(woodRenderUV(markBareWood(sculptWood(buildBranches(t,p,{barkStages:true}),sculptOf(p)),scale)));
+  // 形と凹凸を作り終えたあとで、UVを画像の幅へ合わせる
   if(scale!==1){
     const uv=g.attributes.uv;
     for(let i=0;i<uv.array.length;i++) uv.array[i]*=scale;
     uv.needsUpdate=true;
   }
   return g;
-}
-
-// 木口と腐朽した内壁を局所UVで描く。樹皮の全マップは標準のUV経路で読む。
-function jointPatch(mat){
-  const prev=mat.onBeforeCompile,prevKey=mat.customProgramCacheKey;
-  mat.onBeforeCompile=(sh,r)=>{
-    prev.call(mat,sh,r);
-    const vary='varying vec3 fracture;\n';
-    sh.vertexShader='attribute vec3 aUV2; '+vary+sh.vertexShader.replace('#include <uv_vertex>',
-      '#include <uv_vertex>\n fracture=aUV2;');
-    sh.fragmentShader=vary+sh.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
-      #ifdef USE_MAP
-        if(fracture.z< -9.5 && length(fracture.xy)<1.05){
-          // 木口。z=-10（CUT_FACE）は切ったばかり、-11 に近づくほど風化して灰色になり、放射状に割れる
-          vec2 q=fracture.xy;
-          float worn=clamp(-fracture.z-10.0,0.0,1.0);
-          float r=length(q+vec2(0.08,0.04));
-          float grain=sin(41.0*r+1.2*sin(q.y*9.0)+0.5*sin(q.x*27.0));
-          float fibres=sin(98.0*q.x+7.0*q.y)*sin(51.0*q.x);
-          float ray=abs(sin(2.5*atan(q.y+0.04,q.x+0.08)+0.9*sin(r*5.0)));
-          float check=worn*(1.0-smoothstep(0.02,0.11,ray))*smoothstep(0.08,0.35,r)*(1.0-smoothstep(0.7,0.98,r));
-          vec3 tone=mix(vec3(0.49,0.36,0.25),vec3(0.19,0.165,0.14),worn);
-          diffuseColor.rgb=tone*(0.89+0.12*grain+0.09*fibres)*(1.0-0.75*check);
-        }else if(fracture.z>0.8){
-          // 腐朽した空洞。奥は暗く、縁は灰色に風化した木部。縁の線は木目に沿ってゆがむ
-          vec2 q=fracture.xy;
-          float a=atan(q.y,q.x);
-          float r=length(q)+0.05*sin(3.0*a+0.7)+0.03*sin(7.0*a+1.3);
-          float grain=sin(a*23.0+2.0*sin(a*5.0))*smoothstep(0.25,0.6,r);
-          vec3 wood=mix(vec3(.005,.0035,.0025),vec3(.05,.033,.021),smoothstep(.25,.80,r));
-          wood=mix(wood,vec3(.15,.118,.088),smoothstep(.80,.98,r))*(0.86+0.14*grain);
-          diffuseColor.rgb=mix(wood,diffuseColor.rgb*mix(0.62,1.0,smoothstep(1.0,1.35,r)),smoothstep(.96,1.04,r));
-        }else if(fracture.z< -7.5){
-          // 折れた先。樹皮がはがれて裂けた木部。x は風化（0〜1）
-          float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));
-          diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(0.33,0.25,0.175),vec3(0.2,0.18,0.155),fracture.x)*(0.6+2.0*tone),smoothstep(7.5,9.0,-fracture.z));
-        }else if(fracture.x>2.0){
-          // 枯れ枝。樹皮の割れやむらに沿って灰色の木部が出る。暗い所には樹皮を残す
-          float tone=dot(diffuseColor.rgb,vec3(0.3,0.55,0.15));
-          float bare=smoothstep(2.0,8.0,fracture.x)*fracture.y*(0.45+0.5*smoothstep(0.03,0.14,tone));
-          diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.0,0.8,fracture.y),vec3(0.185,0.168,0.148)*(0.45+3.2*min(tone,0.25)),bare);
-        }
-      #endif`);
-  };
-  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-wood-uv2';
-  return mat;
-}
-
-// ケヤキの樹皮の画像は0.8mごとに繰り返すので、同じはがれ跡が縦に並んで見える。木の上の位置から決まるむらに沿って、
-// 画像をずらした面どうしを移り変わらせる。UVは変えないので、縫い目も密度もそのまま。むらの元は形の座標で、風で揺れても動かない。
-// 色・法線・粗さ・遮蔽と、苔を重ねた樹皮は、どれも同じだけずらす
-function scatterPatch(mat){
-  const prev=mat.onBeforeCompile, prevKey=mat.customProgramCacheKey;
-  mat.onBeforeCompile=(sh,r)=>{
-    prev.call(mat,sh,r);
-    sh.vertexShader='varying vec3 vBarkAt;\n'+sh.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vBarkAt=position;');
-    const head=`uniform float uScatter; varying vec3 vBarkAt;
-      float barkHash(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
-      float barkPatch(vec3 p){
-        vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-        return mix(mix(mix(barkHash(i),barkHash(i+vec3(1,0,0)),f.x),mix(barkHash(i+vec3(0,1,0)),barkHash(i+vec3(1,1,0)),f.x),f.y),
-          mix(mix(barkHash(i+vec3(0,0,1)),barkHash(i+vec3(1,0,1)),f.x),mix(barkHash(i+vec3(0,1,1)),barkHash(i+vec3(1,1,1)),f.x),f.y),f.z);
-      }
-      vec4 barkTexel(sampler2D m,vec2 uv){
-        if(uScatter<.5) return texture2D(m,uv);
-        vec2 gx=dFdx(uv), gy=dFdy(uv);
-        float n=9.0*barkPatch(vBarkAt*2.9+40.0), i=floor(n), t=smoothstep(.40,.60,n-i);
-        vec4 a=textureGrad(m,uv+fract(i*vec2(.381,.617)),gx,gy);
-        return t<=0.0 ? a : mix(a,textureGrad(m,uv+fract((i+1.0)*vec2(.381,.617)),gx,gy),t);
-      }\n`;
-    let frag=sh.fragmentShader;
-    for(const [chunk,map,uv] of [['map_fragment','map','vMapUv'],['normal_fragment_maps','normalMap','vNormalMapUv'],['roughnessmap_fragment','roughnessMap','vRoughnessMapUv'],['aomap_fragment','aoMap','vAoMapUv']])
-      frag=frag.replace(`#include <${chunk}>`,THREE.ShaderChunk[chunk].replaceAll(`texture2D( ${map}, ${uv} )`,`barkTexel( ${map}, ${uv} )`));
-    sh.fragmentShader=head+frag;
-  };
-  mat.customProgramCacheKey=()=>prevKey.call(mat)+'-scatter';
-  return mat;
 }

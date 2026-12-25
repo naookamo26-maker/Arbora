@@ -16,9 +16,9 @@ function knotHeight(k,look,u,v){
   if(t<4) h+=b*look.mound*bell(t/1.75);
   if(t<2.4 && R>KNOT_FINE){
     h+=b*look.lip*(1+.45*Math.sin(angle+3*turn))*bell((t-1)/.52);
-    // 新しい跡は丸くくぼみ、巻き込みが進むと浅い横長のくぼみになる
+    // 新しい跡は丸くくぼみ、巻き込みが進むと浅くなる
     const edge=1-THREE.MathUtils.smoothstep(t,.15,.95);
-    h-=b*look.pit*edge*THREE.MathUtils.lerp(1,.5*bell(y/.6),closed);
+    h-=b*look.pit*edge*THREE.MathUtils.lerp(1,.72*bell(y/.85),closed);
   }
   if(look.brow && R>KNOT_FINE){
     const s=Math.abs(x);
@@ -26,16 +26,9 @@ function knotHeight(k,look,u,v){
   }
   return amount*h;
 }
-// 跡の暗さ（0〜1）。くぼみの底には光が届かず、縁の外側の巻き込みの線には汚れがたまる
-function knotShade(k,u,v){
-  if(k.R<=KNOT_FINE) return 0;
-  const {t,angle,y}=knotOutline(k,u,v), bell=x=>Math.exp(-x*x), smooth=THREE.MathUtils.smoothstep;
-  const pit=(1-smooth(t,.1,.85))*THREE.MathUtils.lerp(1,bell(y/.45),k.closed), rim=bell((t-1.75)/.28)*(.65+.35*Math.sin(angle+k.turn));
-  return Math.min(1,k.amount)*Math.min(1,pit+.3*rim);
-}
 
-// 節の周りだけ面を細かく分けてから押し出す。pos などは buildBranches の並び。stats は trunkJunctions の結果、shade は頂点ごとの跡の暗さ
-function formKnots(T,p,pos,nor,idx,channels,stats,shade){
+// 節の周りだけ面を細かく分けてから押し出す。pos などは buildBranches の並び。stats は trunkJunctions の結果
+function formKnots(T,p,pos,nor,idx,channels,stats){
   const knots=T.knots, look=KNOT_LOOK[p.species];
   if(!knots?.length) return;
   const CELL=.25, cellOf=v=>Math.floor(v/CELL), cells=new Map(), smooth=THREE.MathUtils.smoothstep;
@@ -159,10 +152,9 @@ function formKnots(T,p,pos,nor,idx,channels,stats,shade){
       if(q.rho<1e-6 || Math.abs(q.v)>k.reach*1.6) continue;
       const c=q.o/q.rho, s=q.s/q.rho, radial=k.out.map((o,j)=>o*c+k.side[j]*s);
       const facing=n[0]*radial[0]+n[1]*radial[1]+n[2]*radial[2];
-      // 近くを通る別の枝や、付いている枝には掛けない
-      const mask=(1-smooth(Math.abs(q.rho/k.R-1),.22,.5))*smooth(facing,.7,.93);
+      // 近くを通る別の枝や、付いている枝には掛けない。向きの範囲を狭くすると、樹皮の段差で縁が途切れて面が折れ込む
+      const mask=(1-smooth(Math.abs(q.rho/k.R-1),.22,.5))*smooth(facing,.5,.85);
       if(!mask) continue;
-      shade[v]=Math.max(shade[v],mask*knotShade(k,q.u,q.v));
       const h=knotHeight(k,look,q.u,q.v), e=.12*k.limb;
       if(Math.abs(h)<1e-5) continue;
       // 頂点の法線は分かれ目で細かくばらつくので、枝の芯から外へ押し出す（法線の向きへ動かすと面が突き抜ける）

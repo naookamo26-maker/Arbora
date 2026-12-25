@@ -18,7 +18,7 @@ const lodView = (() => {
       canopy.castShadow = canopy.receiveShadow = true; out.push(canopy);
     }
     if (!step.tris) return out;   // 木部を減らさない段は、画面の幹と苔をそのまま見せる
-    const g = mossColors(lodWood.ready.steps[L]);
+    const g = lodWood.ready.steps[L];
     const wood = new THREE.SkinnedMesh(g, LOD_WOOD_MATS);
     wood.boundingSphere = trunk.boundingSphere; wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = trunk.customDepthMaterial;
     wood.bind(trunk.skeleton, trunk.bindMatrix); out.push(wood);

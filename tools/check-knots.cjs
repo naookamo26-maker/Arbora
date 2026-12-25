@@ -22,10 +22,9 @@ for(let i=0;i<rows;i++) for(let j=0;j<seg;j++){
 }
 const knot=(y,a)=>({center:[0,y,0],axis:[0,1,0],out:[Math.cos(a),0,Math.sin(a)],R:.06,limb:.025,turn:1,wide:.035,closed:.5,amount:1,share:1});
 for(const species of Object.keys(KNOT_LOOK)){
-  const g={p:pos.slice(),n:nor.slice(),i:idx.slice()}, shade=Array(rows*seg).fill(0), channels=[[uv.slice(),2],[shade,1],[bones.slice(),4],[weights.slice(),4]];
-  formKnots({knots:[knot(1.4,.3),knot(1.8,2)]},{species},g.p,g.n,g.i,channels,null,shade);
+  const g={p:pos.slice(),n:nor.slice(),i:idx.slice()}, channels=[[uv.slice(),2],[bones.slice(),4],[weights.slice(),4]];
+  formKnots({knots:[knot(1.4,.3),knot(1.8,2)]},{species},g.p,g.n,g.i,channels,null);
   assert.ok(g.i.length>idx.length && g.p.every(Number.isFinite) && channels.every(([a,n])=>a.length/n===g.p.length/3));
-  assert.ok(Math.max(...shade)>.3 && shade.every(x=>x>=0 && x<=1),'跡の暗さ');
   const edges=new Map(); let flips=0, high=0;
   for(let f=0;f<g.i.length;f+=3){
     const v=[0,1,2].map(j=>new THREE.Vector3().fromArray(g.p,3*g.i[f+j]));

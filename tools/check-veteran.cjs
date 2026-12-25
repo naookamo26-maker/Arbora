@@ -49,10 +49,8 @@ for(const species of targets){
     // 風で揺れても、幹に残る枯れ枝の付け根が樹皮の上を滑らない
     const sway=j=>Math.hypot(...[...copy.swA.slice(3*j,3*j+3),...copy.swB.slice(3*j,3*j+3)]);
     for(let j=copy.liveNodeCount;j<copy.n;j++) if(copy.par[j]<copy.liveNodeCount) assert.ok(sway(j)<=sway(copy.par[j])+1e-6,species+'の枯れ枝の付け根が滑る');
-    // 頂点の色は、サクラのはがれた内皮の色と、枝の節の暗さだけに使う（050-branch-mesh.js）。節は暗くするだけ
-    const peeled=g.userData.junctions?.peel?.added;
-    assert.ok(!g.hasAttribute('color') || peeled || copy.knots?.length);
-    if(g.hasAttribute('color') && !peeled) assert.ok(g.attributes.color.array.every(x=>x>.25 && x<=1));
+    // 頂点の色は FBX に入らないので使わない
+    assert.ok(!g.hasAttribute('color'));
     assert.ok(g.index.array.every(i=>i<g.attributes.position.count));
     for(const [k,a] of Object.entries(g.attributes)) assert.ok(a.array.every(Number.isFinite),k);
     const uv2=g.attributes.aUV2;

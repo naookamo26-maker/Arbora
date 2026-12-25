@@ -2,11 +2,12 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),THREE=require('
 const read=f=>fs.readFileSync(__dirname+'/../src/js/'+f,'utf8');
 const s=read('100-materials.js'), barkMat=new THREE.MeshStandardMaterial(), trunk={material:barkMat};
 const BARK_MATS=[barkMat,...[1,2,3].map(()=>new THREE.MeshStandardMaterial())];
+const LOD_WOOD_MATS=[...BARK_MATS,new THREE.MeshStandardMaterial()];
 const WIRE=new Map([[barkMat,{}]]);
 let redraw=0,mossSync=0;
-const {uvChecker,updateChecker,displayedWoodMaterial}=new Function('THREE','BARK_MATS','barkMat','trunk','WIRE','renderer','windPatch','invalidate','syncMossMaterial',
+const {uvChecker,updateChecker,displayedWoodMaterial}=new Function('THREE','BARK_MATS','barkMat','trunk','WIRE','renderer','windPatch','invalidate','syncMossMaterial','LOD_WOOD_MATS',
   s.slice(s.indexOf('const uvChecker ='),s.indexOf('const wirePlain ='))+'\nreturn {uvChecker,updateChecker,displayedWoodMaterial}')
-  (THREE,BARK_MATS,barkMat,trunk,WIRE,{capabilities:{getMaxAnisotropy:()=>4}},m=>m,()=>redraw++,()=>mossSync++);
+  (THREE,BARK_MATS,barkMat,trunk,WIRE,{capabilities:{getMaxAnisotropy:()=>4}},m=>m,()=>redraw++,()=>mossSync++,LOD_WOOD_MATS);
 assert.equal(displayedWoodMaterial(),barkMat);
 for(const cells of [3,6,12,0,3,0]){
   uvChecker.cells=cells; updateChecker();
@@ -27,5 +28,5 @@ assert.ok(read('130-rebuild.js').includes('SkinnedMesh(geo, displayedWoodMateria
 // 若木・老木の樹皮に分かれた形：チェッカー中は1枚、消すと2つの樹皮へ戻る
 trunk.geometry=new THREE.BufferGeometry();trunk.geometry.addGroup(0,3,0);trunk.geometry.addGroup(3,3,1);
 uvChecker.cells=3;updateChecker();assert.ok(trunk.material.map&&!Array.isArray(trunk.material));
-uvChecker.cells=0;updateChecker();assert.equal(trunk.material,BARK_MATS);
+uvChecker.cells=0;updateChecker();assert.equal(trunk.material,LOD_WOOD_MATS);
 console.log('UV checker OK');

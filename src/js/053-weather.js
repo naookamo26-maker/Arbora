@@ -131,6 +131,8 @@ function agedScar(g,w,views,changed){
   for(const {i,x,y,z,facing} of near){
     const a=Math.atan2(y,x), t=Math.hypot(x+.06*y*Math.sin(phase),y)*(1+.05*Math.sin(2*a+phase)+.03*Math.sin(5*a+2*phase));
     const mask=(1-smooth(Math.abs(z-level),.75,1.25))*smooth(facing,-.1,.3);
+    // 空洞の局所UV。押し込まない横向きの面にも、口の外まで続けて渡す。途切れると木部の画像の縁が欠ける
+    if(inside>.5 && t<=1.7){ const q=Math.min(1.9,t/aperture); aUV2.setXYZ(i,q*Math.cos(a),q*Math.sin(a),1); }
     if(mask<=0 || t>1.7) continue;
     // 巻き込んだ縁。空洞の口に沿って盛り上がり、外側はなだらかに幹へ戻る
     const edge=THREE.MathUtils.lerp(.86-.28*close,aperture+.24,inside);
@@ -141,8 +143,6 @@ function agedScar(g,w,views,changed){
     v.fromBufferAttribute(position,i).addScaledVector(out,r*mask*(show*(roll-hold*seam)-depth));
     position.setXYZ(i,v.x,v.y,v.z);
     changed.add(i);
-    // 空洞の局所UV。口の外まで続けて渡し、縁の線が頂点の間隔に左右されないようにする
-    if(inside>.5){ const q=Math.min(1.9,t/aperture); aUV2.setXYZ(i,q*Math.cos(a),q*Math.sin(a),1); }
     if(mask>.5) nearest=Math.min(nearest,t);
     view.depth=Math.max(view.depth,r*mask*depth);
   }
