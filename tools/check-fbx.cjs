@@ -40,6 +40,9 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  assert.equal(count('LayerElementColor'),0);
  assert.equal(count('Arbora_Bark_Normal.png'),5,'Video と Texture のファイル名');
  assert.equal(data.toString('latin1').split(png.toString('latin1')).length-1,5,'PNG の埋め込み');
+ // 色の画像があるときは材質の色を白にする（掛け合わせるソフトで二重に暗くしない）
+ let value=data.indexOf('DiffuseColor')+12; while(!(data[value]===0x44 && data[value+9]===0x44 && data[value+18]===0x44)) value++;
+ assert.deepEqual([1,10,19].map(k=>data.readDoubleLE(value+k)),[1,1,1],'画像のある材質の色');
  for(const slot of ['DiffuseColor','NormalMap','ShininessExponent','AmbientOcclusion']) assert.ok(count(slot)>=2,slot);
  if(process.argv[2])fs.writeFileSync(process.argv[2],data);
  console.log(data.length);
@@ -52,6 +55,7 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
    const mesh=new FBXLoader().parse(toned,'').getObjectByName('Blossoms'), uv=mesh.geometry.attributes.uv;
    assert.equal(uv.count,18);assert.equal(mesh.geometry.attributes.color,undefined);
    [0,2,1].forEach((row,k)=>{for(let i=6*k;i<6*k+6;i++) assert.ok(uv.getY(i)>=row/3-1e-6 && uv.getY(i)<=(row+1)/3+1e-6,'花の濃淡のUV');});
+   assert.notEqual([].concat(mesh.material)[0].color.getHexString(),'ffffff','画像のない材質の色');
    console.log('花の濃淡 OK');
  }
  const moss=new THREE.Mesh(new THREE.BoxGeometry(.1,.2,.1));moss.geometry.clearGroups();
