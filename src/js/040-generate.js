@@ -218,13 +218,14 @@ function raiseTree(p, quick){
     curveTwigs(tree,p);
   }
   if(p.species==='モミジ'){
-    if(!p.sim?.tc) drawInCrown(tree,1-.27*THREE.MathUtils.smoothstep(p.age,10,45));
+    if(!p.sim?.tc) drawInCrown(tree,1-.36*THREE.MathUtils.smoothstep(p.age,5,22));
     if(!p.sim?.tc){
       gatherCrown(tree,.75*THREE.MathUtils.smoothstep(p.age,10,25),p.sim.forkH,.5);
       fadeStubs(tree);
     }
     easeThickTurns(tree,!!p.sim?.tc,.012,.03);
     layPads(tree,THREE.MathUtils.smoothstep(p.age,6,18),p.seed,MAPLE_PADS);
+    tierCrown(tree,.9*THREE.MathUtils.smoothstep(p.age,8,18),p.sim?.forkH||0,p.seed);
   }
   massTwigs(tree,p,src);
   witherLimbs(tree,p);

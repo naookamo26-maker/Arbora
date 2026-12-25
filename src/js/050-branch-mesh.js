@@ -36,11 +36,12 @@ function rootBasis(T, p){
     pineRoom=1-THREE.MathUtils.smoothstep(slope,.42,.72);
   }
   // 太さのそろったケヤキとモミジの根は、先を細くして土へ潜らせる（055 の tuckRootTips）
-  const cedar=p.species==='スギ', maple=p.species==='モミジ', creep=maple ? .5 : p.species==='ケヤキ' ? .25 : 0;
+  const cedar=p.species==='スギ', maple=p.species==='モミジ', creep=p.species==='ケヤキ' ? .25 : 0;
   const rootTuck=maple ? THREE.MathUtils.smoothstep(maxR,.04,.12) : cedar || creep ? THREE.MathUtils.smoothstep(maxR,.06,.2) : 0;
   // 根の背が土に隠れるまでの距離（幹の半径の何倍か。最小と、根ごとに足す幅）。
   // スギの露出した根の端までの差し渡しは胸高直径の1.8〜2.7倍（秋田県の21林分）で、ケヤキよりずっと短い。
-  const rootReach=cedar ? [1.4,3.4] : [5.2,2.8], rootTip=cedar ? .42 : .1;
+  // モミジの幹は、ほとんどまっすぐ地面に入り、短い根の背だけが見える（写真）。
+  const rootReach=cedar ? [1.4,3.4] : maple ? [1.5,1.8] : [5.2,2.8], rootTip=cedar ? .42 : maple ? .3 : .1;
   return { pineAge, pineRoom, load, supports, rootTuck, rootReach, rootTip, rootBuried:cedar, rootCreep:creep };
 }
 // 根元の張り出しの強さ（樹種 × スライダー × 樹齢）。0.01 以下なら張り出しなし（growRoots に FL を渡さない）

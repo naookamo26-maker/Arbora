@@ -14,10 +14,10 @@ function autumnColor(t, c){
   return (from ? c.copy(from) : c.set(P.leafColor)).lerp(to, THREE.MathUtils.clamp((t - a) / (b - a), 0, 1));
 }
 // 小枝の段階。sun：日当たり（-1〜1）、patch：枝のまとまりごとの差、own：小枝ごとの差（どちらも -0.5〜0.5）。
-// 緑のときと、すっかり紅葉したときは差が小さく、途中ほど大きい
+// 木陰の側は、外側より遅れを大きくとる。緑のときと、すっかり紅葉したときは差が小さく、途中ほど大きい
 function autumnStage(sun, patch, own){
   const a = autumnOf(P), wide = .10 * a + 1.15 * a * (1 - a);
-  return THREE.MathUtils.clamp(a * 1.02 + wide * (.42 * sun + .55 * patch + .30 * own), 0, 1);
+  return THREE.MathUtils.clamp(a * 1.02 + wide * ((sun < 0 ? .95 : .42) * sun + .55 * patch + .30 * own), 0, 1);
 }
 // 木全体の平均の葉の色。簡易表示・候補の絵・照り返し・書き出しの材質の色に使う
 const leafTone = () => autumnOf(P) > 0 ? autumnColor(autumnOf(P), new THREE.Color()) : new THREE.Color(P.leafColor);

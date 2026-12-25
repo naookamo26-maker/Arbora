@@ -6,7 +6,7 @@
 
 1枚は実寸 0.8m 四方で、上下左右がつながる。横が幹の周方向、縦が成長方向（画像の上が枝先側）。
 淡い灰褐色の樹皮で、なめらかな帯と、縦に浅く割れた帯が幹に沿って並ぶ。割れた帯には細かな縦じわが寄り、
-所々に、横へ走る短い節の輪（古い芽の跡）、点の皮目、灰緑の地衣類が付く。
+割れ目は細く浅く、底に明るい黄土色の新しい樹皮が見える。所々に、横へ走る短い節の輪（古い芽の跡）、点の皮目、灰白の地衣類が付く。
 色・法線・遮蔽・粗さを同じ高さから作る。若い樹皮は、この画像をもとに 099-young-bark.js がアプリの中で作る。
 """
 import pathlib, sys
@@ -101,15 +101,15 @@ def lenticels(count, seed):
     return out
 
 
-def lichen(u, v, count, seed):
-    """灰緑の地衣類。大小の丸い斑が寄り集まり、縁は細かくほつれる。濃さ（0〜1）を返す"""
+def lichen(u, v, count, seed, size=1):
+    """灰白の地衣類。大小の丸い斑が寄り集まり、縁は細かくほつれる。濃さ（0〜1）を返す"""
     rng, out = np.random.default_rng(seed), np.zeros((R, R), np.float32)
     pixel, cx, cy = METRES / R, 0, 0
     fray = noise(u, v, 60, 60, seed + 1) + .7 * noise(u, v, 150, 150, seed + 2)
     for k in range(count):
         if k % 7 == 0:
             cx, cy = rng.random(2)                                         # 群れの中心
-        a = (.0035 + .017 * rng.random() ** 3) / pixel
+        a = size * (.0035 + .017 * rng.random() ** 3) / pixel
         x0, y0 = int((cx + .035 * rng.normal()) * R), int((cy + .05 * rng.normal()) * R)
         w = int(a * 1.6) + 2
         x, y = np.meshgrid(np.arange(-w, w + 1), np.arange(-w, w + 1))
@@ -131,23 +131,23 @@ def main():
     # 割れた帯（1）と、なめらかな帯（0）。帯は幹に沿って縦に長い
     rough_ = step(.16, .78, .52 + .95 * n(6, 1, 31) + .34 * n(15, 3, 32))
     # 縦の割れ目は、細長い面の境に入る。所々で途切れる
-    gap, face, beside = cells(wu + .0035 * streak, wv, 22, 5, 11, .5)
+    gap, face, beside = cells(wu + .0035 * streak, wv, 22, 3, 11, .5)
     gap *= METRES / 22
     broken = (face[..., 0] * 17.3 + beside[..., 0] * 31.7) % 1
     open_ = upright(gap) * step(.18, .66, .5 * broken + .6 * rough_ + .45 * n(19, 11, 33) - .14)
-    width = .0006 + .0013 * open_ * (.5 + face[..., 1])
+    width = .0006 + .0009 * open_ * (.5 + face[..., 1])
     deep = (1 - step(.15, 1, (gap + .0005 * fine) / width)) * open_
     gap, scale, _ = cells(wu, wv, 58, 13, 12, .55)
     thin = upright(gap) * (1 - step(.0001, .0013, gap * METRES / 58 + .0002 * grit)) * step(.10, .75, rough_ + .5 * (scale[..., 2] - .4))
     ridge, groove = rings(26, 13, n(40, 6, 34) + .4 * fine)
     dots = lenticels(700, 41) * (1 - deep) * (1 - .6 * rough_)
-    crust = lichen(u, v, 60, 51) * (1 - deep) * .75
+    crust = np.maximum(lichen(u, v, 60, 51), lichen(u, v, 16, 57, 2.1)) * .85
 
     # 高さ（m）
     plate = (scale[..., 0] - .5) * rough_                                        # 小さな面ごとの、わずかな段差
-    height = -.0034 * deep - .0017 * thin + .0012 * plate * (1 - deep)
+    height = -.0019 * deep - .0012 * thin + .0012 * plate * (1 - deep)
     height += .0019 * streak * (.30 + .70 * rough_) + .0012 * fibre * (.28 + .72 * rough_) + .0009 * fine * (.4 + .6 * rough_) + .00040 * grit
-    height = height * (1 - .5 * ridge) + .0028 * ridge - .0018 * groove
+    height = height * (1 - .5 * ridge) + .0018 * ridge - .0010 * groove
     height += .0028 * n(5, 3, 35) + .0012 * mid + .0008 * dots + .0005 * crust * (1 + .8 * grit)
     blur = lambda a, metres: gaussian_filter(a, metres / METRES * R, mode='wrap')
 
@@ -158,11 +158,12 @@ def main():
     for amount, tone in [
             (.42 * (1 - rough_) * (.7 + .5 * mid), (.505, .452, .382)),           # なめらかな帯は淡い
             (.36 * step(.05, .55, n(4, 2, 36) + .3 * mid), (.435, .424, .388)),   # 灰白の斑
-            (.55 * dots, (.505, .435, .350)), (.32 * ridge, (.505, .445, .370)), (.75 * crust, (.555, .575, .510)),
-            (np.maximum(.46 * deep, np.maximum(.30 * thin, .50 * groove)) + .22 * sunk, (.135, .104, .079))]:
+            (.55 * dots, (.505, .435, .350)), (.32 * ridge, (.505, .445, .370)), (.8 * crust, (.690, .695, .650)),
+            (np.maximum(.22 * thin, .28 * groove) + .16 * sunk * (1 - deep), (.135, .104, .079)),
+            (.62 * step(.35, 1, deep) * (1 - crust), (.560, .455, .335))]:   # 割れ目の底は、新しい樹皮の明るい黄土色
         color = color + (np.asarray(tone, np.float32) - color) * np.clip(amount, 0, 1)[..., None]
 
-    ao = np.clip(1 - .45 * sunk - .45 * deep - .20 * thin - .3 * groove, .2, 1)
+    ao = np.clip(1 - .3 * sunk - .15 * deep - .14 * thin - .3 * groove, .2, 1)
     rough = np.clip(.80 + .05 * grit + .10 * deep + .06 * crust, 0, 1)
 
     # 法線（OpenGL 形式）。画像の上が +V

@@ -998,7 +998,28 @@ function fillPineGaps(tree,age,seed){
 // 高さは4〜9割に詰め、横へ少し広げ、底より下へ垂れた小枝は底の近くへ戻す。樹頂の房は丸みを残す。
 const PINE_PADS={ reach:1.15, thick:[.45,.45], tilt:[.02,.20], widen:.18, top:.65, under:.35, wood:[.03,.06] };
 // モミジ：小枝が水平に広がり、薄い層が段々に重なる。縁は葉の重みで少し下がる
-const MAPLE_PADS={ reach:1.5, thick:[.22,.26], tilt:[-.24,.16], widen:.06, top:.45, under:.45, wood:[.025,.05] };
+const MAPLE_PADS={ reach:1.5, thick:[.18,.2], tilt:[-.22,.16], widen:.06, top:0, under:.4, wood:[.025,.05] };
+// モミジ：枝先の高さを何段かの棚へ寄せ、段の間に枝と向こう側の見えるすき間を空ける。棚の高さは方角と幹からの距離でゆるやかにずれるので、
+// 木を一周する輪にはならない。高さの順は入れ替えず、太い枝と幹の近くは動かさない
+function tierCrown({n,px,py,pz,par,dx,dy,dz,rad},amount,forkH,seed){
+  if(!amount) return;
+  const smooth=THREE.MathUtils.smoothstep, move=new Float64Array(n);
+  let top=0;
+  for(let i=1;i<n;i++) top=Math.max(top,py[i]);
+  const step=.42+.115*(top-forkH);   // 段の間隔（m）
+  for(let i=1;i<n;i++){
+    const r=Math.hypot(px[i],pz[i]), a=Math.atan2(pz[i],px[i]);
+    const w=amount*smooth(r,.2,.8)*smooth(py[i],.5*forkH,forkH)*(1-smooth(rad[i],.010,.026));
+    if(!w) continue;
+    const phase=py[i]/step+.22*Math.sin(a+seed)+.13*Math.sin(3*a-1.7*seed)+.13*Math.sin(2.4*r+a+.6*seed);
+    move[i]=-w*step/(2*Math.PI)*Math.sin(2*Math.PI*phase);
+  }
+  for(let i=1;i<n;i++) py[i]+=move[i];
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q],y=py[i]-py[q],z=pz[i]-pz[q],l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
 // モミジの枝張りを、樹齢ごとの実測（国総研の回帰式。50年で樹高とほぼ同じ）へ近づける。
 // 枝の節間の横の長さだけを同じ割合で詰めるので、枝ぶりは変わらず、主枝は少し起きる。幹は動かさない
 function drawInCrown({n,px,py,pz,par,dx,dy,dz,order},keep){
