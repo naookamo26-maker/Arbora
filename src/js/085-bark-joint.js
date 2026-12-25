@@ -92,8 +92,8 @@ function groupBarkStages(g){
 }
 
 // 元の反復UVで形状・高さ・接合を確定してから、表示とFBX用にだけ配置する。
-// 樹皮の画像1枚が覆う幅（m）。桜とケヤキは、形の凹凸のタイルより大きい画像を貼る。画面・遠景の木部・FBXで共通
-const BARK_IMAGE_TILE={sakura:.8,keyaki:.8};
+// 樹皮の画像1枚が覆う幅（m）。桜・ケヤキ・モミジは、形の凹凸のタイルより大きい画像を貼る。画面・遠景の木部・FBXで共通
+const BARK_IMAGE_TILE={sakura:.8,keyaki:.8,momiji:.8};
 const barkImageTile=name=>BARK_IMAGE_TILE[name]??BARK2.tile(name);
 function woodMaterialGeometry(t,p){
   const g=groupBarkStages(woodRenderUV(sculptWood(buildBranches(t,p,{barkStages:true}),sculptOf(p))));

@@ -620,11 +620,11 @@ function turnBack(pts,along,first,R0,limit){
   return Infinity;
 }
 
-// ケヤキの根は、先へ向かって細くなりながら土へ浅く潜る。地表に出ている区間の後ろ側で断面を絞り、背の線を
+// ケヤキとモミジの根は、先へ向かって細くなりながら土へ浅く潜る。地表に出ている区間の後ろ側で断面を絞り、背の線を
 // なだらかに地面の下まで導く（太いまま急に潜ると、丸い端が地面に載って見える）。平面上の経路と分岐は変えない。
 // tip：背が隠れる所での太さの割合。小さいほど先がとがる。buried：側根をすべて土の中に通す（スギ）
-// creep：先を沈めず、半分埋まったまま地表を長く這わせる（浅根のケヤキ）
-function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1,buried=false,creep=false){
+// creep：先を沈めず、半分埋まったまま地表を長く這わせる（浅根のケヤキとモミジ）。値は裾を離れた所の太さで、付け根に対する割合
+function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1,buried=false,creep=0){
   if(!strength) return;
   const smooth=THREE.MathUtils.smoothstep, lerp=THREE.MathUtils.lerp, crest=.84;
   const drop=new Map(), slim=new Map();   // 根ごとの、各行を下げた量と細くした割合。子の根を同じだけ下げ、細くする
@@ -664,7 +664,7 @@ function tuckRootTips(roots,R0,strength,span=[5.2,2.8],tip=.1,buried=false,creep
       const r0=rs[first], top=pts[first].y+crest*r0, phase=lot*6.283;
       for(let i=first;i<pts.length;i++){
         const s=along[i]-along[first], t=Math.min(1,s/reach), fall=Math.exp(-s/near);
-        const slender=r0*(root.y0 ? .25+.75*fall : .5+.5*fall)*(1-.6*t**1.5);
+        const slender=r0*(root.y0 ? creep+(1-creep)*fall : .5+.5*fall)*(1-.6*t**1.5);
         const thin=lerp(1,Math.min(1,slender/rs[i]),strength);
         rs[i]*=thin; ratio[i]*=thin;
         // 背は、断面の半分ほどを地上に出したまま緩く上下し、先で土へ入る。

@@ -1,7 +1,7 @@
 /* ---------- 風（頂点シェーダー） ----------
    幹と主枝の大きくゆっくりした揺れは骨（085-wind-bones.js）が受け持つ。
    ここでは、その上に細い枝と葉を細かく速くそよがせる。葉は InstancedMesh なので、骨の行列もここで読む（aSk.x が骨の番号） */
-const U = { uOpen: { value: 1 }, uTop: { value: 10 }, uBloom: { value: 0 }, uScatter: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uSky: { value: new THREE.Vector3(0.75, 0.95, 0.55) }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 }, uFill: { value: 1 }, uBounce: { value: 0 }, uEven: { value: 0 }, uBarkLift: { value: 1 }, uBounceMap: { value: null }, uBounceFrom: { value: new THREE.Vector3() }, uBounceSize: { value: new THREE.Vector3(1, 1, 1) } };
+const U = { uOpen: { value: 1 }, uTop: { value: 10 }, uBloom: { value: 0 }, uScatter: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uSky: { value: new THREE.Vector3(0.75, 0.95, 0.55) }, uTint: { value: 0 }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 }, uFill: { value: 1 }, uBounce: { value: 0 }, uEven: { value: 0 }, uBarkLift: { value: 1 }, uBounceMap: { value: null }, uBounceFrom: { value: new THREE.Vector3() }, uBounceSize: { value: new THREE.Vector3(1, 1, 1) } };
 const setDir = d => { const a = THREE.MathUtils.degToRad(d); U.uDir.value.set(Math.cos(a), 0, Math.sin(a)); }; setDir(P.windDir);
 // 突風の強弱（0.4〜1）。uGust が大きいほど強弱の差が大きい。CPU 側（windGustJS）と同じ式
 const WIND_GUST_GLSL = `float windGust(float t){ float g = 0.5 + 0.5 * sin(t * 0.31) * sin(t * 0.17 + 1.0) + 0.25 * sin(t * 0.53 + 2.0); return 1.0 - uGust * 0.6 * clamp(1.0 - g, 0.0, 1.0); }
@@ -65,8 +65,8 @@ function windPatch(mat, leaf, trans){
       // 両面表示で裏返った面でも同じ向きを使うので、房の日なた側はどの葉も明るく、反対側は暗くなる
       // テクスチャなし（uPlain = 1）：1枚ごとの色（instanceColor）を外し、マテリアルの無彩色だけにする
       // 花は遠目には透ける光で雲のように明るく、手元では花弁の陰影が白飛びしない明るさにする
-      sh.fragmentShader = 'uniform vec3 uGlow; uniform vec3 uSky; uniform float uBloom; uniform float uTrans; uniform float uClump; uniform float uPlain; uniform float uFill;\n' + sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', 'float bloomNear(){ return mix(1.0, mix(0.35, 1.0, smoothstep(1.0, 8.0, length(vViewPosition))), uBloom); }\n' + chunk)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse, uPlain);')
+      sh.fragmentShader = LEAF_TINT_GLSL + 'uniform float uTint; uniform vec3 uGlow; uniform vec3 uSky; uniform float uBloom; uniform float uTrans; uniform float uClump; uniform float uPlain; uniform float uFill;\n' + sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', 'float bloomNear(){ return mix(1.0, mix(0.35, 1.0, smoothstep(1.0, 8.0, length(vViewPosition))), uBloom); }\n' + chunk)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n#if defined( USE_ROUGHNESSMAP ) && defined( USE_COLOR )\n  if (uTint > 0.0) diffuseColor.rgb = leafTint(diffuseColor.rgb, vColor, texture2D(roughnessMap, vRoughnessMapUv).rgb, uTint);\n#endif\n  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse, uPlain);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  { vec3 cm = mix(normal, vAC.yzw, uClump * smoothstep(0.8, 7.0, length(vViewPosition)) * step(1e-3, dot(vAC.yzw, vAC.yzw))); if (dot(cm, cm) > 1e-6) normal = normalize(cm); }');
     }
     // 樹冠の自己遮蔽：空や地面から回り込む光（環境光）だけを、焼き込んだ遮蔽率で弱める（日光は影マップが受け持つ）

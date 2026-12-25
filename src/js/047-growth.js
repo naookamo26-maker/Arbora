@@ -259,7 +259,7 @@ function fluteTrunk(trunk,grids,pos,vertices){
   const R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep, TAU=2*Math.PI;
   // 松は樹皮が厚いぶん谷を浅く、筋を広くとる。板の割れより大きな、根から続く起伏だけを受け持つ。
   const pine=trunk.barkName==='matsu';
-  const strength=(pine ? .62*(trunk.pineSupport||0) : trunk.flute||0)*smooth(R,.1,.26);
+  const strength=(pine ? .62*(trunk.pineSupport||0) : trunk.flute||0)*(trunk.barkName==='momiji' ? smooth(R,.04,.12) : smooth(R,.1,.26));   // モミジは成木でも幹が細い
   if(!strength) return null;
   const wrap=a=>a-TAU*Math.round(a/TAU);
   // 同じ木では常に同じ揺れになるよう、根の向きから値を作る。

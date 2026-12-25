@@ -35,12 +35,13 @@ function rootBasis(T, p){
     const slope=Math.hypot(T.px[i],T.pz[i])/Math.max(maxR,T.py[i]);
     pineRoom=1-THREE.MathUtils.smoothstep(slope,.42,.72);
   }
-  // 太さのそろったケヤキの根だけ、先を細くして土へ潜らせる（055 の tuckRootTips）
-  const cedar=p.species==='スギ', rootTuck=cedar || p.species==='ケヤキ' ? THREE.MathUtils.smoothstep(maxR,.06,.2) : 0;
+  // 太さのそろったケヤキとモミジの根は、先を細くして土へ潜らせる（055 の tuckRootTips）
+  const cedar=p.species==='スギ', maple=p.species==='モミジ', creep=maple ? .5 : p.species==='ケヤキ' ? .25 : 0;
+  const rootTuck=maple ? THREE.MathUtils.smoothstep(maxR,.04,.12) : cedar || creep ? THREE.MathUtils.smoothstep(maxR,.06,.2) : 0;
   // 根の背が土に隠れるまでの距離（幹の半径の何倍か。最小と、根ごとに足す幅）。
   // スギの露出した根の端までの差し渡しは胸高直径の1.8〜2.7倍（秋田県の21林分）で、ケヤキよりずっと短い。
   const rootReach=cedar ? [1.4,3.4] : [5.2,2.8], rootTip=cedar ? .42 : .1;
-  return { pineAge, pineRoom, load, supports, rootTuck, rootReach, rootTip, rootBuried:cedar, rootCreep:p.species==='ケヤキ' };
+  return { pineAge, pineRoom, load, supports, rootTuck, rootReach, rootTip, rootBuried:cedar, rootCreep:creep };
 }
 // 根元の張り出しの強さ（樹種 × スライダー × 樹齢）。0.01 以下なら張り出しなし（growRoots に FL を渡さない）
 function flareStrength(p){
@@ -763,6 +764,8 @@ function buildBranches(T, p, {barkStages=false}={}){
         if(cherryAge) trunkGrid.cherryShoulder=trunkGrid.flute=maturity*cherryAge;
         // ケヤキは根の背を浅い筋として幹へ延ばす。谷は桜より浅く、なめらかにする。
         if(p.species==='ケヤキ') trunkGrid.flute=.62*THREE.MathUtils.smoothstep(p.age,16,60);
+        // モミジも根の背が幹の筋へ続く
+        if(p.species==='モミジ') trunkGrid.flute=.9*THREE.MathUtils.smoothstep(p.age,14,45);
         // スギは裾が大きく広がり、根の背が細い筋になって幹へ上がる。
         if(p.species==='スギ'){
           trunkGrid.cedarFoot=THREE.MathUtils.smoothstep(p.age,12,55);
@@ -832,7 +835,7 @@ function buildBranches(T, p, {barkStages=false}={}){
   g.setIndex(idx);
   // 浅い落枝痕から深い傷へ、傷ごとの強さ show で受け渡す
   if(cherryAge || pineAge) weatherWood(g,T,p,cherryAge||pineAge);
-  else if(p.species==='ケヤキ') weatherWood(g,T,p,.8*THREE.MathUtils.smoothstep(p.age,24,55));
+  else if(p.species==='ケヤキ' || p.species==='モミジ') weatherWood(g,T,p,.8*THREE.MathUtils.smoothstep(p.age,24,55));
   if(T.wounds?.length) veteranSurface(g,T);
   for(const [j,w] of T.broken || []) if(w.snag){
     const outward=V(j).sub(V(T.par[j])).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),0.85);

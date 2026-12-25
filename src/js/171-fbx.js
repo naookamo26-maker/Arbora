@@ -294,9 +294,15 @@ async function fbxTextures(mat,tint,rows){
   if(rows){
     // 濃淡の段を下から順に並べる（UV の v は画像の下端が 0）
     const all=stack(color), w=all.width, h=all.height/rows.length, data=all.data.slice(0,4*w*h);
+    // 紅葉は、葉1枚の中の色の移り変わり（113 の leafTint）も焼き込む
+    const strength=mat===leafMat && mat.roughnessMap ? leafTintStrength() : 0, mark=strength>0 ? stack(pixels(mat.roughnessMap)).data : null;
     rows.forEach((c,r)=>{
       const part=Uint8ClampedArray.from(data), at=4*w*h*(rows.length-1-r);
-      for(let i=0;i<part.length;i+=4) [c.r,c.g,c.b].forEach((m,j)=>{ part[i+j]=255*srgb(Math.min(1,toLinear[data[i+j]]*m)); });
+      const tone=[c.r,c.g,c.b];
+      for(let i=0;i<part.length;i+=4){
+        const one=tone.map((m,j)=>toLinear[data[i+j]]*m), v=mark ? leafTint(one,tone,[mark[i]/255,mark[i+1]/255,mark[i+2]/255],strength) : one;
+        for(let j=0;j<3;j++) part[i+j]=255*srgb(Math.min(1,v[j]));
+      }
       all.data.set(part,at);
     });
     color=all;

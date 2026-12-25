@@ -53,7 +53,7 @@ async function readyMoss(stage){
 // 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
 const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.72,momiji:.9};
 // 苔の付く量の倍率。なめらかなケヤキの樹皮には薄くまばらに付ける
-const MOSS_AMOUNT={keyaki:.45,sugi:.72,momiji:.6};
+const MOSS_AMOUNT={keyaki:.45,sugi:.72,momiji:.35};
 function syncMossMaterial(){
  const textured=!!(P.textures && mossAssets && barkMat.map);
  const bark=textured&&mossMesh&&BARK_MATS[mossMesh.userData.barkStage];
