@@ -294,18 +294,26 @@ function cardPatch(sh){
 const impostorMat = new THREE.MeshStandardMaterial({ alphaTest: CARD.cut, alphaToCoverage: true, shadowSide: THREE.DoubleSide,
   blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
 impostorMat.onBeforeCompile = sh => {
-  Object.assign(sh.uniforms, { uTrans: U.uTrans, uGlow: U.uGlow, uSky: U.uSky, uBloom: U.uBloom, uPlain: U.uPlain, uAOs: U.uAOs });
+  Object.assign(sh.uniforms, { uTrans: U.uTrans, uGlow: U.uGlow, uSky: U.uSky, uBloom: U.uBloom, uPlain: U.uPlain, uAOs: U.uAOs, uFill: U.uFill, uBarkLift: U.uBarkLift });
   cardPatch(sh);
   const glow = 'uTrans * cardM.g * material.diffuseColor * ';
+  // 板には影が付かない。高品質の静止画（176）が空の光の代わりに足す2つ目の光は、ふだんの環境光と同じく、焼き込んだ遮蔽（open）で弱め、つやは付けない。
+  // 静止画では、ほかの段の葉が主光源の柔らかい影でも暗くなるので、葉の所は主光源も同じ割合で弱める
+  // 幹の明るさも、静止画の樹皮（080 の uBarkLift）にそろえる
   // 光の計算の関数は main の外にあるので、葉の所かどうかは材質の構造体に近い大域の変数で渡す
-  sh.fragmentShader = 'uniform float uTrans; uniform vec3 uGlow; uniform vec3 uSky; uniform float uBloom; uniform float uPlain; uniform float uAOs; uniform mat3 normalMatrix; float cardLeaf = 0.0;\n' + sh.fragmentShader
-    .replace('#include <normal_fragment_maps>', 'normal = normalize(normalMatrix * cardN); cardLeaf = cardM.g;')
+  sh.fragmentShader = 'uniform float uTrans; uniform vec3 uGlow; uniform vec3 uSky; uniform float uBloom; uniform float uPlain; uniform float uAOs; uniform float uFill; uniform float uBarkLift; uniform mat3 normalMatrix; float cardLeaf = 0.0, cardOpen = 1.0;\n' + sh.fragmentShader
+    .replace('#include <normal_fragment_maps>', 'normal = normalize(normalMatrix * cardN); cardLeaf = cardM.g; cardOpen = mix(1.0, cardM.r, uAOs); diffuseColor.rgb *= mix(uBarkLift, 1.0, cardLeaf);')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cardM.b;')
     .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
       float back = 0.7 * saturate( dot( -geometryNormal, directLight.direction ) ) + 0.8 * pow( saturate( dot( -geometryViewDir, directLight.direction ) ), 4.0 );
-      reflectedLight.directDiffuse += uTrans * cardLeaf * material.diffuseColor * back * directLight.color * mix(mix(uGlow, vec3(1.2, 0.92, 1.04), uBloom), vec3(1.0), uPlain);`))
+      float open = 1.0; bool sky = false;
+      #if NUM_DIR_LIGHTS > 1
+        sky = directLight.direction == directionalLights[1].direction; open = sky ? cardOpen : mix(1.0, cardOpen, cardLeaf);
+      #endif
+      reflectedLight.directDiffuse += open * uTrans * cardLeaf * material.diffuseColor * back * directLight.color * mix(mix(uGlow, vec3(1.2, 0.92, 1.04), uBloom), vec3(1.0), uPlain);`)
+      .replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = open * dotNL * directLight.color;').replace('reflectedLight.directSpecular += irradiance *', 'if (!sky) reflectedLight.directSpecular += irradiance *'))
     .replace('#include <aomap_fragment>', `float occ = mix(1.0, cardM.r, uAOs); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= occ * occ;
-      reflectedLight.indirectDiffuse += ${glow} mix(mix(0.35 * occ * uSky, (0.32 + 0.32 * occ) * vec3(1.0, 0.78, 0.94), uBloom), vec3(0.35 * occ), uPlain);`);
+      reflectedLight.indirectDiffuse += uFill * ${glow} mix(mix(0.35 * occ * uSky, (0.32 + 0.32 * occ) * vec3(1.0, 0.78, 0.94), uBloom), vec3(0.35 * occ), uPlain);`);
 };
 const impostorDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: CARD.cut, side: THREE.DoubleSide });
 impostorDepth.onBeforeCompile = cardPatch; impostorDepth.customProgramCacheKey = () => 'impostor';

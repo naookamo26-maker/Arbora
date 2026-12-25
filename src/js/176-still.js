@@ -1,6 +1,7 @@
 /* ---------- 高品質の静止画 ----------
    カメラが止まっている間、光の向きと画素の中の位置を少しずつ変えた絵を何枚も描き、平均して1枚に仕上げる。
-   ・葉と花は距離に関係なく、いちばん細かい形（110 の0段目）で描く。スマホは GPU の上限があるので、ふだんの細かさのまま重ねる
+   ・描くのは、ふだんの画面に出ているモデル。LOD を選んでいれば、その段の木部・葉・インポスターをそのまま描く（136）
+   ・制作用モデルの葉と花は、距離に関係なく、いちばん細かい形（110 の0段目）で描く。スマホは GPU の上限があるので、ふだんの細かさのまま重ねる
    ・主光源は面の広い光として向きを散らし、空や部屋から来る光（radiance）も、明るい向きほど多く選んで1枚ごとに影付きで当てる。
      平均すると、柔らかい影と、花の奥や枝の内側の濃淡になる。
    ・葉から葉へ散る照り返しは、粗い格子で1回だけ求めて足す（174）
@@ -62,6 +63,14 @@ const still = (() => {
   let on = false, saved = null, n = 0, part = 0, parts = [], movedAt = 0, total = SAMPLES, load = 3e6, lastStep = 0;
   const seenCam = new THREE.Matrix4(), lastProj = new THREE.Matrix4();
   const ready = () => !!tree && !!trunk?.visible && !growthShow.running && !treePreview.shown && !$('busy').classList.contains('on');
+  // 切り抜きの縁は、ふだんは画素の中の写る割合でなめらかにするが（113・134）、重ね合わせでは画素の位置を散らすのでなめらかになる。
+  // 割合のまま重ねると、空の背景で木の覆う割合（showMat の a）が足りなくなるので、切り抜くだけにする
+  let cutMats = [];
+  function solidCut(on){
+    leafCards.fineShadow = on;
+    if (on) cutMats = [impostorMat, leafCards.ready?.material].filter(Boolean).map(m => [m, m.blending]);
+    for (const [m, blending] of cutMats) { m.alphaToCoverage = !on; m.blending = on ? THREE.NormalBlending : blending; m.needsUpdate = true; }
+  }
   function aim(l, d){ l.position.copy(l.target.position).addScaledVector(d, sun.shadow.camera.right * 3); }
   function look(){
     backdrop.apply(); petals.veil(backdrop.studio());
@@ -81,17 +90,18 @@ const still = (() => {
   }
   // 1枚のうちの1回分。最初に影と幹・地面を描き、葉は load 三角形ずつ描き足す
   function slice(){
-    const all = !isMobile(), lods = leaves?.geometry.userData.lods;
+    const all = !isMobile() && !!leaves && P.leaves && lodView.chunks, lods = leaves?.geometry.userData.lods;
     if (part === 0) {
       if (n === 0) {   // 細かさをそろえる
         const w = S.size ? S.size : 0, buf = renderer.getDrawingBufferSize(new THREE.Vector2()), k = w ? Math.min(w, renderer.capabilities.maxTextureSize) / Math.max(buf.x, buf.y) : 1;
         targets(Math.round(buf.x * k), Math.round(buf.y * k));
         backdrop.follow();
         U.uClump.value = 0; U.uFill.value = 0; U.uTrans.value = backdrop.light.trans; U.uBounce.value = backdrop.light.bounce; U.uEven.value = P.species === 'サクラ' && P.blossom ? 0.8 : 0; U.uBarkLift.value = BARK_LIFT; envProbe.intensity = 0; backdrop.ambient.value = 0;
-        if (all && leaves) {
+        if (all) {
+          const fixed = leafView.level;   // LOD0 で木を減らさないときは、その形。制作用モデルなら -1
           closeUp.visible = false; U.uNear.value = 0;
-          for (const m of leafChunks) { m.userData.lod = 0; m.onAfterShadow(); }
-          setLeafShadow(lods[1].count / 3 * leaves.count < 8e6 ? 1 : LOD_SHADOW);
+          for (const m of leafChunks) { m.userData.lod = Math.max(0, fixed); m.onAfterShadow(); }
+          setLeafShadow(fixed >= 0 ? fixed : lods[1].count / 3 * leaves.count < 8e6 ? 1 : LOD_SHADOW);
         }
       }
       const h = k => halton(n + 1, k), key = backdrop.light.key, kd = key.dir, x = V().crossVectors(Math.abs(kd.y) < 0.95 ? UP : V(1, 0, 0), kd).normalize(), y = V().crossVectors(kd, x);
@@ -105,7 +115,7 @@ const still = (() => {
         let sum = 0; camera.updateMatrixWorld();
         lodFrustum.setFromProjectionMatrix(lodMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         for (const m of leafChunks) if (m.visible && lodFrustum.intersectsSphere(m.boundingSphere)) {
-          const t = lods[0].count / 3 * m.count;
+          const t = lods[m.userData.lod].count / 3 * m.count;
           if (sum && sum + t > load) { parts.push([]); sum = 0; }
           parts.at(-1).push(m); sum += t;
         }
@@ -133,11 +143,11 @@ const still = (() => {
     if (!on) return false;
     controls.update(); camera.updateMatrixWorld();
     const cam = Math.max(...camera.matrixWorld.elements.map((v, i) => Math.abs(v - seenCam.elements[i]))) > 1e-5 || !lastProj.equals(camera.projectionMatrix);
-    if (cam) { seenCam.copy(camera.matrixWorld); lastProj.copy(camera.projectionMatrix); restart(); }
+    if (cam) { seenCam.copy(camera.matrixWorld); lastProj.copy(camera.projectionMatrix); lodView.follow(saved.scale); restart(); }
     if (cam || moving || performance.now() - movedAt < 180) { if (n === 0) draft(); lastStep = 0; return true; }
     if (n >= total) return true;
     if (lit < 2) {
-      if (!lit) { lit = 1; backdrop.follow(); bounce.update(tree, leaves, backdrop.light, backdrop.gain).then(ok => { if (ok && on && lit === 1) lit = 2; }, e => { console.error(e); lit = 2; }); }
+      if (!lit) { lit = 1; backdrop.follow(); bounce.update(tree, P.leaves ? leaves : null, backdrop.light, backdrop.gain).then(ok => { if (ok && on && lit === 1) lit = 2; }, e => { console.error(e); lit = 2; }); }
       return true;
     }
     // 画面の操作が重くならないよう、1コマに描く量を直前の間隔に合わせる
@@ -153,7 +163,7 @@ const still = (() => {
   const bar = $('stillbar');
   function paint(){
     const p = Math.floor(100 * n / total);
-    $('stillstate').textContent = n >= total ? '仕上がりました' : '仕上げ中 ' + p + '%';
+    $('stillmodel').textContent = lodView.name; $('stillstate').textContent = n >= total ? '仕上がりました' : '仕上げ中 ' + p + '%';
     $('stillsave').disabled = n < REVEAL;
   }
   // Artifact の中ではふつうのダウンロードが止められるので、用意されている保存の仕組みを使う
@@ -169,27 +179,29 @@ const still = (() => {
   function open(){
     if (on) return;
     if (!ready()) { $('msg').textContent = '木ができてから、もう一度押してください'; return; }
-    modeler.close(); lodView.pause(); askDownloads();
+    modeler.close(); lodView.follow(1);
+    if (lodView.waiting) { if (UI.current === 'shape') modeler.open(); $('msg').textContent = 'LODモデルができてから、もう一度押してください'; return; }
+    askDownloads();
     saved = { clump: U.uClump.value, trans: U.uTrans.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };
     setLowRes(false); setFaceOffset(false);
     person.visible = false; sun.castShadow = true;
     dome.target.position.copy(sun.target.position); dome.shadow.camera.copy(sun.shadow.camera);
     scene.add(dome, dome.target);
     total = isMobile() ? MOBILE_SAMPLES : SAMPLES;
-    const whole = treeInView(), back = camera.position.clone().sub(controls.target);
+    const whole = treeInView(), back = camera.position.clone().sub(controls.target), far = back.length();
     Object.assign(saved, { eye: camera.position.clone(), look: controls.target.clone() });
-    on = true; bar.hidden = false;
+    on = true; bar.hidden = false; solidCut(true);
     document.body.classList.add('still'); resize();
-    // 木の全体が見えていれば、同じ向きのまま、下の操作欄を除いた範囲の中央へ置き直す。
+    // 木の全体が見えていれば、同じ向きのまま、下の操作欄を除いた範囲の中央へ置き直す。離れて見ていた距離は縮めない（遠くの LOD を見ていた大きさのまま描く）。
     // 手元に寄っていたときは、見えていた範囲が隠れずに入るだけ離れる。どちらも閉じるときに戻す
-    if (whole) frameTree(tree, back.toArray()); else dolly(Math.max(saved.aspect / camera.aspect, room()));
-    saved.scale = camera.position.distanceTo(controls.target) / back.length(); saved.placed = camera.position.clone();
+    if (whole) { frameTree(tree, back.toArray()); dolly(Math.max(1, far / camera.position.distanceTo(controls.target))); } else dolly(Math.max(saved.aspect / camera.aspect, room()));
+    saved.scale = camera.position.distanceTo(controls.target) / far; saved.placed = camera.position.clone();
     $('stillscene').value = P.backdrop; $('stillturn').value = 0;
-    look();
+    lodView.follow(saved.scale); look();
   }
   function close(){
     if (!on) return;
-    on = false; bar.hidden = true; petals.veil(false);
+    on = false; bar.hidden = true; solidCut(false); petals.veil(false);
     scene.remove(dome, dome.target); freeTargets();
     grassColor(1); person.visible = saved.person; sun.castShadow = saved.shadow;
     backdrop.turn = 0; backdrop.ambient.value = 1; backdrop.apply();
@@ -197,6 +209,7 @@ const still = (() => {
     document.body.classList.remove('still'); resize();
     if (saved.placed?.distanceTo(camera.position) < 1e-4) { camera.position.copy(saved.eye); controls.target.copy(saved.look); controls.update(); }
     else dolly(1 / saved.scale);   // 静止画の間に動かした向きは残す
+    lodView.follow(1);
     if (UI.current === 'shape') modeler.open();
     shadowDirty = true; invalidate();
   }
@@ -207,7 +220,7 @@ const still = (() => {
     present(false);
     canvas.toBlob(blob => {
       if (!blob) { UIKit.tell('画像を保存できませんでした。'); return; }
-      const name = 'Arbora-' + P.species + '-' + P.seed + '.png';
+      const name = 'Arbora-' + P.species + '-' + P.seed + (lodView.level < 0 ? '' : '-' + lodView.name) + '.png';
       if (downloads) {
         downloads.save({ filename: name, data: blob }).catch(e => { if (e?.code !== 'declined') UIKit.tell('画像を保存できませんでした。' + (e?.code ?? '')); });
         return;
