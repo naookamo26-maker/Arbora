@@ -125,7 +125,7 @@ const growthShow = (() => {
   const tube = sides => new THREE.CylinderGeometry(1, 1, 1, sides, 1, true).translate(0, .5, 0);
   const thick = tube(7), thin = tube(3), rootTube = tube(8);   // 細い枝は遠目に線なので、3角の筒で足りる
   // 本物の樹皮を遠くから見た色。樹種の樹皮色は赤みや明るさが強く、入れ替わるときに目立つ
-  const BARK = { 'ケヤキ': 0x67605a, 'サクラ': 0x54473f, 'マツ': 0x6a6157, 'スギ': 0x74624f };
+  const BARK = { 'ケヤキ': 0x67605a, 'サクラ': 0x54473f, 'マツ': 0x6a6157, 'スギ': 0x74624f, 'モミジ': 0x776c5f };
   function paint(){
     if (P.textures) woodMat.color.set(BARK[P.species]); else woodMat.color.set(PLAIN_COLOR);
     rootMat.color.copy(woodMat.color); footMat.color.copy(woodMat.color);

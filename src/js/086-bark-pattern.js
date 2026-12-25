@@ -62,6 +62,13 @@ function BARK2_FACTORY(){
       const skin=ss(0.17,0.22,patch), lip=1-ss(0.01,0.045,Math.abs(patch-0.18));
       o.h-=0.048*skin+0.035*lip;
     } },
+    // モミジ：なめらかな樹皮の低いうねりと、浅く短い縦の裂け目、所々の横のしわ
+    momiji: { tile: 0.4, f(u, v, o){
+      const m = fbm(u, v, 5, 3, 4, 61), wu = u + 0.018 * fbm(u, v, 8, 5, 2, 62);
+      const crack = (1 - ss(0.02, 0.10, Math.abs(fbm(wu, v, 13, 3, 3, 63)))) * ss(-0.15, 0.35, fbm(u, v, 7, 5, 2, 64));
+      const fold = fbm(u, v, 5, 34, 2, 65) * ss(-0.1, 0.4, fbm(u, v, 3, 6, 2, 66));
+      o.h = 0.5 + 0.09 * m + 0.05 * fold - 0.13 * crack + 0.012 * fbm(u, v, 60, 40, 2, 67);
+    } },
     // 地際の旧変位を保持するための高さ。上幹と材質は cherrySurface を使用。
     sakura: { tile: 0.4, f(u, v, o){
       const m = fbm(u, v, 3, 5, 4, 41);
@@ -330,4 +337,4 @@ function BARK2_FACTORY(){
   return { materialName, meshHeight, pineFissure, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
-const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi' };
+const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi', 'モミジ':'momiji' };

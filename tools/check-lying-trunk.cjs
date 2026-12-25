@@ -5,7 +5,7 @@ const dir=__dirname+'/../src/js/';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const a=new Function('THREE',src+'\nreturn {P,speciesDefaults,derive,generate,woodMaterialGeometry}')(THREE), {P}=a;
 const v=()=>new THREE.Vector3(), A=v(), B=v(), C=v(), hit=v(), ray=new THREE.Ray();
-for(const [species,seed,age] of [['サクラ',101,32],['サクラ',7784,50],['ケヤキ',12,40],['マツ',7,50],['スギ',7,45]]){
+for(const [species,seed,age] of [['サクラ',101,32],['サクラ',7784,50],['ケヤキ',12,40],['マツ',7,50],['スギ',7,45],['モミジ',12,50]]){
   Object.assign(P,{species},a.speciesDefaults(species),{seed,age,trunkCurve:null});
   const plain=a.generate(a.derive(P)), R=plain.rad[0], at=(...q)=>q.map(x=>+(x*R).toFixed(3));
   let y=0; for(let i=0;i>=0;i=plain.cont[i]) y=Math.max(y,plain.py[i]);

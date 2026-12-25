@@ -16,7 +16,7 @@ function sound(t,what){
   }
 }
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
-for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マツ',7,60],['スギ',7,45]]){
+for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マツ',7,60],['スギ',7,45],['モミジ',12,40]]){
   if(process.argv[2] && process.argv[2]!==species) continue;
   const a=fresh(), {P,mainLimbs,crownBlank,crownNow,cutAddress,cutNode,ringAt,shellPoint,shapeMove}=a;
   Object.assign(P,{species},a.speciesDefaults(species),{seed,age});
@@ -189,7 +189,7 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   const thick=limbs.filter(x=>B.rad[x.nodes[x.nodes.length>>1]]>.02).slice(0,2).map(x=>x.nodes[x.nodes.length>>1]);
   assert.equal(thick.length,2,'太い枝がない');
   const years=(...y)=>{ cutAt(...thick.map((i,k)=>cutAddress(B,i,.5,y[k]))); return a.make(); };
-  const still=years(0,0), grows=species==='ケヤキ' || species==='サクラ';
+  const still=years(0,0), grows=['ケヤキ','サクラ','モミジ'].includes(species);
   for(const y of [[3,0],[0,8],[1,10]]){
     const t=years(...y); sound(t,'芽吹き'); a.wood(t);
     if(!grows){ same(t,still); continue; }

@@ -6,7 +6,7 @@ const fresh=()=>new Function('THREE',src+'\nreturn {P,treeProject,speciesDefault
 function compare(a,b){
   for(const k of ['n','px','py','pz','par','rad']) assert.deepEqual(a[k],b[k],k);
 }
-for(const species of ['サクラ','マツ','スギ','ケヤキ']){
+for(const species of ['サクラ','マツ','スギ','ケヤキ','モミジ']){
   const {P,treeProject:project,speciesDefaults,make}=fresh();
   Object.assign(P,{species},speciesDefaults(species));
   const initial=make();
@@ -47,7 +47,7 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ']){
   assert.equal(P.trunkCurve,null);
   console.log(species,'復元・切替・不正入力 OK');
 }
-for(const species of ['サクラ','マツ','ケヤキ','スギ']){
+for(const species of ['サクラ','マツ','ケヤキ','スギ','モミジ']){
   const {P,treeProject,make,speciesDefaults}=fresh();
   Object.assign(P,{species},speciesDefaults(species),{age:25});
   P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,6,0]];
@@ -73,7 +73,7 @@ for(const species of ['サクラ','マツ','ケヤキ','スギ']){
   console.log(species,'断面・ねじれ・節間長・復元 OK');
 }
 // 強いねじれでも同じ股から伸びる枝同士の角度は維持する。
-for(const species of ['マツ','サクラ','スギ','ケヤキ']){
+for(const species of ['マツ','サクラ','スギ','ケヤキ','モミジ']){
   const {P,make,speciesDefaults}=fresh();
   Object.assign(P,{species},speciesDefaults(species),{age:25});
   P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,5,0],[0,10,0]];
@@ -119,7 +119,7 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
 {
   // 自動保存・戻す：別の樹種の状態から読み込んでも、保存していない値（根の本数・色）が前の樹種のまま残らない
   const a=fresh();
-  for(const species of ['マツ','スギ','ケヤキ','サクラ']){
+  for(const species of ['マツ','スギ','ケヤキ','サクラ','モミジ']){
     Object.assign(a.P,{species},a.speciesDefaults(species));
     const want=JSON.stringify(a.P), text=a.treeProject.snapshot();
     for(const from of ['サクラ','マツ']){
@@ -136,7 +136,7 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
 // 幹の傾き：自動・固定の保存と復元
 {
   const {P,treeProject:project,speciesDefaults,make}=fresh();
-  for(const species of ['サクラ','マツ','スギ','ケヤキ']){
+  for(const species of ['サクラ','マツ','スギ','ケヤキ','モミジ']){
     P.species=species; Object.assign(P,speciesDefaults(species),{trunkLean:0});
     assert.ok(make().lean.deg<3,'固定した0°');
     Object.assign(P,{trunkLean:20,trunkLeanDir:90});
@@ -155,7 +155,7 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ']){
   }
 }
 // 保存ファイルの骨組み：成長の計算があとで変わっても、保存した木は同じ形で開く
-for(const [species,age] of [['サクラ',50],['ケヤキ',40],['マツ',60],['スギ',30]]){
+for(const [species,age] of [['サクラ',50],['ケヤキ',40],['マツ',60],['スギ',30],['モミジ',50]]){
   const a=fresh(), KEYS=['n','px','py','pz','par','rad','cont'];
   Object.assign(a.P,{species},a.speciesDefaults(species),{age,heightScale:1.1});
   const t=a.make(), file=a.treeProject.save(t.grown);

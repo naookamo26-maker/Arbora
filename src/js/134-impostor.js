@@ -294,18 +294,18 @@ function cardPatch(sh){
 const impostorMat = new THREE.MeshStandardMaterial({ alphaTest: CARD.cut, alphaToCoverage: true, shadowSide: THREE.DoubleSide,
   blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
 impostorMat.onBeforeCompile = sh => {
-  Object.assign(sh.uniforms, { uTrans: U.uTrans, uGlow: U.uGlow, uBloom: U.uBloom, uPlain: U.uPlain, uAOs: U.uAOs });
+  Object.assign(sh.uniforms, { uTrans: U.uTrans, uGlow: U.uGlow, uSky: U.uSky, uBloom: U.uBloom, uPlain: U.uPlain, uAOs: U.uAOs });
   cardPatch(sh);
   const glow = 'uTrans * cardM.g * material.diffuseColor * ';
   // 光の計算の関数は main の外にあるので、葉の所かどうかは材質の構造体に近い大域の変数で渡す
-  sh.fragmentShader = 'uniform float uTrans; uniform vec3 uGlow; uniform float uBloom; uniform float uPlain; uniform float uAOs; uniform mat3 normalMatrix; float cardLeaf = 0.0;\n' + sh.fragmentShader
+  sh.fragmentShader = 'uniform float uTrans; uniform vec3 uGlow; uniform vec3 uSky; uniform float uBloom; uniform float uPlain; uniform float uAOs; uniform mat3 normalMatrix; float cardLeaf = 0.0;\n' + sh.fragmentShader
     .replace('#include <normal_fragment_maps>', 'normal = normalize(normalMatrix * cardN); cardLeaf = cardM.g;')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cardM.b;')
     .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
       float back = 0.7 * saturate( dot( -geometryNormal, directLight.direction ) ) + 0.8 * pow( saturate( dot( -geometryViewDir, directLight.direction ) ), 4.0 );
       reflectedLight.directDiffuse += uTrans * cardLeaf * material.diffuseColor * back * directLight.color * mix(mix(uGlow, vec3(1.2, 0.92, 1.04), uBloom), vec3(1.0), uPlain);`))
     .replace('#include <aomap_fragment>', `float occ = mix(1.0, cardM.r, uAOs); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= occ * occ;
-      reflectedLight.indirectDiffuse += ${glow} mix(mix(0.35 * occ * vec3(0.75, 0.95, 0.55), (0.32 + 0.32 * occ) * vec3(1.0, 0.78, 0.94), uBloom), vec3(0.35 * occ), uPlain);`);
+      reflectedLight.indirectDiffuse += ${glow} mix(mix(0.35 * occ * uSky, (0.32 + 0.32 * occ) * vec3(1.0, 0.78, 0.94), uBloom), vec3(0.35 * occ), uPlain);`);
 };
 const impostorDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: CARD.cut, side: THREE.DoubleSide });
 impostorDepth.onBeforeCompile = cardPatch; impostorDepth.customProgramCacheKey = () => 'impostor';

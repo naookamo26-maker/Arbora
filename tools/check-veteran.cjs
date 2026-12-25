@@ -1,6 +1,6 @@
 const fs=require('fs'),assert=require('node:assert/strict'),THREE=require('three');
 // 樹種を絞るとき：node tools/check-veteran.cjs --mesh サクラ
-const names=['サクラ','マツ','ケヤキ','スギ'], only=names.filter(k=>process.argv.includes(k)), targets=only.length ? only : names;
+const names=['サクラ','マツ','ケヤキ','スギ','モミジ'], only=names.filter(k=>process.argv.includes(k)), targets=only.length ? only : names;
 const dir=__dirname+'/../src/js/';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]|^110-leaf/.test(f))
   .map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');

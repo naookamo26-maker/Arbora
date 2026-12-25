@@ -5,7 +5,7 @@ let result;
 const run=new Function('postMessage','onmessage',src+'\nreturn {P,onmessage,speciesDefaults,generate,derive,skeletonMatrices}')((d,b)=>{if(!d.ready)result=structuredClone(d,{transfer:b})});
 const sun=new THREE.DirectionalLight(),scene=fs.readFileSync(__dirname+'/../src/js/090-scene.js','utf8');
 const fit=new Function('THREE','sun',scene.slice(scene.indexOf('const SUN_DIR'),scene.indexOf('sun.shadow.bias')).replace('scene.add(sun.target);','')+';return fitShadow')(THREE,sun);
-for(const species of ['サクラ','ケヤキ','マツ','スギ']){
+for(const species of ['サクラ','ケヤキ','マツ','スギ','モミジ']){
   const p={...run.P,...run.speciesDefaults(species),species,age:35,seed:7784};
   run.onmessage({data:{id:1,preview:true,p,leaf:{tri:12}}});
   assert.ok(!result.error,result.error);

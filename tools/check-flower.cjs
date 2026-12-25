@@ -4,7 +4,7 @@ const code=fs.readdirSync(dir).filter(f=>/^0[1-6]|^110-/.test(f)).sort().map(f=>
 const {speciesLeafGeo,sprigLod,SPECIES,P,speciesDefaults,derive,generate,leafMatrices,mainLimbs,limbBlank}=new Function('THREE',code+'\nreturn {speciesLeafGeo,sprigLod,SPECIES,P,speciesDefaults,derive,generate,leafMatrices,mainLimbs,limbBlank}')(THREE);
 const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
 const areaOf=(p,uv,part)=>{let s=0;for(let i=0;i<p.count;i+=3){if(part&&!part(uv.getX(i)))continue;a.fromBufferAttribute(p,i);b.fromBufferAttribute(p,i+1).sub(a);c.fromBufferAttribute(p,i+2).sub(a);s+=b.cross(c).length()/2;}return s;};
-for(const [species,blossom] of [['サクラ',true],['サクラ',false],['ケヤキ',false],['マツ',false],['スギ',false]]){
+for(const [species,blossom] of [['サクラ',true],['サクラ',false],['ケヤキ',false],['マツ',false],['スギ',false],['モミジ',false]]){
   const geom=speciesLeafGeo({species,blossom}),{lods}=geom.userData,name=species+(blossom?'（花）':'');
   assert.equal(lods.length,5);
   const tris=[],areas=[];
@@ -38,7 +38,7 @@ for(const [species,blossom] of [['サクラ',true],['サクラ',false],['ケヤ�
   console.log('花の最大直径',(max*20).toFixed(1)+'cm');
 }
 // 実寸：葉身・針葉の長さ
-for(const [k,lo,hi] of [['ケヤキ',.03,.07],['サクラ',.06,.11],['マツ',.07,.12]]) assert.ok(SPECIES[k].leafSize>=lo&&SPECIES[k].leafSize<=hi,k+'の葉の実寸');
+for(const [k,lo,hi] of [['ケヤキ',.03,.07],['サクラ',.06,.11],['マツ',.07,.12],['モミジ',.045,.075]]) assert.ok(SPECIES[k].leafSize>=lo&&SPECIES[k].leafSize<=hi,k+'の葉の実寸');
 const jpg=fs.readFileSync(require('node:path').join(__dirname,'../assets/surface/cherry-blossom.jpg'));
 assert.equal(jpg.readUInt16BE(0),0xffd8);
 let dimensions;

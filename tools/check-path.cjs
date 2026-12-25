@@ -5,7 +5,7 @@ const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(read).join
 const shapes=read('110-leaf-shapes.js').split('const LEAFTEX')[0];
 const {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}=new Function('THREE',src+'\nconst MAT={custom:{}};\n'+shapes+'\nreturn {newTree,shortenPineSnags,simBroadleaf,viewAt,generate,derive,P,leafMatrices,speciesDefaults,pineShootGeo,speciesLeafGeo,SPECIES}')(require('three'));
 const rest=[[0,0,0],[0,2,0],[0,5,0],[0,10,0]];
-for(const species of ['マツ','サクラ','ケヤキ','スギ']){
+for(const species of ['マツ','サクラ','ケヤキ','スギ','モミジ']){
   const settings={...P,...speciesDefaults(species),species,age:species==='マツ'?60:30,seed:4990};
   const p=derive(settings), original=generate(p);
   if(species==='マツ') assert.ok(Math.max(...original.py)>10);

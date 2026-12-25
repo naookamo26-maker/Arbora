@@ -28,15 +28,21 @@ const P = {
 //  sprigs / sprigArea: 葉・花の小枝の数。細い枝1mあたりと、樹冠の投影1m²あたり（060-leaf-placement.js）
 //  bow: 幹のゆるい曲がり（040 の trunkBow）/ knob: 幹と太い枝の凸凹（050 の表面のゆらぎ）。どちらも 1 が標準
 const SPECIES = {
-  'ケヤキ':   { rootDown: 0.4, rootN: 8, rootDepth: 1.2, rootExpose: 1.0, rootRise: 1.1, rootLift: 1.0, bow: 0.7, knob: 1.0, shadeIntol: 0.8, tipBias: 1.25, spurTips: 20, spurAge: 8, spur: 2, lamB: 0.58, wave: 0.3, smooth: 0.85, trunkWave: 0, dbh: 0.85, forkH: 4.4, fountain: 1, scafUp: 0, scafLam: 0.72, straight: 0.4, bendMul: 0.15, scaf: 7, spread: 5, flare: 1.0, lobes: 6, kind: 'sim', leafColor: '#5f7e3e', barkColor: '#7a7268', leafSize: 0.065, sprigs: 6.5, sprigArea: 60, H: 1.1, lam: 0.46, lamL: 0.44, lead: 0.12, tropL: 0.25, trop: 0.16, beta: 16, gnarl: 0.0, shed: 0.0, clear: 0.22, grav: 0, vmax: 9, note: 'ほうき形。3〜4mのまっすぐな幹から太い主枝が噴水のようにまっすぐ放射状に伸びる' },
-  'サクラ':   { rootDown: 0.3, rootN: 8, rootDepth: 0.6, rootExpose: 1.1, rootRise: 0.65, rootLift: 1.0, bow: 1.2, knob: 1.4, shadeIntol: 0.7, tipBias: 1.1, spurTips: 40, spurAge: 10, spur: 5, wave: 0.5, scafLam: 0.66, lamB: 0.58, smooth: 0.7, forkH: 2.6, trunkWave: 0.3, dbh: 0.75, bendMul: 1.0, scaf: 9, scaf2: 9, spread: 5, flare: 0.7, lobes: 5, kind: 'sim', leafColor: '#4e8236', barkColor: '#4a3a33', leafSize: 0.09, sprigs: 12, sprigArea: 75, H: 0.9, lam: 0.44, lamL: 0.45, lead: 0.18, tropL: 0.15, trop: 0.1, beta: 56, gnarl: 0.18, shed: 0.0, clear: 0.3, grav: 0.02, vmax: 15, note: 'ソメイヨシノを想定。低い位置で幹が分かれ、横に張った古い枝から若い枝が立ち上がる' },
+  'ケヤキ':   { rootDown: 0.4, rootN: 8, rootDepth: 1.2, rootExpose: 1.0, rootRise: 1.1, rootLift: 1.0, bow: 0.7, knob: 1.0, shadeIntol: 0.8, tipBias: 1.25, spurTips: 20, spurAge: 8, spur: 2, lamB: 0.58, wave: 0.3, smooth: 0.85, trunkWave: 0, dbh: 0.85, forkH: 4.4, fountain: 1, fork: { low: .8, top: 2.2 }, scafUp: 0, scafLam: 0.72, straight: 0.4, bendMul: 0.15, scaf: 7, spread: 5, flare: 1.0, lobes: 6, kind: 'sim', leafColor: '#5f7e3e', barkColor: '#7a7268', leafSize: 0.065, sprigs: 6.5, sprigArea: 60, H: 1.1, lam: 0.46, lamL: 0.44, lead: 0.12, tropL: 0.25, trop: 0.16, beta: 16, gnarl: 0.0, shed: 0.0, clear: 0.22, grav: 0, vmax: 9, note: 'ほうき形。3〜4mのまっすぐな幹から太い主枝が噴水のようにまっすぐ放射状に伸びる' },
+  'サクラ':   { rootDown: 0.3, rootN: 8, rootDepth: 0.6, rootExpose: 1.1, rootRise: 0.65, rootLift: 1.0, bow: 1.2, knob: 1.4, shadeIntol: 0.7, tipBias: 1.1, spurTips: 40, spurAge: 10, spur: 5, wave: 0.5, scafLam: 0.66, lamB: 0.58, smooth: 0.7, forkH: 2.6, fork: { low: .61, top: 1.24, open: .08, rise: .46 }, trunkWave: 0.3, dbh: 0.75, bendMul: 1.0, scaf: 9, scaf2: 9, spread: 5, flare: 0.7, lobes: 5, kind: 'sim', leafColor: '#4e8236', barkColor: '#4a3a33', leafSize: 0.09, sprigs: 12, sprigArea: 75, H: 0.9, lam: 0.44, lamL: 0.45, lead: 0.18, tropL: 0.15, trop: 0.1, beta: 56, gnarl: 0.18, shed: 0.0, clear: 0.3, grav: 0.02, vmax: 15, note: 'ソメイヨシノを想定。低い位置で幹が分かれ、横に張った古い枝から若い枝が立ち上がる' },
+  'モミジ':   { rootDown: 0.2, rootN: 8, rootDepth: 0.6, rootExpose: 0.75, rootRise: 0.55, rootLift: 0.5, bow: 0.9, knob: 1.1, shadeIntol: 0.2, tipBias: 1.1, spurTips: 30, spurAge: 9, spur: 3, wave: 0.6, scafLam: 0.56, lamB: 0.5, smooth: 0.72, forkH: 1.7, fork: { low: .5, top: 1.75, open: -.02, rise: .5 }, trunkWave: 0.5, dbh: 0.29, bendMul: 0.7, scaf: 8, scaf2: 9, spread: 7, flare: 0.75, lobes: 6, kind: 'sim', leafColor: '#5c8a35', autumn: 0.75, barkColor: '#7d7264', leafSize: 0.055, sprigs: 13, sprigArea: 21, H: 0.48, node: 0.68, lam: 0.48, lamL: 0.42, lead: 0.12, tropL: 0.12, trop: 0.13, beta: 42, gnarl: 0.14, shed: 0.0, clear: 0.22, clearMax: 0.7, grav: 0.01, vmax: 30, note: 'イロハモミジを想定。低い位置で数本に分かれ、横へ広げた枝に、葉が棚のように重なる' },
   'マツ':     { rootDown: 0.8, rootN: 5, rootDepth: 1.5, rootExpose: 0.9, rootRise: 0.6, rootLift: 1.0, bow: 0.6, knob: 1.3, smooth: 0.85, trunkWave: 3, dbh: 0.6, scaf: 10, flare: 0.6, lobes: 5, leafYears: 2, kind: 'sim', leafColor: '#3d6b3a', barkColor: '#6b4a3a', leafSize: 0.11, sprigs: 18, sprigArea: 100, H: 0.95, lam: 0.47, lamL: 0.5, lead: 0.5, tropL: 0.35, trop: 0.0, beta: 65, gnarl: 0.4, shed: 0.2, clear: 0.5, grav: 0, vmax: 6, needle: true, note: 'クロマツを想定。幹は曲がりながら立ち、古い横枝の先に二葉の束が集まる' },
   'スギ':     { rootDown: 0.6, rootN: 8, rootDepth: 1.2, rootExpose: 0.5, rootRise: 1.1, rootLift: 0.35, bow: 0.5, knob: 0.9, flare: 0.85, lobes: 7, cone: { perYear: 3, nb: [2, 3], pw: 0.6, eTop: 0.95, eSlope: 0.95, droop: 0.55, flat: 0.8, rise: [0.4, 0.85], lump: 0.34 }, kind: 'conifer', leafColor: '#3f5a2e', barkColor: '#6a4a3a', leafSize: 0.42, H: 1.1, aspect: 2.6, note: 'まっすぐな主幹。段が目立たず、上まで葉が詰まった細長い円錐形で、枝先はやや垂れる' },
 };
+//  forkH / fork: 幹が主枝へ分かれる高さの目安（m）と、その前後の範囲。low から上の節に主枝が出て、top で主軸が止まる（forkH への倍率）。
+//    open と rise は主枝の出る角度（rad）。下の主枝は beta より open だけ寝かせ、上へ行くほど rise まで起こす
+//  node: 節間の長さの倍率。背の低い樹種は節を詰めて、枝分かれを細かくする
+//  clearMax: 枝下高の上限（m）。低い所から主枝が分かれる樹種で、その主枝を落とさないために決める
+//  autumn: 葉の色づき（0〜1）の標準。これを持つ樹種だけ、葉の色づきを変えられる（113-autumn.js）
 // 樹種を選んだときにスライダーへ入れる値
 // 樹種を選んだときの初期値（その樹種らしさがいちばん出る樹齢とシード）。樹齢は各樹種の成木らしい姿になる年数、
 // シードは各3通りを描いて比べ、資料・写真の樹形にいちばん近いものを選んだ（HANDOFF.md 参照）
-const SPECIES_PRESET = { 'ケヤキ': { age: 50, seed: 12 }, 'サクラ': { age: 50, seed: 7784 }, 'マツ': { age: 60, seed: 7 }, 'スギ': { age: 60, seed: 7 } };
+const SPECIES_PRESET = { 'ケヤキ': { age: 50, seed: 12 }, 'サクラ': { age: 50, seed: 7784 }, 'マツ': { age: 60, seed: 7 }, 'スギ': { age: 60, seed: 7 }, 'モミジ': { age: 50, seed: 12 } };
 // 樹形だけを復元する。樹齢・シード・手描きデータ・表示設定は別に管理。画面で変えられる値だけを並べる
 const shapeKeys = [
   'heightScale','widthScale','crownDepth','branchDrop','density','leafAmount',
@@ -49,7 +55,7 @@ function shapeDefaults(k){
 function speciesDefaults(k){
   const S = SPECIES[k];
   return { ...shapeDefaults(k), leafColor:S.leafColor, barkColor:S.barkColor,
-    leafSize:S.leafSize, ...SPECIES_PRESET[k] };
+    leafSize:S.leafSize, autumn:S.autumn ?? 0, ...SPECIES_PRESET[k] };
 }
 Object.assign(P, speciesDefaults(P.species));
 
@@ -73,11 +79,11 @@ function derive(p){
   // 孤立木（o）：周りに木がなく横からも光が入る。下枝が残り、太い枝が横へ張り出し、背は低めで横に広い樹冠になる
   const Hb = t => S.H * 1.25 * (1.2 + 20 * growth(t, 40));          // 目安の樹高
   const dH = t => S.H * 1.25 * 20 / 40 * Math.exp(-t / 40);          // 1年に伸びる高さ
-  const inter = t => 1.25 * (0.25 + 0.17 * Math.min(1, t / 30));   // 節間を長めにして枝分かれの数を抑える（枝の総延長は同じ）                  // 節間の長さ
+  const inter = t => (S.node ?? 1) * 1.25 * (0.25 + 0.17 * Math.min(1, t / 30));   // 節間を長めにして枝分かれの数を抑える（枝の総延長は同じ）                  // 節間の長さ
   return { ...p, conifer: false, g, H: Hb(p.age), needle: !!S.needle, leafTilt: S.needle ? 60 : p.leafTilt, seg: inter(p.age),
     // 成長シミュレーションの値（樹齢によらない。年ごとの値は関数で渡す）
     sim: { breakage:p.breakage, seed: p.seed, species: p.species, inter,
-      vmax: t => S.vmax / 1.25 * (1 + 0.8 * o) * p.density * Hb(t) ** 2, open: o, scafUp: S.scafUp || 0, scafLam: S.scafLam || 0, fountain: S.fountain || 0, straight: S.straight ?? 1, forkH: S.forkH || 0, bendK: 0.003 * p.bend * (S.bendMul ?? 1),
+      vmax: t => S.vmax / 1.25 * (1 + 0.8 * o) * p.density * Hb(t) ** 2, open: o, scafUp: S.scafUp || 0, scafLam: S.scafLam || 0, fountain: S.fountain || 0, straight: S.straight ?? 1, forkH: S.forkH || 0, fork: S.fork, clearMax: S.clearMax, bendK: 0.003 * p.bend * (S.bendMul ?? 1),
       maxShoot: t => dH(t) * 1.15 / inter(t),   // 1本の芽が1年に伸びる節の数の上限（端数は確率）
       alpha: 2, shadeK: 0.6, xi: 0.3,
       tc: trunkCurveParam(p),

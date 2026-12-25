@@ -1,4 +1,4 @@
-// 根の骨組み（055 の growRoots）。画面の地面に左右されず、糸のように細くならず、横や上へ折れないことを、4樹種×6シード×3幹径で確かめる。
+// 根の骨組み（055 の growRoots）。画面の地面に左右されず、糸のように細くならず、横や上へ折れないことを、全樹種×6シード×3幹径で確かめる。
 const fs=require('node:fs'), THREE=require('three'), assert=require('node:assert/strict'), dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).sort().filter(f=>/^0[1-5]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {SPECIES,P,derive,speciesDefaults,growRoots}=new Function('THREE',code+'\nreturn {SPECIES,P,derive,speciesDefaults,growRoots}')(THREE);

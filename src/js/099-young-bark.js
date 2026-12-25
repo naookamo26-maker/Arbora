@@ -65,6 +65,7 @@ const YOUNG_BARK = {
   sakuraImage: { tone: [119, 109, 103], broad: .34, fine: .13, relief: .16, rough: .52, shrink: 1, patch: 15, lenticel: { color: [118, 97, 84], core: [62, 48, 42], wrinkle: 3.4, fold: .045, marks: [22, 40, 6, 54, 1.45, .36] } },
   matsuImage:  { tone: [126, 112, 99],  broad: .45, fine: .62, relief: .55, rough: .86, shrink: 2 },
   keyakiImage: { tone: [129, 122, 111], broad: .16, fine: .07, relief: .10, rough: .66, shrink: 1, patch: 11, lenticel: { color: [160, 126, 92], core: [132, 100, 72], wrinkle: 5, fold: .035, marks: [84, 104, 2.4, 9, .72, .5] } },
+  momijiImage: { tone: [116, 106, 91], broad: .55, fine: .38, relief: .40, rough: .60, shrink: 1, patch: 13 },   // 若い樹皮はなめらかで、赤みを帯びた灰褐色
   sugiImage:   { tone: [134, 100, 78],  broad: .45, fine: .65, relief: .60, rough: .88, shrink: 2 },
 };
 // 端がつながったまま、横 rx・縦 ry の範囲で平均する（縦横それぞれ2回）

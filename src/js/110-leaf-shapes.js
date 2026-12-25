@@ -367,6 +367,71 @@ function cedarSprigGeo(){
   return S.geometry(lods,.13);
 }
 
+/* ---------- モミジ ----------
+   イロハモミジの葉。葉柄の付く点から7つの裂片が掌状に開き、切れ込みは葉の3分の2まで入る。裂片は中ほどで広く、先は長くとがり、縁に歯が並ぶ。
+   MAPLE は裂片の［角度（度）、長さ］。葉身の長さが1。UVは momiji-leaf.jpg（tools/make-momiji-leaf.py）に並ぶ4枚のうちの1枚 */
+const MAPLE=[[-116,.40],[-73,.73],[-35,.92],[0,1],[35,.92],[73,.73],[116,.40]], MAPLE_STEM_UV=[.03,.965];
+const mapleUV=(x,y,k)=>[(k%2+.012+.976*(.5+x/1.7))/2,(1-(k>>1)+.012+.976*(y+.28)/1.4)/2];
+// 葉1枚の輪郭の三角形 [x,y,z]×3 を、細かさごとに作る
+function mapleLeaf(seed){
+  const R=rng(seed), turn=a=>[Math.sin(a),Math.cos(a)];
+  const lobes=MAPLE.map(([a,l],i)=>{ const j=i>0 && i<6; return {a:(a+(j ? 7*(R()-.5) : 0))*Math.PI/180,l:l*(.94+.12*R())}; });
+  // 裂片の軸に沿って t、横へ s の点
+  const on=(q,t,s,z=0)=>{ const [x,y]=turn(q.a); return [x*t+y*s,y*t-x*s,z]; };
+  const sinus=lobes.slice(1).map((q,i)=>{ const p=lobes[i], [x,y]=turn((p.a+q.a)/2), r=.36*Math.min(p.l,q.l)+.03; return [x*r,y*r,.012]; });
+  const fine=[], plain=[], face=(list,a,b,c)=>{ const n=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]); list.push(n>0 ? [a,b,c] : [a,c,b]); };
+  lobes.forEach((q,i)=>{
+    const small=q.l<.5, n=small ? 1 : 4, w=.150*Math.sqrt(q.l), foot=.34*q.l, o=[0,0,0], tip=on(q,q.l,0,-.02);
+    const half=t=>w*Math.sin(Math.PI*Math.min(1,.30+.70*t))**.9*(1-.25*t);   // t：切れ込みから先まで 0〜1
+    for(const s of [-1,1]){
+      const root=s<0 ? sinus[i-1] : sinus[i], mid=Array.from({length:n+1},(_,k)=>on(q,foot+(q.l-foot)*.90*k/n,0,-.014));
+      face(fine,o,mid[0],root ?? on(q,foot*.7,s*w*.5));
+      let edge=root ?? on(q,foot*.7,s*w*.5);
+      for(let k=0;k<n;k++){
+        const t=(k+.62)/n, b=foot+(q.l-foot)*.90*t, tooth=on(q,b+.040*q.l,s*(half(t)+(small ? 0 : .016)),.004), notch=on(q,b+.050*q.l,s*Math.max(.010,half(t)-.012),.010);
+        face(fine,mid[k],edge,tooth); face(fine,mid[k],tooth,mid[k+1]);
+        if(!small){ face(fine,tooth,notch,mid[k+1]); edge=notch; } else edge=tooth;
+      }
+      face(fine,mid[n],edge,tip);
+    }
+    if(!small) for(const s of [-1,1]) face(plain,o,on(q,.50*q.l,s*w*1.12,.008),on(q,1.0*q.l,0,-.02));
+  });
+  plain.push([on(lobes[0],lobes[0].l,0),on(lobes[6],lobes[6].l,0),[0,.12,0]]);
+  // 遠目：先が5つある星を、向かい合う2つの三角形で表す
+  const p=(d,l)=>{ const [x,y]=turn(d*Math.PI/180); return [x*l,y*l,0]; };
+  const star=[[p(0,1.10),p(-128,.44),p(128,.44)],[p(-60,.92),p(180,.12),p(60,.92)]].map((t,k)=>{ const q=t.map(([x,y])=>[x,y,.012*k]); const [a,b,c]=q; return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0 ? q : [a,c,b]; });
+  return [fine,plain,star];
+}
+/* 葉の付いた小枝（約20cm）。葉も枝も2つずつ向かい合って付き、枝先は2つに分かれる。葉柄は葉身の半分ほどで、
+   葉は小枝の面に平たく並んで、先が下がる（重なり合って棚のような層になる） */
+function mapleSprigGeo(){
+  const R=rng(311), LEAVES=Array.from({length:6},(_,i)=>mapleLeaf(700+i*13)), stems=[], units=[], info=new Map();
+  const leaf=(o,a,petiole,size)=>{
+    const d=V3(Math.sin(a),Math.cos(a),.10+.25*(R()-.5)), base=o.clone().addScaledVector(d,petiole);
+    const m=new THREE.Matrix4().makeRotationY((R()-.5)*.8).premultiply(new THREE.Matrix4().makeRotationX(-.28-.45*R())).scale(V3(size,size,size))
+      .premultiply(new THREE.Matrix4().makeRotationZ(-a+(R()-.5)*.5)).setPosition(base);
+    units.push(m); info.set(m,{foot:o,leaf:LEAVES[units.length%LEAVES.length],tile:Math.floor(4*R())});
+  };
+  // nodes：節の位置（0〜1）。どの節にも葉が向かい合って付く
+  const shoot=(o,a,length,nodes,size)=>{
+    const d=V3(Math.sin(a),Math.cos(a),-.06), at=t=>o.clone().addScaledVector(d,t*length).add(V3(0,0,-.16*length*t*t));
+    stems.push([o.clone(),at(1),.013]);
+    for(const t of nodes) for(const s of [-1,1]) leaf(at(t),a+s*(t===1 ? .42 : .98-.2*t)+(R()-.5)*.25,.38+.22*R(),size*(.86+.24*R())*(t===1 ? .92 : 1));
+    return at;
+  };
+  const main=shoot(V3(),0,2.5,[.34,.68,1],1);
+  for(const s of [-1,1]){
+    shoot(main(.34),s*.72,1.75,[.62,1],.94);
+    shoot(main(.68),s*.62,1.15,[1],.88);
+  }
+  return sprigGeo(stems,units,(S,L,m)=>{
+    const f=info.get(m) ?? {leaf:LEAVES[0],tile:0};
+    const at=([x,y,z])=>V3(x,y,z-.15*(x*x+y*y)).applyMatrix4(m);
+    for(const t of f.leaf[Math.min(L,2)]) S.tri(...t.map(at),...t.map(([x,y])=>mapleUV(x,y,f.tile)));
+    if(L<2) addStem(S,f.foot,V3().setFromMatrixPosition(m),.0085,L?0:3,MAPLE_STEM_UV);
+  },1,MAPLE_STEM_UV,[2,5]);
+}
+
 const SPRIGS = {
   // ケヤキ：葉は長さ約6cm。2列に並んだ細かな小枝が平たく広がる
   'ケヤキ': fine => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7], toothed: TOOTHED,
@@ -376,6 +441,7 @@ const SPRIGS = {
     shape: { half: .245, peak: .54, teeth: 22, notch: .009, point: .26 } }, fine),
   'マツ': pineShootGeo,
   'スギ': cedarSprigGeo,
+  'モミジ': mapleSprigGeo,
 };
 const sprigCache = {};
 function speciesLeafGeo(p = P){

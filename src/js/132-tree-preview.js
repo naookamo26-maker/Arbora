@@ -84,7 +84,7 @@ const treePreview = (() => {
   }
   // テクスチャなし表示では本番と同じ無彩色（100-materials.js の PLAIN_COLOR）
   function recolor(){
-    if (P.textures) { mat.color.set(P.barkColor).multiplyScalar(1.2); cardMat.color.set(blooming() ? 0xf3c9d6 : P.leafColor); }
+    if (P.textures) { mat.color.set(P.barkColor).multiplyScalar(1.2); cardMat.color.set(blooming() ? 0xf3c9d6 : leafTone()); }
     else { mat.color.set(PLAIN_COLOR); cardMat.color.set(PLAIN_COLOR); }
     foot?.material.color.copy(mat.color);
   }
