@@ -13,7 +13,8 @@ const IMAGE_BARK = {
   matsuImage:{color:'pine-color.jpg',normal:'pine-normal.jpg',ao:'pine-ao.jpg',rough:'pine-roughness.jpg'},
   sakuraImage:{color:'sakura-basecolor.jpg',normal:'sakura-normal.png',orm:'sakura-orm.png'},
   keyakiImage:{color:'keyaki-basecolor.jpg',normal:'keyaki-normal.png',orm:'keyaki-orm.png'},
-  sugiImage:{color:'sugi-basecolor.jpg',normal:'sugi-normal.png',orm:'sugi-orm.png'}
+  sugiImage:{color:'sugi-basecolor.jpg',normal:'sugi-normal.png',orm:'sugi-orm.png'},
+  momijiImage:{color:'momiji-basecolor.jpg',normal:'momiji-normal.jpg',orm:'momiji-orm.jpg'}
 };
 const bark2Name = () => {
   const name=BARK2_OF[P.species];
@@ -159,10 +160,16 @@ const leafLook = () => ({ photo: !(P.species==='サクラ' && P.blossom) && !SPE
   drawn: P.species==='マツ' ? pineLeafMap : P.species==='スギ' ? cedarLeafMap : null });
 // 材質の見え方を決める値。これが同じなら、材質を作り直さない
 const materialKey = (textured = P.textures) => { const { photo, drawn } = leafLook(); return [textured, P.species, bark2Name(), P.species==='サクラ' && P.blossom, photo, drawn ? P.leafColor : ''].join('|'); };
+// 葉を透ける光の色。uGlow は日光、uSky は空の光。ケヤキは葉が込むので控えめにする
+function setLeafGlow(){
+  U.uGlow.value.fromArray(P.species==='ケヤキ' ? [.72,.95,.5] : [1.15,1.3,.75]);
+  U.uSky.value.set(.75,.95,.55);
+  autumnGlow();
+}
 function applyTextures(){
   const blooming=P.species==='サクラ' && P.blossom;
   U.uBloom.value=blooming ? 1 : 0;
-  U.uGlow.value.fromArray(P.species==='ケヤキ' ? [.72,.95,.5] : [1.15,1.3,.75]);   // 葉を透ける光の色。ケヤキは葉が込むので控えめにする
+  setLeafGlow();
   const { photo, drawn } = leafLook(), key = materialKey();
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
@@ -187,7 +194,7 @@ function applyTextures(){
       const leaf=BARK2_OF[P.species];
       mat.map=drawn ? drawn() : surfaceTexture(leaf+'-leaf.jpg',true);
       if(photo){
-        mat.normalMap=surfaceTexture(leaf+'-leaf-normal.png',false);
+        mat.normalMap=surfaceTexture(leaf+(leaf==='momiji' ? '-leaf-normal.jpg' : '-leaf-normal.png'),false);
         mat.normalScale.setScalar(P.species==='サクラ' || P.species==='ケヤキ' ? .8 : .36);
         mat.roughnessMap=surfaceTexture(leaf+'-leaf-rough.jpg',false);
         mat.roughness=P.species==='サクラ' ? .8 : 1;   // 桜の葉は表につやがある

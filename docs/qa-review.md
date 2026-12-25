@@ -15,7 +15,7 @@ node tools/tree.cjs                                    # 使い方の一覧
 node tools/tree.cjs info                               # 変えられる値と範囲、手の編集の項目
 node tools/tree.cjs measure サクラ --standard           # 標準の40条件。目安を超えた木と合計だけを表示
 node tools/tree.cjs measure サクラ,マツ --ages 50,80 --set trunkThick=1.6,knobby=4 --set trunkThick=0.6
-node tools/tree.cjs shot all --views full,root         # 4樹種の全身と根元を1枚に並べる
+node tools/tree.cjs shot all --views full,root         # 5樹種の全身と根元を1枚に並べる
 node tools/tree.cjs diff サクラ --seeds 7784,17 --ages 80   # origin/main と、数値と同じ視点の画像を比べる
 node tools/tree.cjs pick ケヤキ --views root --at .5,.6  # 画像のその位置の部位と番号
 node tools/tree.cjs save サクラ --set trunkBend=1.5     # アプリで開ける樹形データを書き出す

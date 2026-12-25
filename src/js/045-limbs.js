@@ -996,10 +996,48 @@ function fillPineGaps(tree,age,seed){
 
 // 松の枝棚。枝先の小枝のまとまり（広がり約1m以内）を、付け根の高さを底にして平たく広げる。
 // 高さは4〜9割に詰め、横へ少し広げ、底より下へ垂れた小枝は底の近くへ戻す。樹頂の房は丸みを残す。
-function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age,seed){
-  const smooth=THREE.MathUtils.smoothstep, amount=smooth(age,8,22);
+const PINE_PADS={ reach:1.15, thick:[.45,.45], tilt:[.02,.20], widen:.18, top:.65, under:.35, wood:[.03,.06] };
+// モミジ：小枝が水平に広がり、薄い層が段々に重なる。縁は葉の重みで少し下がる
+const MAPLE_PADS={ reach:1.5, thick:[.18,.2], tilt:[-.22,.16], widen:.06, top:0, under:.4, wood:[.025,.05] };
+// モミジ：枝先の高さを何段かの棚へ寄せ、段の間に枝と向こう側の見えるすき間を空ける。棚の高さは方角と幹からの距離でゆるやかにずれるので、
+// 木を一周する輪にはならない。高さの順は入れ替えず、太い枝と幹の近くは動かさない
+function tierCrown({n,px,py,pz,par,dx,dy,dz,rad},amount,forkH,seed){
   if(!amount) return;
-  const reach=new Float64Array(n), base=new Int32Array(n).fill(-1), REACH=1.15;
+  const smooth=THREE.MathUtils.smoothstep, move=new Float64Array(n);
+  let top=0;
+  for(let i=1;i<n;i++) top=Math.max(top,py[i]);
+  const step=.42+.115*(top-forkH);   // 段の間隔（m）
+  for(let i=1;i<n;i++){
+    const r=Math.hypot(px[i],pz[i]), a=Math.atan2(pz[i],px[i]);
+    const w=amount*smooth(r,.2,.8)*smooth(py[i],.5*forkH,forkH)*(1-smooth(rad[i],.010,.026));
+    if(!w) continue;
+    const phase=py[i]/step+.22*Math.sin(a+seed)+.13*Math.sin(3*a-1.7*seed)+.13*Math.sin(2.4*r+a+.6*seed);
+    move[i]=-w*step/(2*Math.PI)*Math.sin(2*Math.PI*phase);
+  }
+  for(let i=1;i<n;i++) py[i]+=move[i];
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q],y=py[i]-py[q],z=pz[i]-pz[q],l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+// モミジの枝張りを、樹齢ごとの実測（国総研の回帰式。50年で樹高とほぼ同じ）へ近づける。
+// 枝の節間の横の長さだけを同じ割合で詰めるので、枝ぶりは変わらず、主枝は少し起きる。幹は動かさない
+function drawInCrown({n,px,py,pz,par,dx,dy,dz,order},keep){
+  if(keep>=1) return;
+  const X=Float64Array.from(px), Z=Float64Array.from(pz);
+  for(let i=1;i<n;i++){
+    const q=par[i], k=order[i] ? keep : 1;
+    px[i]=px[q]+(X[i]-X[q])*k; pz[i]=pz[q]+(Z[i]-Z[q])*k;
+    const l=Math.hypot(dx[i]*k,dy[i],dz[i]*k);
+    if(l>1e-6){ dx[i]*=k/l; dy[i]/=l; dz[i]*=k/l; }
+  }
+}
+// amount：平たくする強さ（0〜1）。Q：reach 棚にまとめる枝の長さ（m）、thick 厚みと、その棚ごとの差、tilt 縁の上がり（負なら下がる）と差、
+// widen 横への広げ方、top 樹頂で弱める割合、under 付け根より下の枝の残し方、wood 弱め始める枝の半径と、動かさない半径
+function layPads({n,px,py,pz,par,dx,dy,dz,rad},amount,seed,Q){
+  const smooth=THREE.MathUtils.smoothstep;
+  if(!amount) return;
+  const reach=new Float64Array(n), base=new Int32Array(n).fill(-1);
   let top=0;
   for(let i=n-1;i>0;i--){
     reach[par[i]]=Math.max(reach[par[i]],reach[i]+Math.hypot(px[i]-px[par[i]],py[i]-py[par[i]],pz[i]-pz[par[i]]));
@@ -1008,16 +1046,16 @@ function layPinePads({n,px,py,pz,par,dx,dy,dz,rad},age,seed){
   const X=Float64Array.from(px),Y=Float64Array.from(py),Z=Float64Array.from(pz);
   for(let i=1;i<n;i++){
     const q=par[i];
-    base[i]=reach[q]<=REACH ? base[q] : reach[i]<=REACH ? q : -1;
+    base[i]=reach[q]<=Q.reach ? base[q] : reach[i]<=Q.reach ? q : -1;
     const b=base[i];
     if(b<0){ px[i]=px[q]+X[i]-X[q]; py[i]=py[q]+Y[i]-Y[q]; pz[i]=pz[q]+Z[i]-Z[q]; continue; }
-    const w=amount*(1-.65*smooth(Y[i]/top,.86,.98))*(1-smooth(rad[i],.03,.06));
+    const w=amount*(1-Q.top*smooth(Y[i]/top,.86,.98))*(1-smooth(rad[i],...Q.wood));
     // 棚ごとに厚みと傾きを変え、中央は厚く、縁は薄く、縁の先は少し反り上げる
-    const pick=rng(seed*71+b*13+5), thick=.45+.45*pick(), tilt=.02+.20*pick();
+    const pick=rng(seed*71+b*13+5), thick=Q.thick[0]+Q.thick[1]*pick(), tilt=Q.tilt[0]+Q.tilt[1]*pick();
     const y=Y[i]-Y[b], out=Math.hypot(X[i]-X[b],Z[i]-Z[b]), rim=smooth(out,.25,1);
-    const flat=y>0 ? thick*(1.1-.35*rim) : .35;
-    px[i]=px[b]+(X[i]-X[b])*(1+.18*w);
-    pz[i]=pz[b]+(Z[i]-Z[b])*(1+.18*w);
+    const flat=y>0 ? thick*(1.1-.35*rim) : Q.under;
+    px[i]=px[b]+(X[i]-X[b])*(1+Q.widen*w);
+    pz[i]=pz[b]+(Z[i]-Z[b])*(1+Q.widen*w);
     py[i]=py[b]+y*(1+(flat-1)*w)+tilt*out*rim*w;
   }
   for(let i=1;i<n;i++) if(base[i]>=0){

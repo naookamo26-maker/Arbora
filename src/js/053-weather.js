@@ -1,5 +1,5 @@
 // 接合・細分割後の共有頂点で処理し、根と幹の境に別の面を足さない。
-// サクラとケヤキの落枝痕。枝が消えてから両側の巻き込みが進み、縦の浅い窪みが残る。
+// サクラ・ケヤキ・モミジの落枝痕。枝が消えてから両側の巻き込みが進み、縦の浅い窪みが残る。
 // x, y は傷の半径を基準にした幹の周方向・軸方向。裾は幹に沿って長く逃がす。
 function cherryScar(x,y,roll,phase){
   const u=(x+.09*y*Math.sin(phase)+.05*y*y)/(1-.19*roll);
@@ -20,7 +20,7 @@ function weatherWood(g,T,p,age){
   const amount=age*Math.sqrt(Math.min(4,p.knobby)/2);
   if(!amount || R<0.07) return;
   const point=new THREE.Vector3(), delta=point.clone();
-  const cherry=p.species==='サクラ' || p.species==='ケヤキ';
+  const cherry=p.species!=='スギ' && p.species!=='マツ';
   const scars=[], deep=new Map((T.wounds || []).map(a=>[a.id,a.show]));
   for(const a of T.scars){
     const i=a.node,r=T.rad[i];

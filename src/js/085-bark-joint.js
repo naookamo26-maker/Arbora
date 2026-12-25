@@ -40,7 +40,7 @@ function woodRenderUV(g){
 
 // 樹皮の古さ（0：若い樹皮、1：古い樹皮）。枝ができてからの年数と太さの両方で決める。
 // [年数の下限, 上限, 半径の下限, 上限]。0.5 を境に樹皮の画像を替える
-const BARK_AGING = { 'サクラ':[20,50,.145,.295], 'マツ':[7,26,.022,.085], 'ケヤキ':[22,58,.10,.33], 'スギ':[5,20,.018,.07] };
+const BARK_AGING = { 'サクラ':[20,50,.145,.295], 'マツ':[7,26,.022,.085], 'ケヤキ':[22,58,.10,.33], 'スギ':[5,20,.018,.07], 'モミジ':[16,48,.06,.19] };
 function barkMaturity(species,years,radius){
   const a=BARK_AGING[species];
   if(!a) return 1;
@@ -120,8 +120,8 @@ function groupBarkStages(g){
 }
 
 // 元の反復UVで形状・高さ・接合を確定してから、表示とFBX用にだけ配置する。
-// 樹皮の画像1枚が覆う幅（m）。桜とケヤキは、形の凹凸のタイルより大きい画像を貼る。画面・遠景の木部・FBXで共通
-const BARK_IMAGE_TILE={sakura:.8,keyaki:.8};
+// 樹皮の画像1枚が覆う幅（m）。桜・ケヤキ・モミジは、形の凹凸のタイルより大きい画像を貼る。画面・遠景の木部・FBXで共通
+const BARK_IMAGE_TILE={sakura:.8,keyaki:.8,momiji:.8};
 const barkImageTile=name=>BARK_IMAGE_TILE[name]??BARK2.tile(name);
 function woodMaterialGeometry(t,p){
   const name=BARK2_OF[p.species], scale=BARK2.tile(name)/barkImageTile(name);

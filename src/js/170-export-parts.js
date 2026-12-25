@@ -11,10 +11,12 @@ const exportShapes = bloom => Object.fromEntries((bloom
   ? ['丸い花びら（花びら1枚が12面）', '◇の花びら（花びら1枚が2面）', '花1輪を1面', '花2輪を1面', '花5輪を1面']
   : ['葉の輪郭まで（一番細かい）', '葉1枚の形', '中くらい', '粗い', '一番粗い']).map((name, i) => [name, i]));
 const EXPORT_MAX = 15e6;   // これより多い三角形は、ブラウザのメモリに収まらないおそれがあるので書き出さない
-// 花は小枝ごとの色（日なたの白と、塊の奥の赤みのある陰）を4段の濃淡にまとめて書き出す。段どうしで同じ画像を使えるよう、木全体で決める
-function bloomTones(leaves){
-  if (P.species !== 'サクラ' || !P.blossom || !leaves.instanceColor) return null;
-  const C = leaves.instanceColor.array, n = leaves.count, order = Array.from({ length: n }, (_, k) => k).sort((a, b) => C[3*a+1] - C[3*b+1]), sums = Array.from({ length: 4 }, () => [0, 0, 0, 0]), of = new Uint8Array(n);
+// 花は小枝ごとの色（日なたの白と、塊の奥の赤みのある陰）を4段の濃淡に、紅葉は色づきの進み方で4色にまとめて書き出す。段どうしで同じ画像を使えるよう、木全体で決める
+function canopyTones(leaves){
+  const bloom = P.species === 'サクラ' && P.blossom;
+  if (!bloom && !(autumnOf(P) > 0) || !leaves.instanceColor) return null;
+  const C = leaves.instanceColor.array, n = leaves.count, rank = bloom ? k => C[3*k+1] : k => (C[3*k] - C[3*k+1]) / (C[3*k] + C[3*k+1]);
+  const order = Array.from({ length: n }, (_, k) => k).sort((a, b) => rank(a) - rank(b)), sums = Array.from({ length: 4 }, () => [0, 0, 0, 0]), of = new Uint8Array(n);
   order.forEach((k, j) => { const t = Math.min(3, Math.floor(4 * j / n)), s = sums[t]; of[k] = t; s[3]++; for (let c = 0; c < 3; c++) s[c] += C[3*k+c]; });
   return { of, colors: sums.map(s => new THREE.Color(s[0] / (s[3] || 1), s[1] / (s[3] || 1), s[2] / (s[3] || 1))) };
 }
@@ -31,12 +33,12 @@ async function exportParts({ level, amount = 1, far = false, depth }){
   const leaves = P.leaves ? finishedLeaves() : null, moss = far ? null : mossMesh;
   const wood = far ? (await lodWood.get())?.far : exportWood(trunk.geometry, depth);
   if (!wood) throw Error('木が作り直されました。もう一度書き出してください。');
-  const canopy = leaves && exportCanopy(leaves, pickSprigs(leaves, level, amount), bloomTones(leaves));
+  const canopy = leaves && exportCanopy(leaves, pickSprigs(leaves, level, amount), canopyTones(leaves));
   return { wood: { geometry: wood }, canopy, moss, counts: { wood: triangleCount(wood), canopy: canopy ? triangleCount(canopy.geometry) * canopy.count : 0, moss: moss ? triangleCount(moss.geometry) : 0 } };
 }
 // LOD の全部の段。近くの段から順に { name, parts:[{source, mats}], screen, triangles }
 async function exportLods({ depth }, progress = () => {}){
-  const about = trunk, list = lodSettings.steps(), leaves = P.leaves ? finishedLeaves() : null, tones = leaves && bloomTones(leaves), foliage = P.species === 'サクラ' && P.blossom ? 'Blossoms' : 'Leaves';
+  const about = trunk, list = lodSettings.steps(), leaves = P.leaves ? finishedLeaves() : null, tones = leaves && canopyTones(leaves), foliage = P.species === 'サクラ' && P.blossom ? 'Blossoms' : 'Leaves';
   progress('LODモデルを作っています'); const woods = await lodWood.get();
   progress('LODモデルを作っています'); if (list.some(s => s.leaf)) await leafCards.get();
   const card = woods && list.at(-1).card && await impostor.get(true);

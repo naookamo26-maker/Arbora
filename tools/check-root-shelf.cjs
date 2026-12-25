@@ -6,7 +6,7 @@ const fs=require('fs'),THREE=require('three'),assert=require('node:assert/strict
 const code=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {P,speciesDefaults,derive,generate,buildBranches,windRigOf}=new Function('THREE',code+'\nreturn {P,speciesDefaults,derive,generate,buildBranches,windRigOf}')(THREE);
 const AROUND=72, ROWS=36, STEP=.1;
-for(const [species,seed,age,limit] of [['サクラ',42,80,.04],['サクラ',5,80,.055],['サクラ',7784,50,.02],['マツ',7,60,.03],['ケヤキ',7,90,.01]]){
+for(const [species,seed,age,limit] of [['サクラ',42,80,.04],['サクラ',5,80,.055],['サクラ',7784,50,.02],['マツ',7,60,.03],['ケヤキ',7,90,.01],['モミジ',12,50,.03]]){
   Object.assign(P,speciesDefaults(species),{species,seed,age});
   const p=derive(P), t=generate(p);
   t.rig=windRigOf(t); t.wounds=[];   // 根元の空洞は、くぼんでいるのが正しい

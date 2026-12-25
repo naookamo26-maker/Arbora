@@ -746,6 +746,8 @@ function buildBranches(T, p, {barkStages=false}={}){
         if(cherryAge) trunkGrid.cherryShoulder=trunkGrid.flute=maturity*cherryAge;
         // ケヤキは根の背を浅い筋として幹へ延ばす。谷は桜より浅く、なめらかにする。
         if(p.species==='ケヤキ') trunkGrid.flute=.62*THREE.MathUtils.smoothstep(p.age,16,60);
+        // モミジも根の背が幹の筋へ続く
+        if(p.species==='モミジ') trunkGrid.flute=.9*THREE.MathUtils.smoothstep(p.age,14,45);
         // スギは裾が大きく広がり、根の背が細い筋になって幹へ上がる。
         if(p.species==='スギ'){
           trunkGrid.cedarFoot=THREE.MathUtils.smoothstep(p.age,12,55);
@@ -806,7 +808,7 @@ function buildBranches(T, p, {barkStages=false}={}){
   g.setIndex(idx);
   // 浅い落枝痕から深い傷へ、傷ごとの強さ show で受け渡す
   if(cherryAge || pineAge) weatherWood(g,T,p,cherryAge||pineAge);
-  else if(p.species==='ケヤキ') weatherWood(g,T,p,.8*THREE.MathUtils.smoothstep(p.age,24,55));
+  else if(p.species==='ケヤキ' || p.species==='モミジ') weatherWood(g,T,p,.8*THREE.MathUtils.smoothstep(p.age,24,55));
   if(T.wounds?.length) veteranSurface(g,T);
   for(const [j,w] of T.broken || []) if(w.snag){
     const outward=V(j).sub(V(T.par[j])).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),0.85);

@@ -36,7 +36,7 @@ const lodView = (() => {
     for (const m of [trunk, mossMesh]) if (m) m.layers.set(wood ? HIDDEN : 0);
     for (const m of [closeUp, ...leafChunks]) if (m) m.layers.set(on ? HIDDEN : 0);
   }
-  // 元の木の表示に戻す
+  // 元の木の表示に戻す。葉の色を塗り直したとき（113-autumn.js）にも呼ぶ。次の update で、選んだ段に戻る
   function pause(){ if (shown !== -1 || set) { clear(); hideTree(false); leafView.level = -1; shadowDirty = true; } }
   const usable = () => trunk && tree && trunk.visible && !held && !growthShow.running && !leavesVeiled();
   function prepare(){
@@ -200,7 +200,7 @@ const lodView = (() => {
     $('details').prepend(K.el('p', { className: 'lodhead', textContent: 'LODごとのポリゴン数' }), wait, table, K.el('p', { className: 'hint', textContent: 'ポリゴンは三角形の数です。葉の重なりは、葉が見える所を平均で何回描くかで、少ないほど大きく写したときに軽くなります。距離は、環境タブの「LOD」で変えられます。' }), cardSizes = K.el('p', { className: 'hint' }));
     paint();
   }
-  return { set full(n){ full = n; }, update, follow, recheck, mount, state, get level(){ return shown; }, get ready(){ return !!set; },
+  return { set full(n){ full = n; }, update, pause, follow, recheck, mount, state, get level(){ return shown; }, get ready(){ return !!set; },
     get waiting(){ return state.mode !== LOD_OFF && shown < 0; },   // 選んだ段を、まだ画面に出せていない
     get name(){ return shown < 0 ? '制作用モデル' : set.steps[shown].name; },
     get chunks(){ return shown < 0 || !set.meshes[shown].length; } };   // 葉・花を、区画（112）のまま見せているか

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), THREE=require
 const dir=__dirname+'/../src/js/';
 const code=fs.readdirSync(dir).filter(n=>/^0[1-8]/.test(n)).sort().map(n=>fs.readFileSync(dir+n,'utf8')).join('\n');
 const app=new Function('THREE',code+';return {P,speciesDefaults,derive,generate,windRigOf,woodMaterialGeometry,simplifyWood};')(THREE);
-const list=process.argv[2]==='settings' ? [] : process.argv.length>2 ? process.argv.slice(2) : ['サクラ,7784,30','スギ,7,30','ケヤキ,12,50','マツ,7,60'];
+const list=process.argv[2]==='settings' ? [] : process.argv.length>2 ? process.argv.slice(2) : ['サクラ,7784,30','スギ,7,30','ケヤキ,12,50','マツ,7,60','モミジ,12,50'];
 for(const item of list){
   const [species,seed,age]=item.split(','), p=app.derive({...app.P,...app.speciesDefaults(species),species,seed:+seed,age:+age}), tree=app.generate(p);
   tree.rig=app.windRigOf(tree);

@@ -29,7 +29,7 @@ for (const trunkCurveMode of ['bend','guide']) {
   for (const k of ['px','py','pz','rad']) assert.deepEqual(off[k],base[k]);
 }
 console.log('樹形の初期化・カーブ無効時の骨格 OK');
-assert.deepEqual(Object.keys(SPECIES),['ケヤキ','サクラ','マツ','スギ']);
+assert.deepEqual(Object.keys(SPECIES),['ケヤキ','サクラ','モミジ','マツ','スギ']);
 assert.equal(P.breakage,true);
 assert.equal(generate(derive({...P,age:36,breakage:false})).broken.size,0);
 const withBreaks=age=>generate(derive({...P,age,breakage:true}));

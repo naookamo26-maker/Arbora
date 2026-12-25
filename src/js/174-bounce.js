@@ -11,7 +11,7 @@ const bounce = (() => {
   function leafAlbedo(){
     if (!P.textures) return [0.5, 0.5, 0.5];
     if (P.species === 'サクラ' && P.blossom) return [0.90, 0.74, 0.79];
-    const c = new THREE.Color(P.leafColor); return [c.r, c.g, c.b].map(v => Math.min(0.9, v * 1.6));   // 1.6：葉は表の反射と同じくらい裏へ通す
+    const c = leafTone(); return [c.r, c.g, c.b].map(v => Math.min(0.9, v * 1.6));   // 1.6：葉は表の反射と同じくらい裏へ通す
   }
   const WOOD = [0.16, 0.13, 0.11];
   function build(T, leaves){
@@ -31,7 +31,7 @@ const bounce = (() => {
         area[id] += w; scatter[id*3] += w * r; scatter[id*3+1] += w * g; scatter[id*3+2] += w * b;
       }
     };
-    const one = count ? geoArea(sprigLod(leaves.geometry, 2)) / 2 : 0, tint = P.textures && P.species === 'サクラ' && P.blossom;   // 向きのばらばらな面は、平均で面積の半分を遮る
+    const one = count ? geoArea(sprigLod(leaves.geometry, 2)) / 2 : 0, tint = P.textures && (P.species === 'サクラ' && P.blossom || autumnOf(P) > 0);   // 向きのばらばらな面は、平均で面積の半分を遮る
     for (let i = 0; i < count; i++) {
       const s2 = M[i*16] ** 2 + M[i*16+1] ** 2 + M[i*16+2] ** 2;
       put(M[i*16+12], M[i*16+13], M[i*16+14], one * s2, ...base.map((v, k) => tint ? v * C[i*3+k] : v));

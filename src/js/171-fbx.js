@@ -284,12 +284,28 @@ async function fbxTextures(mat,tint,rows){
   const srgb=c=>c<0.0031308?c*12.92:1.055*c**(1/2.4)-0.055;
   const toLinear=new Float32Array(256).map((_,i)=>linear(i/255));
   let color=pixels(mat.map);
+  // 濃淡の段を並べるときは、どの画像も同じ並びに繰り返す。縦が 2048 を超える分は縮める
+  const stack=data=>{
+    if(!rows) return data;
+    const k=Math.min(1,2048/(data.height*rows.length)), c=document.createElement('canvas'), one=document.createElement('canvas');
+    one.width=data.width;one.height=data.height;one.getContext('2d').putImageData(data,0,0);
+    c.width=Math.round(data.width*k);c.height=Math.round(data.height*k)*rows.length;
+    const g=c.getContext('2d',{willReadFrequently:true});
+    for(let r=0;r<rows.length;r++) g.drawImage(one,0,r*c.height/rows.length,c.width,c.height/rows.length);
+    return g.getImageData(0,0,c.width,c.height);
+  };
   if(rows){
     // 濃淡の段を下から順に並べる（UV の v は画像の下端が 0）
-    const {width:w,height:h,data}=color, all=new ImageData(w,h*rows.length);
+    const all=stack(color), w=all.width, h=all.height/rows.length, data=all.data.slice(0,4*w*h);
+    // 紅葉は、葉1枚の中の色の移り変わり（113 の leafTint）も焼き込む
+    const strength=mat===leafMat && mat.roughnessMap ? leafTintStrength() : 0, mark=strength>0 ? stack(pixels(mat.roughnessMap)).data : null;
     rows.forEach((c,r)=>{
       const part=Uint8ClampedArray.from(data), at=4*w*h*(rows.length-1-r);
-      for(let i=0;i<part.length;i+=4) [c.r,c.g,c.b].forEach((m,j)=>{ part[i+j]=255*srgb(Math.min(1,toLinear[data[i+j]]*m)); });
+      const tone=[c.r,c.g,c.b];
+      for(let i=0;i<part.length;i+=4){
+        const one=tone.map((m,j)=>toLinear[data[i+j]]*m), v=mark ? leafTint(one,tone,[mark[i]/255,mark[i+1]/255,mark[i+2]/255],strength) : one;
+        for(let j=0;j<3;j++) part[i+j]=255*srgb(Math.min(1,v[j]));
+      }
       all.data.set(part,at);
     });
     color=all;
@@ -300,12 +316,12 @@ async function fbxTextures(mat,tint,rows){
     d[i+3]=255;
   }
   const gray=(t,channel,scale=1)=>{
-    const r=pixels(t), e=r.data;
+    const r=stack(pixels(t)), e=r.data;
     for(let i=0;i<e.length;i+=4){const v=Math.min(255,e[i+channel]*scale);e[i]=e[i+1]=e[i+2]=v;e[i+3]=255;}
     return png(r);
   };
   const out={BaseColor:await png(color)};
-  if(mat.normalMap?.image?.width) out.Normal=await png(pixels(mat.normalMap));
+  if(mat.normalMap?.image?.width) out.Normal=await png(stack(pixels(mat.normalMap)));
   if(mat.roughnessMap?.image?.width) out.Roughness=await gray(mat.roughnessMap,1,mat.roughness);
   if(mat.aoMap?.image?.width) out.AO=await gray(mat.aoMap,0);
   return out;
@@ -392,10 +408,10 @@ async function fbxTextures(mat,tint,rows){
         if(key in textures) continue;
         const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
         textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],MOSS_MATS[moss].color) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(new THREE.Color(P.leafColor),source.toneColors),cutout:true}
-          : await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),bloom && source.toneColors);
+          : await fbxTextures(leafMat,new THREE.Color(source.toneColors || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),source.toneColors);
       }
       let data=await treeFBX(parts?.wood,parts?.canopy,{
-        barkColor:P.barkColor,leafColor:P.leafColor,bloom,textures,moss:parts?.moss,lods
+        barkColor:P.barkColor,leafColor:'#'+leafTone().getHexString(),bloom,textures,moss:parts?.moss,lods
       },progress);
       // Artifact の中では用意されている保存の仕組みを使う。FBX は受け付けないので、ZIP に入れる
       const downloads=await window.claude?.use?.('downloads')??null, zip=lods || downloads, file=zip ? name.replace(/fbx$/,'zip') : name;
