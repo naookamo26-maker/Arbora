@@ -169,7 +169,7 @@ const lodView = (() => {
       for (const c of cardCtls) c.show(value.card);
       cardNote.hidden = !value.card; cardNote.textContent = 'インポスターは、撮影の数が多いほど回り込んだときに滑らかで、1方向の絵が大きいほど細かく映ります。今は1方向が' + cardLook().cell + '×' + cardLook().cell + '画素、メモリは木1種類で約' + cardMemory(value.cardSize) + '（圧縮時）です。';
       if (cardSizes) { const n = value.cardSize; cardSizes.textContent = value.card ? 'インポスターは板1枚に、' + n + '×' + n + 'の画像を1枚と、' + n / 2 + '×' + n / 2 + 'の画像を2枚使います。' : ''; }
-      ctls.forEach(c => c.update()); shapeCtl.show(lodSettings.trisOf(0) === null && P.leaves && !lodSettings.style()); leafNote.replaceChildren(LEAF_STYLES[value.leaf].note, ...(value.leaf !== 'look' && !leafCardsFit() ? [K.el('b', { textContent: (P.species === 'サクラ' ? '桜の花' : P.species) + 'ではまだ選べず、「' + LEAF_STYLES.look.label + '」と同じ形になります。' })] : [])); back.show(!lodSettings.standard);
+      ctls.forEach(c => c.update()); shapeCtl.show(lodSettings.trisOf(0) === null && P.leaves && !lodSettings.style()); leafNote.replaceChildren(LEAF_STYLES[value.leaf].note, ...(value.leaf !== 'look' && !leafCardsFit() ? [K.el('b', { textContent: P.species + 'ではまだ選べず、「' + LEAF_STYLES.look.label + '」と同じ形になります。' })] : [])); back.show(!lodSettings.standard);
     }
     const pickCtl = ctls[1];
     // 描き方を変えると、段ごとのポリゴン数も変わる

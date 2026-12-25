@@ -391,7 +391,7 @@ async function fbxTextures(mat,tint,rows){
         const key=m==='Blossoms' ? 'Leaves' : m;
         if(key in textures) continue;
         const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
-        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],MOSS_MATS[moss].color) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(new THREE.Color(P.leafColor)),cutout:true}
+        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],MOSS_MATS[moss].color) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(new THREE.Color(P.leafColor),source.toneColors),cutout:true}
           : await fbxTextures(leafMat,new THREE.Color(bloom || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),bloom && source.toneColors);
       }
       let data=await treeFBX(parts?.wood,parts?.canopy,{
