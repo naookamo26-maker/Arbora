@@ -7,14 +7,25 @@ const LOD_FOV = 60, LOD_MAX = 6, LOD_FAR = 1000;   // 画角（度）、木の�
 const LOD_STANDARD = [
   { tris: null, screen: .55 }, { tris: 280000, screen: .28 }, { tris: 76000, screen: .12 },
   { tris: 20000, screen: .06 }, { tris: 8000, screen: .035 }, { tris: 3000, screen: .02 }];
+/* 葉・花の描き方。カード（113）は、輪郭に沿って切った板に葉の画像を貼ったもの。
+   tris：段ごとの木全体の三角形、rows：カード1枚を囲む帯の段数（1段が三角形2枚）。近い段から順に試し、小枝が少なくなりすぎるときは面の少ないものへ移る。
+   drop：葉の込んだ所から外す小枝の割合（輪郭を変えずに、葉の重なりを減らせる） */
+const LEAF_STYLES = {
+  balance: { label: 'バランス重視', note: 'ポリゴン数を大きく減らし、葉の透過描画は少し増える', tris: [300000, 150000, 60000, 16000, 6000, 2500], rows: [4, 2], drop: 0 },
+  clear: { label: '透過処理の軽量化重視', note: '葉の透過描画を抑えるが、ポリゴン数はやや多くなる', tris: [400000, 200000, 76000, 20000, 7500, 3000], rows: [6, 4, 2], drop: .3 },
+  few: { label: 'ポリゴン数の少なさ重視', note: 'ポリゴン数は最も少ないが、葉の透過描画は多くなる', tris: [120000, 60000, 24000, 9000, 4000, 1500], rows: [2], drop: 0 },
+  look: { label: '見た目重視', note: '葉の透過描画が無くなるが、ポリゴン数は最も多くなる' } };
+// カードで表せる樹種。桜の花・マツ・スギは、1枚の板では薄く見えるので、まだポリゴンのまま
+const leafCardsFit = () => P.species === 'ケヤキ' || P.species === 'サクラ' && !P.blossom;
 // インポスターで選べる、1辺に並べる向きの数と、色の画像の1辺
 const CARD_GRIDS = [8, 12, 16, 32], CARD_SIZES = [1024, 2048, 4096];
 // 3枚の画像（法線と mask は1辺が半分）が GPU で使うメモリ。1画素1バイトの圧縮で、ミップマップを含む
 const cardMemory = size => (size * size * 1.5 * 4 / 3 / 1e6).toFixed(1) + 'MB';
 const lodSettings = (() => {
-  const KEY = 'arbora.lod.v1', standard = count => LOD_STANDARD.slice(0, count).map(s => ({ tris: s.tris, from: null }));
-  // steps：段ごとの { tris, from }。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。cardGrid・cardSize：インポスターに焼く向きの数（1辺）と、色の画像の1辺の画素数。shape：LOD0 の葉・花の形（110 の段の番号）
-  const value = { steps: standard(4), card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 };
+  const KEY = 'arbora.lod.v2', standard = count => LOD_STANDARD.slice(0, count).map(() => ({ tris: 'auto', from: null })), basic = () => ({ steps: standard(4), leaf: 'balance', card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 });
+  // steps：段ごとの { tris, from }。tris は 'auto' なら樹種と leaf（葉・花の描き方）から決める。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。cardGrid・cardSize：インポスターに焼く向きの数（1辺）と、色の画像の1辺の画素数。shape：LOD0 の葉・花の形（110 の段の番号）
+  const value = basic(), style = () => P.leaves && leafCardsFit() && LEAF_STYLES[value.leaf].rows ? LEAF_STYLES[value.leaf] : null;
+  const trisOf = i => value.steps[i].tris === 'auto' ? style()?.tris[i] ?? LOD_STANDARD[i].tris : value.steps[i].tris;
   let ls = null, doc = null, timer = 0, changed = () => {}, touched = false;
   let tall = 10, about = null;
   const height = () => { if (tree && about !== tree) { about = tree; tall = tree.py.reduce((m, y) => Math.max(m, y), .5); } return tall; };
@@ -27,6 +38,7 @@ const lodSettings = (() => {
   // 三角形の配分。木部の割合は、軽い段ほど少なくする。葉を出さない木では、全部を木部に使う
   function share(tris){
     if (!P.leaves) return { wood: tris, canopy: 0 };
+    if (style()) { const wood = Math.round(tris * Math.min(.4, Math.max(.2, .2 + .2 * Math.log(tris / 16000) / Math.log(300000 / 16000)))); return { wood, canopy: tris - wood }; }   // カードは少ない面で済むので、その分を木部へ回す
     const at = [[20000, .2], [76000, 4 / 19], [280000, 2 / 7]], k = tris < 76000 ? 0 : 1, t = Math.log(tris / at[k][0]) / Math.log(at[k+1][0] / at[k][0]);
     const canopy = Math.round(tris * (1 - Math.min(.4, Math.max(.2, at[k][1] + (at[k+1][1] - at[k][1]) * t))));
     // 葉・花が全部で canopy に満たない木では、残りを木部に回す
@@ -34,7 +46,7 @@ const lodSettings = (() => {
   }
   // 今の木での全部の段。screen：次の段へ替える大きさ（最後は 0）
   function steps(){
-    const from = starts(), list = value.steps.map(({ tris }, i) => ({ name: 'LOD' + i, tris, ...tris && share(tris) }));
+    const from = starts(), leaf = style(), list = value.steps.map((_, i) => { const tris = trisOf(i); return { name: 'LOD' + i, tris, leaf, ...tris && share(tris) }; });
     if (value.card) list.push({ name: 'インポスター', card: true });
     return list.map((s, i) => ({ ...s, from: from[i], screen: i < list.length - 1 ? screenAt(from[i+1]) : 0 }));
   }
@@ -43,8 +55,8 @@ const lodSettings = (() => {
   function read(saved){
     try {
       const v = JSON.parse(saved), number = (x, low, high) => x === null || Number.isFinite(x) && x >= low && x <= high;
-      if (!(Array.isArray(v?.steps) && v.steps.length >= 1 && v.steps.length <= LOD_MAX && v.steps.every((s, i) => number(s.tris, 100, 1e7) && (s.tris !== null || !i) && number(s.from, 0, LOD_FAR)) && number(v.cardFrom, 0, LOD_FAR))) return false;
-      Object.assign(value, { steps: v.steps.map(({ tris, from }) => ({ tris, from })), card: !!v.card, cardFrom: v.cardFrom,
+      if (!(Array.isArray(v?.steps) && v.steps.length >= 1 && v.steps.length <= LOD_MAX && v.steps.every((s, i) => (s.tris === 'auto' || number(s.tris, 100, 1e7)) && (s.tris !== null || !i) && number(s.from, 0, LOD_FAR)) && number(v.cardFrom, 0, LOD_FAR))) return false;
+      Object.assign(value, { steps: v.steps.map(({ tris, from }) => ({ tris, from })), card: !!v.card, cardFrom: v.cardFrom, leaf: Object.hasOwn(LEAF_STYLES, v.leaf) ? v.leaf : 'balance',
         cardGrid: CARD_GRIDS.includes(v.cardGrid) ? v.cardGrid : 16, cardSize: CARD_SIZES.includes(v.cardSize) ? v.cardSize : 2048, shape: v.shape === 3 ? 3 : 2 });
       return true;
     } catch (e) { return false; }
@@ -67,8 +79,8 @@ const lodSettings = (() => {
     const list = value.steps, fit = n => Math.min(1e7, Math.max(100, Math.round(n))); if (tris === null && i) return changed();
     list[i].tris = tris === null ? null : fit(tris);
     if (tris !== null) {
-      for (let j = i + 1; j < list.length; j++) if (list[j].tris >= list[j-1].tris) list[j].tris = fit(list[j-1].tris / 2);
-      for (let j = i - 1; j >= 0; j--) if (list[j].tris !== null && list[j].tris <= list[j+1].tris) list[j].tris = fit(list[j+1].tris * 2);
+      for (let j = i + 1; j < list.length; j++) if (trisOf(j) >= trisOf(j-1)) list[j].tris = fit(trisOf(j-1) / 2);
+      for (let j = i - 1; j >= 0; j--) if (trisOf(j) !== null && trisOf(j) <= trisOf(j+1)) list[j].tris = fit(trisOf(j+1) * 2);
     }
     done();
   }
@@ -82,15 +94,17 @@ const lodSettings = (() => {
   function setCount(count){
     while (value.steps.length > count) value.steps.pop();
     while (value.steps.length < count) {
-      const i = value.steps.length, before = value.steps[i-1].tris;
-      value.steps.push({ tris: Math.min(LOD_STANDARD[i].tris, before ? Math.max(100, Math.round(before / 2)) : Infinity), from: null });
+      const i = value.steps.length, before = trisOf(i-1); value.steps.push({ tris: 'auto', from: null });
+      if (before && trisOf(i) >= before) value.steps[i].tris = Math.max(100, Math.round(before / 2));
     }
     done();
   }
   return {
-    value, height, steps, starts, distanceAt, screenAt, setTris, setFrom, setCount, done,
+    value, height, trisOf, style, steps, starts, distanceAt, screenAt, setTris, setFrom, setCount, done,
     set onChange(f){ changed = f; },
-    reset(){ Object.assign(value, { steps: standard(4), card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 }); done(); },
-    get standard(){ return text() === JSON.stringify({ steps: standard(4), card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 }); },
+    // 葉・花の描き方を選ぶ。段ごとのポリゴン数は、選んだ描き方の標準に戻す
+    setLeaf(name){ value.leaf = name; for (const s of value.steps) s.tris = 'auto'; done(); },
+    reset(){ Object.assign(value, basic()); done(); },
+    get standard(){ return text() === JSON.stringify(basic()); },
   };
 })();
