@@ -107,12 +107,12 @@ function drawLeaf(S, L, m, wk, v, toothed){
   }
 }
 /* 葉の付いた小枝。葉は互い違いに左右へ開き、小枝の面（葉の面）を空へ向けて並ぶ（葉のモザイク）。
-   main：軸の長さと葉の数。sides：横に出る短い枝 [軸上の位置, 左右, 長さ, 葉の数] */
-function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge, toothed }){
-  const R = rng(seed), stems = [], units = [], kinds = [];
+   main：軸の長さと葉の数。sides：横に出る短い枝 [軸上の位置, 左右, 長さ, 葉の数]。fine：カードの画像を撮るための細かい葉（111）で作る。shape はその輪郭 */
+function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge, toothed, shape }, fine = false){
+  const R = rng(seed), stems = [], units = [], kinds = [], shoots = [];
   const shoot = (o, ang, length, n) => {
     const d = V3(Math.sin(ang), Math.cos(ang), -droop), at = t => o.clone().addScaledVector(d, t * length).add(V3(0, 0, -droop * length * t * t * 0.4));
-    stems.push([o.clone(), at(0.96), 0.016]);
+    stems.push([o.clone(), at(0.96), 0.016]); shoots.push({ at, n });
     for (let k = 0; k < n; k++) {
       const t = (k + 1) / n, end = k === n - 1, sd = end ? 0 : k % 2 ? 1 : -1, sc = (0.68 + 0.32 * Math.sin(Math.PI * (0.2 + 0.65 * t))) * (0.92 + 0.16 * R());
       const a = ang + (sd ? sd * (1.12 - 0.4 * t + (R() - 0.5) * 0.3) : (R() - 0.5) * 0.3);
@@ -127,6 +127,7 @@ function leafSprigGeo({ main, sides, wk, petiole, droop, seed, merge, toothed })
   };
   shoot(V3(), 0, main[0], main[1]);
   for (const [t, sd, length, n] of sides) shoot(V3(0, main[0] * t, -droop * main[0] * t * (1 + 0.4 * t)), sd * 0.85, length, n);
+  if (fine) return fineSprigs.leaves({ shoots, units, petiole, shape, seed });
   const kindOf = new Map(units.map((m, i) => [m, [LEAFSET[kinds[i]], toothed?.[kinds[i] % toothed.length]]]));
   return sprigGeo(stems, units, (S, L, m) => drawLeaf(S, L, m, wk, ...kindOf.get(m) ?? []), 1, LEAFSET[0].uv[0], merge);
 }
@@ -188,7 +189,8 @@ function addBud(S, o, d, length, r){
   const ring=[0,1,2,3].map(i=>o.clone().addScaledVector(d,length*.55).addScaledVector(x,r*Math.cos(i*Math.PI/2)).addScaledVector(z,r*Math.sin(i*Math.PI/2)));
   ring.forEach((p,i)=>{ const q=ring[(i+1)%4]; S.tri(o,q,p,CALYX_UV,BUD_UV,BUD_UV); S.tri(p,q,tip,BUD_UV,BUD_UV,BUD_UV); });
 }
-function cherryBlossoms(){
+// fine：カードの画像を撮るための細かい花（111）で、同じ並びの小枝を作る
+function cherryBlossoms(fine=false){
   const R=rng(77), path=[V3(),V3(.07,1.25,-.10),V3(-.02,2.5,-.04)], stems=[[path[0],path[1],.02],[path[1],path[2],.015]];
   const units=[], info=new Map(), spurs=[], buds=[];
   const along=t=>t<.5 ? path[0].clone().lerp(path[1],2*t) : path[1].clone().lerp(path[2],2*t-1);
@@ -220,6 +222,7 @@ function cherryBlossoms(){
     info.get(open[0]).face='outer';
     group.filter(m=>m!==open[0]).slice(0,2).forEach(m=>info.get(m).face='skip');
   });
+  if(fine) return fineSprigs.blossoms({path,units,info,spurs,buds});
   return sprigGeo(stems,units,(S,L,m)=>{
     const f=info.get(m);
     if(L===2 && f){
@@ -366,9 +369,11 @@ function cedarSprigGeo(){
 
 const SPRIGS = {
   // ケヤキ：葉は長さ約6cm。2列に並んだ細かな小枝が平たく広がる
-  'ケヤキ': () => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7], toothed: TOOTHED }),
+  'ケヤキ': fine => leafSprigGeo({ main: [4.6, 13], sides: [[.14, 1, 2.6, 7], [.3, -1, 2.5, 7], [.48, 1, 1.9, 5], [.62, -1, 1.5, 4]], wk: .64, petiole: .07, droop: .1, seed: 11, merge: [3, 7], toothed: TOOTHED,
+    shape: { half: .208, peak: .42, teeth: 10, notch: .022, point: .28 } }, fine),
   // サクラ：葉は長さ約9cmで幅広。短い枝に集まり、やや垂れる
-  'サクラ': () => leafSprigGeo({ main: [3, 9], sides: [[.18, 1, 1.5, 4], [.42, -1, 1.4, 4]], wk: .74, petiole: .2, droop: .18, seed: 23, toothed: CHERRY_LEAVES }),
+  'サクラ': fine => leafSprigGeo({ main: [3, 9], sides: [[.18, 1, 1.5, 4], [.42, -1, 1.4, 4]], wk: .74, petiole: .2, droop: .18, seed: 23, toothed: CHERRY_LEAVES,
+    shape: { half: .245, peak: .54, teeth: 22, notch: .009, point: .26 } }, fine),
   'マツ': pineShootGeo,
   'スギ': cedarSprigGeo,
 };
