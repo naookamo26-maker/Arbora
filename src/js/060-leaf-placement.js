@@ -16,7 +16,7 @@ function leafMatrices(tree, p, density=false){
   const out = [];
   const t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3(), o = new THREE.Vector3(), ax = new THREE.Vector3(), side = new THREE.Vector3(), nn = new THREE.Vector3();
   const pine=p.species==='マツ', cherry=p.species==='サクラ';
-  const blooming=cherry && p.blossom;
+  const blooming=cherry && p.blossom, broad=!blooming && !p.needle;
   const tilt = THREE.MathUtils.degToRad(p.leafTilt);
   // 葉の房：枝先から測った広がりが D 以下の小枝のまとまりを1つの房とする（その親はもっと大きい）。
   // 長い枝の途中の葉は、D 四方の格子で房に分ける
@@ -104,19 +104,19 @@ function leafMatrices(tree, p, density=false){
   }
   const room=i=>blooming ? THREE.MathUtils.clamp(Math.sqrt(crowd/(wood.get(cellOf(i))||1)),0.7,3) : 1;
   // 満開時は若い短枝の周囲にも房を重ね、枝ごとに花の濃淡を作る。
-  // 小枝の塊（049-twig-masses.js）の外は花を減らし、塊の間に空と枝を見せる
-  const mass=blooming ? tree.masses : null;
+  // 小枝の塊（049-twig-masses.js）の外は花や葉を減らし、塊の間に空と枝を見せる
+  const mass=blooming || broad ? tree.masses : null;
   const puffs=blooming ? bloomPuffs(T,p.seed,isLeafNode) : null;
   const full=i=>(mass && i<mass.weight.length ? mass.gap+(1-mass.gap)*mass.weight[i] : 1)*(puffs ? puffs.weight[i] : 1);
   const bloomWeight=i=>(isSpur(i) ? 2.8 : 1)*(1+0.23*Math.sin(clumpOf[i]*1.73+p.seed));
   const rawOf=i=>rawBase(i)*(blooming ? bloomWeight(i)*room(i)*full(i) : 1)*(pine ? pineLoad(i)*(1+0.85*apex(i))*pineDense(i) : 1);
   let sum = 0, nodes = 0; for (let i = 1; i < T.n; i++) if (isLeafNode(i)) { sum += rawOf(i); nodes += room(i)*full(i); }
   // 小枝の数：細い枝1mあたりの本数（SPECIES の sprigs）を基準にし、枝の少ない老木では樹冠の広さも見て補う
-  const SP = SPECIES[p.species], broad = !blooming && !p.needle;
+  const SP = SPECIES[p.species];
   let want = sum;
   if (T.young) {
     let w = 0; for (let i = 1; i < T.n; i++) w = Math.max(w, Math.hypot(T.px[i], T.pz[i]));
-    const byLength = (thin + (blooming && tree.masses ? .8*tree.masses.lost : 0)) * SP.sprigs;
+    const byLength = (thin + (mass ? .8*mass.lost : 0)) * SP.sprigs;
     want = Math.max(byLength, Math.sqrt(byLength * SP.sprigArea * Math.PI * w * w)) * p.leafAmount / baseShape.leafAmount;
   }
   // 枝張りを縮めても花の量は減らさない。樹冠が狭い分だけ花を密にする
