@@ -42,21 +42,28 @@ for(const item of list){
 // 設定：どの順で変えても、遠い段ほど軽く、遠くから使う。残した値から同じ設定に戻り、壊れた値は使わない
 {
   const box={}, storage={getItem:k=>box[k]??null,setItem:(k,v)=>{box[k]=v;}}, now=f=>{f();return 0;};
-  const make=()=>new Function('THREE','localStorage','setTimeout','clearTimeout','window','let tree={py:[0,10]},leaves=null;const P={leaves:true};'+fs.readFileSync(dir+'132-lod-settings.js','utf8')+';return lodSettings;')(THREE,storage,now,()=>{},{});
+  const make=(species='スギ')=>new Function('THREE','localStorage','setTimeout','clearTimeout','window','let tree={py:[0,10]},leaves=null;const P={leaves:true,species:"'+species+'"};'+fs.readFileSync(dir+'132-lod-settings.js','utf8')+';return lodSettings;')(THREE,storage,now,()=>{},{});
   const s=make(), ordered=()=>{
-    const list=s.steps(), from=list.map(x=>x.from), tris=s.value.steps.map(x=>x.tris??Infinity);
+    const list=s.steps(), from=list.map(x=>x.from), tris=s.value.steps.map((_,i)=>s.trisOf(i)??Infinity);
     assert.ok(from.every((d,i)=>!i||d>from[i-1]),'距離の順 '+from);assert.ok(tris.every((n,i)=>!i||n<tris[i-1]),'面の順 '+tris);
     assert.ok(list.every((x,i)=>i===list.length-1?x.screen===0:x.screen>0&&(!i||x.screen<list[i-1].screen)),'切り替える大きさの順');
   };
   assert.ok(s.standard);ordered();
   assert.deepEqual(s.steps().slice(1,4).map(x=>[x.wood,x.canopy]),[[80000,200000],[16000,60000],[4000,16000]],'標準の配分');
+  // カードを使える樹種：描き方ごとの標準の面。描き方を変えると、手で決めた面は標準に戻る
+  const c=make('ケヤキ'), tris=leaf=>{c.setLeaf(leaf);const list=c.steps();assert.ok(list.every((x,i)=>!i||x.from>list[i-1].from));return c.value.steps.map((_,i)=>c.trisOf(i)??Infinity);};
+  c.setTris(1,99999);
+  const [balance,clear,few,look]=['balance','clear','few','look'].map(tris);
+  for(const list of [balance,clear,few,look])assert.ok(list.every((n,i)=>!i||n<list[i-1]),'面の順 '+list);
+  balance.forEach((n,i)=>assert.ok(few[i]<n&&n<clear[i]&&clear[i]<=look[i],'描き方の順 '+[few[i],n,clear[i],look[i]]));
+  c.setLeaf('few');assert.ok(c.style());assert.deepEqual(make('ケヤキ').value,c.value);assert.equal(make('スギ').style(),null,'カードのない樹種はポリゴン');c.reset();
   s.setTris(0,50000);ordered();s.setTris(2,300000);ordered();assert.equal(s.value.steps[2].tris,300000);s.setTris(0,null);ordered();
   s.setFrom(1,79);ordered();assert.equal(s.starts()[1],79);s.setFrom(3,5);ordered();assert.equal(s.starts()[3],5);
   for(const n of [6,1,3]){s.setCount(n);ordered();assert.equal(s.value.steps.length,n);}
   s.value.cardGrid=32;s.value.cardSize=1024;s.done();
   assert.deepEqual(make().value,s.value,'残した設定');
   s.reset();assert.ok(s.standard);
-  for(const bad of ['','{','{"steps":[]}','{"steps":[{"tris":null,"from":null},{"tris":null,"from":null}],"cardFrom":null}']){box['arbora.lod.v1']=bad;assert.ok(make().standard,'壊れた値 '+bad);}
-  box['arbora.lod.v1']=JSON.stringify({...s.value,cardGrid:7,cardSize:9999});assert.ok(make().standard,'選べないインポスターの値');
+  for(const bad of ['','{','{"steps":[]}','{"steps":[{"tris":null,"from":null},{"tris":null,"from":null}],"cardFrom":null}']){box['arbora.lod.v2']=bad;assert.ok(make().standard,'壊れた値 '+bad);}
+  box['arbora.lod.v2']=JSON.stringify({...s.value,cardGrid:7,cardSize:9999});assert.ok(make().standard,'選べないインポスターの値');
   console.log('LODの設定 OK');
 }

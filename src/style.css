@@ -86,6 +86,7 @@ select{min-height:30px;padding:0 6px;border-radius:6px;border:1px solid var(--li
 .lodset td{padding:2px 0 2px 8px;text-align:right}
 .lodset :is(th,td):first-child{text-align:left;padding-left:0;white-space:nowrap}
 .lodset input{width:100%;min-height:28px;padding:0 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);text-align:right;font:inherit;font-variant-numeric:tabular-nums}
+.hint.lines>*{display:block}
 #details .lodsteps{font-size:11px}
 #details .lodsteps :is(th,td){white-space:nowrap}
 #details .lodsteps :is(th,td):nth-child(n+2){text-align:right;padding-left:5px}
