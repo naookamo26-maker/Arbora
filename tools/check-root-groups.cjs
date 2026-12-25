@@ -59,10 +59,11 @@ for(const species of Object.keys(SPECIES)){
     else if(sunk) changed++;
   }
 }
-assert.equal(changed,24);
+const adults=6*Object.keys(SPECIES).length;   // 3シード × 成木の幹径2つ
+assert.equal(changed,adults);
 assert.ok(shorter>=12);
-console.log('主根の再入が早まった成木',shorter,'/ 24');
-console.log('4樹種×3シード×3幹径。主根の方位・太さ、分岐点、幼木の維持 OK',changed);
+console.log('主根の再入が早まった成木',shorter,'/ '+adults);
+console.log(Object.keys(SPECIES).length+'樹種×3シード×3幹径。主根の方位・太さ、分岐点、幼木の維持 OK',changed);
 
 // マツの外根を沈めても、幹側の肩と平面経路、親子の分岐位置は動かさない。
 for(const seed of [7,12,27,42]){
@@ -90,8 +91,8 @@ console.log('マツの外根の再入・肩と分岐位置の維持 OK');
 // ケヤキの根の先は、平面経路と分岐を保ったまま細くなり、太いまま土へ潜らない。
 // 平面経路を均す処理（easeRootPaths）は止めて、先細りだけを比べる。均す処理は次の検査で見る。
 const tuckOnly=new Function('THREE',code+'\neaseRootPaths=()=>{}; return growRoots;')(THREE);
-// creep：ケヤキ（地表を長く這う）。false はスギも使う、先を沈める形
-for(const rootCreep of [false,true]) for(const seed of [7,12,17,42]){
+// rootCreep：.25 はケヤキ（地表を長く這う。050 の rootBasis と同じ値）。0 はスギも使う、先を沈める形
+for(const rootCreep of [0,.25]) for(const seed of [7,12,17,42]){
   const R=.38,p=derive({...P,...speciesDefaults('ケヤキ'),species:'ケヤキ',seed,age:50,groundRelief:0});
   const grow=rootTuck=>tuckOnly({rad:[R]},p,{pineAge:0,supports:[],rootTuck,rootCreep});
   const before=grow(0), after=grow(1), byId=new Map(after.map(r=>[r.id,r]));
