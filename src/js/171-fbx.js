@@ -151,7 +151,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     let f=0, first=0, pool=0;
     for(const {source,g,seams,count,stride,indices,corners:n,mats} of list){
       // UVはどの小枝も同じなので、1つ分だけを書いて番号で参照する。
-      // 花の濃淡：画像を濃さの数だけ縦に並べ、小枝ごとに使う段を選ぶ（頂点カラーは使わない）
+      // 葉と花の色：画像を色の数だけ縦に並べ、小枝ごとに使う段を選ぶ（頂点カラーは使わない）
       const uv=g.attributes.uv, tones=source.tones, rows=tones?source.toneColors.length:1;
       const slot=new Int32Array(n/3).fill(materials.indexOf(mats[0]));
       for(const {start,count:c,materialIndex} of g.groups??[]) slot.fill(materials.indexOf(mats[materialIndex]),start/3,(start+c)/3);
@@ -199,7 +199,8 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   const made=new Map();
   function material(name){
     if(made.has(name)) return made.get(name);
-    const key=++serial,c=new THREE.Color(colorOf(name));
+    // 色は BaseColor の画像に入っている。材質の色を画像に掛けるソフトで二重に暗くならないよう、画像があるときは白にする
+    const key=++serial,c=new THREE.Color(imagesOf(name).BaseColor ? '#ffffff' : colorOf(name));
     made.set(name,key);
     const done=begin('Material',id(key),label(name,'Material'),'');
     node('Version',102);node('ShadingModel','phong');
@@ -284,10 +285,10 @@ async function fbxTextures(mat,tint,rows){
   const srgb=c=>c<0.0031308?c*12.92:1.055*c**(1/2.4)-0.055;
   const toLinear=new Float32Array(256).map((_,i)=>linear(i/255));
   let color=pixels(mat.map);
-  // 濃淡の段を並べるときは、どの画像も同じ並びに繰り返す。縦が 2048 を超える分は縮める
+  // 濃淡の段を並べるときは、どの画像も同じ並びに繰り返す。縦が 3072 を超える分は縮める（葉の画像768を、縮めずに4段並べられる大きさ）
   const stack=data=>{
     if(!rows) return data;
-    const k=Math.min(1,2048/(data.height*rows.length)), c=document.createElement('canvas'), one=document.createElement('canvas');
+    const k=Math.min(1,3072/(data.height*rows.length)), c=document.createElement('canvas'), one=document.createElement('canvas');
     one.width=data.width;one.height=data.height;one.getContext('2d').putImageData(data,0,0);
     c.width=Math.round(data.width*k);c.height=Math.round(data.height*k)*rows.length;
     const g=c.getContext('2d',{willReadFrequently:true});

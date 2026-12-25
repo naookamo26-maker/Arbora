@@ -11,11 +11,12 @@ const exportShapes = bloom => Object.fromEntries((bloom
   ? ['丸い花びら（花びら1枚が12面）', '◇の花びら（花びら1枚が2面）', '花1輪を1面', '花2輪を1面', '花5輪を1面']
   : ['葉の輪郭まで（一番細かい）', '葉1枚の形', '中くらい', '粗い', '一番粗い']).map((name, i) => [name, i]));
 const EXPORT_MAX = 15e6;   // これより多い三角形は、ブラウザのメモリに収まらないおそれがあるので書き出さない
-// 花は小枝ごとの色（日なたの白と、塊の奥の赤みのある陰）を4段の濃淡に、紅葉は色づきの進み方で4色にまとめて書き出す。段どうしで同じ画像を使えるよう、木全体で決める
+// 小枝ごとの色を4色にまとめて書き出す。花は日なたの白から塊の奥の赤みのある陰、紅葉は色づきの進み方、緑の葉は明るさの順に分ける。
+// LOD の段どうしで同じ画像を使えるよう、木全体で決める
 function canopyTones(leaves){
-  const bloom = P.species === 'サクラ' && P.blossom;
-  if (!bloom && !(autumnOf(P) > 0) || !leaves.instanceColor) return null;
-  const C = leaves.instanceColor.array, n = leaves.count, rank = bloom ? k => C[3*k+1] : k => (C[3*k] - C[3*k+1]) / (C[3*k] + C[3*k+1]);
+  if (!leaves.instanceColor) return null;
+  const C = leaves.instanceColor.array, n = leaves.count;
+  const rank = P.species === 'サクラ' && P.blossom ? k => C[3*k+1] : autumnOf(P) > 0 ? k => (C[3*k] - C[3*k+1]) / (C[3*k] + C[3*k+1]) : k => .2126 * C[3*k] + .7152 * C[3*k+1] + .0722 * C[3*k+2];
   const order = Array.from({ length: n }, (_, k) => k).sort((a, b) => rank(a) - rank(b)), sums = Array.from({ length: 4 }, () => [0, 0, 0, 0]), of = new Uint8Array(n);
   order.forEach((k, j) => { const t = Math.min(3, Math.floor(4 * j / n)), s = sums[t]; of[k] = t; s[3]++; for (let c = 0; c < 3; c++) s[c] += C[3*k+c]; });
   return { of, colors: sums.map(s => new THREE.Color(s[0] / (s[3] || 1), s[1] / (s[3] || 1), s[2] / (s[3] || 1))) };
