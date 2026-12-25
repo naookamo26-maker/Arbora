@@ -807,17 +807,22 @@ function buildBranches(T, p, {barkStages=false}={}){
   if(barkGrade) channels.push([barkGrade,1]);
   const tint=trunkGrid?.peel ? new Array(pos.length/3).fill(0) : null;
   if(tint){trunkGrid.peel.tint=tint; channels.push([tint,1]);}
+  const shade=T.knots?.length ? new Array(pos.length/3).fill(0) : null;   // 枝の節の暗さ（053-knots）
+  if(shade) channels.push([shade,1]);
   channels.push([skI,4],[skW,4]);
   if (trunkGrid) g.userData.junctions = trunkJunctions(pos, nor, idx, trunkGrid, joins, channels);
   if (g.userData.junctions) seatBranches(loose, pos, uvs, idx, g.userData.junctions.start, trunkGrid.tile);
   if (g.userData.junctions && slim) weldBranches(loose, pos, nor, idx, channels, g.userData.junctions, trunkGrid.tile);
+  if (shade) formKnots(T, p, pos, nor, idx, channels, g.userData.junctions, shade);
   if (g.userData.junctions) compactWood(idx, [[pos,3],[nor,3],...channels]);
   if(barkGrade) g.userData.barkGrade=Float32Array.from(barkGrade);
-  if(tint && g.userData.junctions?.peel?.added){
-    // 内皮の色だけを標準材質の頂点色へ。無地表示とベース画像には影響させない。
-    const color=new Float32Array(tint.length*3);
-    for(let i=0;i<tint.length;i++){
-      color[3*i]=1+.28*tint[i]; color[3*i+1]=1-.13*tint[i]; color[3*i+2]=1-.32*tint[i];
+  const peeled=tint && g.userData.junctions?.peel?.added;
+  if(peeled || shade){
+    // 内皮の色と、枝の節の暗さだけを標準材質の頂点色へ。無地表示とベース画像には影響させない。
+    const color=new Float32Array(pos.length);
+    for(let i=0;i<pos.length/3;i++){
+      const a=peeled ? tint[i] : 0, s=shade?.[i] ?? 0;
+      color[3*i]=(1+.28*a)*(1-.62*s); color[3*i+1]=(1-.13*a)*(1-.68*s); color[3*i+2]=(1-.32*a)*(1-.72*s);
     }
     g.setAttribute('color',new THREE.BufferAttribute(color,3));
   }

@@ -19,7 +19,7 @@ const sha=a=>crypto.createHash('sha256').update(Buffer.from(a.buffer,a.byteOffse
 const share={};
 for(const [sp,seed,age] of [['サクラ',7784,50],['サクラ',17,25],['マツ',7,60],['マツ',7,15]]){
  const A=load(),B=load();
- const gen=(Z,actual)=>{Object.assign(Z.P,Z.speciesDefaults(sp),{species:sp,seed,age});const Q=Z.derive(Z.P),T=Z.generate(Q);T.rig=Z.windRigOf(T);return actual?Z.woodMaterialGeometry(T,Q):Z.woodRenderUV(Z.buildBranches(T,Q));};
+ const gen=(Z,actual,knots=true)=>{Object.assign(Z.P,Z.speciesDefaults(sp),{species:sp,seed,age});const Q=Z.derive(Z.P),T=Z.generate(Q);if(!knots)T.knots=[];T.rig=Z.windRigOf(T);return actual?Z.woodMaterialGeometry(T,Q):Z.woodRenderUV(Z.buildBranches(T,Q));};
  const a=gen(A,false),b=gen(B,true);
  // 樹皮を古さの4段階に分けるため面の順番は変わるが、面の中身・数・向きは変わらない
  const faces=g=>{const x=g.index.array,out=new Array(x.length/3);for(let i=0;i<out.length;i++)out[i]=x[3*i]+','+x[3*i+1]+','+x[3*i+2];return out.sort();};
@@ -32,7 +32,8 @@ for(const [sp,seed,age] of [['サクラ',7784,50],['サクラ',17,25],['マツ',
  for(let i=0;i<b.index.count;i+=3)for(let k=0;k<3;k++){const u=real(b.index.array[i+k]),v=real(b.index.array[i+(k+1)%3]),key=Math.min(u,v)*0x4000000+Math.max(u,v),s=stage[i/3];if(near.has(key)){edges++;if(Math.abs(near.get(key)-s)===3)jumps++;}else near.set(key,s);}
  assert.ok(jumps/edges<.0002,'樹皮の段階の飛び '+jumps+'/'+edges);
  assert.equal(end,b.index.count);assert.ok(!b.userData.barkGrade);
- const old=(b.groups.find(g=>g.materialIndex===0)?.count??0)/b.index.count;share[sp+age]=old;
+ // 段階の割合は面の数で比べる。節の周りだけ面を細かく分けるので、節を除いた木で数える
+ const plain=gen(load(),true,false),old=(plain.groups.find(g=>g.materialIndex===0)?.count??0)/plain.index.count;share[sp+age]=old;
  assert.deepEqual(Object.keys(a.attributes),Object.keys(b.attributes));
  for(const k of Object.keys(a.attributes)){const raw=a.attributes[k].array, expected=(sp==='サクラ' && k==='uv')?Float32Array.from(raw,x=>x*.5):raw;assert.equal(sha(expected),sha(b.attributes[k].array),sp+' '+seed+' '+age+' '+k);}
  console.log(sp,seed,age,b.attributes.position.count,b.index.count/3,'raw geometry unchanged; cherry display UV .5x');
