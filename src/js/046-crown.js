@@ -662,6 +662,88 @@ function loosenCrown(T,amount,forkH){
   }
 }
 
+// 樹冠の輪郭や葉のまとまりに合わせて空間を動かした後、細い枝を房ごとまとめて回し直す。
+// 節を1つずつ動かしたままだと、下や横へ出た小枝の先だけが輪郭へ押し戻され、途中でかぎ形に折れて上へ向き直る。
+// rest：動かす前の節の位置。太い枝は動かした後の位置に置き、細い枝は元の曲がり方を保って、先の枝の重心が動いた先へ向ける。
+function carryTwigs(T,rest){
+  const {n,px,py,pz,par,dx,dy,dz,rad}=T, smooth=THREE.MathUtils.smoothstep;
+  const V=(a,i)=>new THREE.Vector3(a.px[i],a.py[i],a.pz[i]);
+  const from=Array.from({length:n},(_,i)=>V(rest,i)), to=Array.from({length:n},(_,i)=>V(T,i));
+  // 節から先の枝の、動かす前と後の重心と、先までの長さ
+  const mass=new Float64Array(n), reach=new Float64Array(n), a=from.map(()=>new THREE.Vector3()), b=from.map(()=>new THREE.Vector3());
+  for(let i=n-1;i>0;i--){
+    const q=par[i], l=from[i].distanceTo(from[q]);
+    mass[i]+=l; a[i].addScaledVector(from[i],l); b[i].addScaledVector(to[i],l);
+    mass[q]+=mass[i]; a[q].add(a[i]); b[q].add(b[i]);
+    reach[q]=Math.max(reach[q],reach[i]+l);
+  }
+  const turn=Array.from({length:n},()=>new THREE.Quaternion()), size=new Float64Array(n).fill(1);
+  const step=new THREE.Vector3(), moved=new THREE.Vector3(), aim=new THREE.Quaternion(), u=new THREE.Vector3(), v=new THREE.Vector3();
+  for(let i=1;i<n;i++){
+    const q=par[i], base=V(T,q), thick=smooth(rad[i],.06,.14);
+    step.subVectors(from[i],from[q]); moved.subVectors(to[i],to[q]);
+    const l=step.length();
+    if(l<1e-6 || !mass[i]){ px[i]=base.x+moved.x; py[i]=base.y+moved.y; pz[i]=base.z+moved.z; turn[i].copy(turn[q]); size[i]=size[q]; continue; }
+    // 太い枝の回り方は、そこから出る細い枝が受け継ぐ
+    if(thick>0 && moved.lengthSq()>1e-12){
+      aim.setFromUnitVectors(u.copy(step).normalize(),v.copy(moved).normalize());
+      turn[i].copy(turn[q]).slerp(aim,thick);
+    }else turn[i].copy(turn[q]);
+    size[i]=size[q]+(1-size[q])*thick;
+    if(thick<1){
+      u.copy(a[i]).divideScalar(mass[i]).sub(from[q]); v.copy(b[i]).divideScalar(mass[i]).sub(base);
+      const ul=u.length(), vl=v.length();
+      if(ul>1e-6 && vl>1e-6){
+        // 先の長い枝ほど、重心の動いた先へ向ける。短い枝先は親の回り方に従う
+        const w=(1-thick)*(1-Math.exp(-l/.9))*smooth(reach[i]+l,.4,2);
+        aim.setFromUnitVectors(u.divideScalar(ul),v.divideScalar(vl));
+        turn[i].slerp(aim,w);
+        size[i]+=(THREE.MathUtils.clamp(vl/ul,.65,1.35)-size[i])*w;
+      }
+      step.applyQuaternion(turn[i]).multiplyScalar(size[i]).lerp(moved,thick);
+    }else step.copy(moved);
+    px[i]=base.x+step.x; py[i]=base.y+step.y; pz[i]=base.z+step.z;
+  }
+  for(let i=1;i<n;i++){
+    const q=par[i], x=px[i]-px[q], y=py[i]-py[q], z=pz[i]-pz[q], l=Math.hypot(x,y,z);
+    if(l>1e-6){ dx[i]=x/l; dy[i]=y/l; dz[i]=z/l; }
+  }
+}
+// 細い枝が1節で急に折れないように、折れた分を先の数節へ分けて緩い弧にする。
+// 芽が枯れて側枝が続きになった所などに残る角で、節の間が40cmほどあるので、そのままでは針金を折ったように見える。
+// 側枝の開きは実物の範囲に収め、親の枝が向きを変えた分だけ付け根から一緒に回す。
+// 続きの枝が1節で曲がる角度の上限、側枝の開きの上限、分かれ目から見た樹冠の下の縁の仰角（ラジアン）
+const TWIG_BEND=.3, TWIG_FORK=.95, TWIG_LOW=.42;
+function easeTwigs(T,amount,forkH){
+  if(!amount) return;
+  const {n,px,py,pz,par,dx,dy,dz,cont,rad}=T, smooth=THREE.MathUtils.smoothstep;
+  const from=Array.from({length:n},(_,i)=>new THREE.Vector3(px[i],py[i],pz[i])), way=from.map(()=>new THREE.Vector3(0,1,0));
+  let fork=0;
+  while(cont[fork]>=0 && py[fork]<forkH*.9) fork=cont[fork];
+  const ox=px[fork], oy=py[fork], oz=pz[fork];
+  const turn=from.map(()=>new THREE.Quaternion()), old=new THREE.Vector3(), axis=new THREE.Vector3(), base=new THREE.Vector3(0,1,0);
+  for(let i=1;i<n;i++){
+    const q=par[i], step=way[i].subVectors(from[i],from[q]), l=step.length(), w=amount*(1-smooth(rad[i],.03,.06));
+    if(l<1e-6){ px[i]=px[q]; py[i]=py[q]; pz[i]=pz[q]; way[i].copy(way[q]); turn[i].copy(turn[q]); continue; }
+    step.divideScalar(l); old.copy(step);
+    if(w && q>0){
+      const next=cont[q]===i, limit=next ? TWIG_BEND : TWIG_FORK;
+      if(!next) step.applyQuaternion(turn[q]);
+      // 樹冠の下の縁より垂れた枝は、数節かけて緩く外へ返す。垂れたままだと、葉の房が下に離れて見える
+      const out=Math.hypot(px[q]-ox,pz[q]-oz), below=TWIG_LOW-Math.atan2(py[q]+l*step.y-oy,out);
+      if(below>0 && step.y<.5){ step.y+=w*smooth(out,1,3)*Math.min(1,3*below)*(.5-step.y); step.normalize(); }
+      const angle=way[q].angleTo(step);
+      if(angle>limit){
+        axis.crossVectors(way[q],step);
+        if(axis.lengthSq()<1e-9) axis.crossVectors(way[q],Math.abs(way[q].y)<.9 ? base : old.set(1,0,0));
+        step.copy(way[q]).applyAxisAngle(axis.normalize(),limit+(angle-limit)*(1-w));
+      }
+    }
+    turn[i].setFromUnitVectors(old.subVectors(from[i],from[q]).divideScalar(l),step);
+    dx[i]=step.x; dy[i]=step.y; dz[i]=step.z;
+    px[i]=px[q]+l*step.x; py[i]=py[q]+l*step.y; pz[i]=pz[q]+l*step.z;
+  }
+}
 // ケヤキの成木の樹冠を、実物の輪郭（分かれ目から扇形に開き、高さの6割で最も広く、上が丸い）へ寄せる。
 // 枝張りは、孤立した成木の写真と測定値から樹高の約1倍、老木で1.1倍余りとする。分かれ目から見た向きごとに、
 // 枝先の届く距離を輪郭までの距離と比べ、空間全体を滑らかに伸び縮みさせる。枝のつながりと凹凸の一部は残る。
