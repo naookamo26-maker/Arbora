@@ -33,7 +33,7 @@ function toTarget(p, n, i, max){
 // 寄せる範囲の重み。高さ top と幹からの距離 reach の手前でなだらかに消し、土の中は動かさない
 function fitWeight(x, y, z, {top, reach}){
   const s = THREE.MathUtils.smoothstep;
-  return (1 - s(y, top - .5, top)) * (1 - s(Math.hypot(x, z), reach - .4, reach)) * s(y - soil(x, z), -.12, -.04);
+  return (1 - s(y, top - .5, top)) * (1 - s(Math.hypot(x, z), reach - .4, reach)) * s(y, -.12, -.04);
 }
 function targetGap(options, geometry = trunk.geometry){
   if (!target) throw Error('Load a target first');

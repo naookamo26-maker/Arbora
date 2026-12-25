@@ -131,6 +131,7 @@ tools/qa-review-example.json をコピーし、cases を変更する。views は
 - root：根元の接写、樹皮と苔あり
 - root-wide：地表に出ている根を広く収める
 - clay / clay-wide：根元の無地（苔を除き、樹皮 Normal/AO 等も外す）
+- bare：地面を隠した無地。土の中へ伸びる根まで見る
 - wire：根元の無地＋ワイヤー
 - 任意の位置は `"pose":{"position":[3,2,5],"target":[0,1,0],"fov":40}` をビューに指定。
 

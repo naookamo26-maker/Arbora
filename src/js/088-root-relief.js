@@ -17,7 +17,7 @@ function rootSegments(roots,R,grow=1){
   const out=[], one=new Float32Array(16);
   let radius2=0;
   for(const {pts,rs} of roots) for(let i=1;i<pts.length;i++){
-    // 高さはそのまま（地表に沿ったまま）、幹からの距離と太さだけ伸び縮みさせる
+    // 高さはそのまま、幹からの距離と太さだけ伸び縮みさせる
     const a=pts[i-1], b=pts[i], ax=a.x*grow, az=a.z*grow, bx=b.x*grow, bz=b.z*grow, dx=bx-ax, dy=b.y-a.y, dz=bz-az;
     radius2=Math.max(radius2,bx*bx+bz*bz);
     if(dx*dx+dy*dy+dz*dz<1e-10 || Math.hypot(bx,bz)<ROOT_TUBE*R) continue;
@@ -28,7 +28,7 @@ function rootSegments(roots,R,grow=1){
 }
 // roots：rootDisplayPaths（087）の点列。grow は、幹の太さに合わせて根を伸び縮みさせる倍率
 function rootRelief(t,roots,p,grow=1){
-  const R=t.rad[0], S=rootSurface(p), N=RELIEF_SIDES, K=RELIEF_ROWS, soft=.12*R, top=new Float32Array(N*K).fill(-1e3);
+  const R=t.rad[0], N=RELIEF_SIDES, K=RELIEF_ROWS, soft=.12*R, top=new Float32Array(N*K).fill(-1e3);
   const far=Array.from({length:K},(_,j)=>R*(.9+(RELIEF_REACH-.9)*(j/(K-1))**1.7));
   const row=r=>Math.pow(Math.max(0,(r/R-.9)/(RELIEF_REACH-.9)),1/1.7)*(K-1);
   // 根の1節ごとに、真上から見て根が覆う格子点だけ高さを上げる
@@ -53,8 +53,8 @@ function rootRelief(t,roots,p,grow=1){
   let up=0; while(t.cont[up]>=0 && t.py[up]<2.5*R) up=t.cont[up];
   const lean=[t.px[up]/Math.max(R,t.py[up]),t.pz[up]/Math.max(R,t.py[up])], flare=.25+.9*Math.min(1,flareStrength(p)), out=new Float32Array(N*K*3);
   for(let j=0;j<K;j++) for(let i=0;i<N;i++){
-    const w=2*Math.PI*i/N, r=far[j], x=r*Math.cos(w), z=r*Math.sin(w), ground=S.height?.(x,z)??0, o=j*N+i;
-    const skirt=ground-.04*R+(1+flare)*R*Math.exp(-Math.max(0,r/R-.9)/(.1+.22*flare))-.05*R*Math.min(1,Math.max(0,r/R-1.5)), h=top[o];
+    const w=2*Math.PI*i/N, r=far[j], x=r*Math.cos(w), z=r*Math.sin(w), o=j*N+i;
+    const skirt=-.04*R+(1+flare)*R*Math.exp(-Math.max(0,r/R-.9)/(.1+.22*flare))-.05*R*Math.min(1,Math.max(0,r/R-1.5)), h=top[o];
     const y=h<-100 ? skirt : Math.max(skirt,h)+soft*.5*Math.exp(-Math.abs(skirt-h)/soft);
     const tilt=Math.max(0,y)*Math.max(0,1-(r/R-.9)/1.2);
     out.set([x+lean[0]*tilt,y,z+lean[1]*tilt],o*3);
@@ -71,8 +71,8 @@ function reliefHeight(base,R,x,z){
 function rootDraft(t,p){
   const FL=flareStrength(p)>.01 ? rootBasis(t,p) : null, roots=draftRoots(t,p,FL), T={...t};
   return edits=>{
-    const q={...p,rootEdits:edits}, now=finishRoots(T,q,FL,roots.map(r=>({...r,flare:r.flare && {...r.flare},pts:r.pts.map(v=>v.clone()),rs:r.rs.slice(),nrm:r.nrm.slice()})));
-    const paths=rootDisplayPaths(now,t.rad[0],rootSurface(q));
+    const q={...p,rootEdits:edits}, now=finishRoots(T,q,FL,roots.map(r=>({...r,flare:r.flare && {...r.flare},pts:r.pts.map(v=>v.clone()),rs:r.rs.slice()})));
+    const paths=rootDisplayPaths(now,t.rad[0]);
     return { base:rootRelief(t,paths,q), segments:rootSegments(paths,t.rad[0]).matrices, mains:T.mainRoots, contacts:T.rootContacts };
   };
 }

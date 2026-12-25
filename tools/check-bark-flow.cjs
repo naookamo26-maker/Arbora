@@ -1,7 +1,7 @@
 // 根へ広がる裾で、樹皮の割れ目（UVの縦の向き）が、根の付け根から幹へ上がる稜線に沿って流れることを確かめる。
 // 裾のUVを一枚のまま開くと、割れ目が横へ流れて根の背でぶつかり、幹がねじれて見える（047 の rootFlareCuts、054）。
 // 稜線は斜めに走ることがあるので、幹の軸ではなく、いちばん近い稜線の向きからの傾きを測る。
-// あわせて、根が幹を出た直後に横へ折れて、稜線が途切れないことを確かめる（047 の spreadColumns、055 の easeRootPaths と leadRootExits）。
+// あわせて、根が幹を出た直後に横へ折れて、稜線が途切れないことを確かめる（047 の spreadColumns、055 の leadRootExits）。
 const fs=require('fs'),assert=require('node:assert/strict'),THREE=require('three');
 const dir=__dirname+'/../src/js/', hook='function rootFlareCuts(trunk,grids,pos){';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
@@ -12,8 +12,9 @@ const {P,derive,generate,speciesDefaults,buildBranches,windRigOf,woodRenderUV}=n
   +'\nreturn {P,derive,generate,speciesDefaults,buildBranches,windRigOf,woodRenderUV}')(THREE,seen);
 const deg=180/Math.PI, wrap=a=>a-2*Math.PI*Math.round(a/2/Math.PI);
 // limit：高さが幹の半径の1.2〜2.5倍の面で、面積の9割が収まる傾き（度）。UVを一枚のまま開いていたときは、上から 49・64・45・36・37・10 だった。
+// サクラ42は、主根が幹の傾きに対してどの向きに並ぶかで 21〜52 の間で変わる（根の並びを0.2ラジアンずつ回して測った）
 // kink：地表に見える主根が幹を出てから2歩の間に、放射方向から横へ折れる角度（度）。付け根が等間隔だったときは、サクラが上から 80・86・75 だった
-for(const [species,seed,age,limit,kink] of [['サクラ',42,80,40,25],['サクラ',5,80,45,32],['サクラ',7784,50,30,28],['マツ',4990,100,28,45],['ケヤキ',7,90,22,35],['スギ',7,60,18,35]]){
+for(const [species,seed,age,limit,kink] of [['サクラ',42,80,46,25],['サクラ',5,80,40,25],['サクラ',7784,50,30,28],['マツ',4990,100,28,45],['ケヤキ',7,90,22,35],['スギ',7,60,18,35]]){
   const p=derive({...P,...speciesDefaults(species),species,seed,age}), T=generate(p);
   T.rig=windRigOf(T);
   const g=woodRenderUV(buildBranches(T,p)), pos=g.attributes.position.array, uv=g.attributes.uv.array, idx=g.index.array, R=T.rad[0];

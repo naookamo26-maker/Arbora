@@ -5,13 +5,12 @@ const read = name => fs.readFileSync(__dirname + '/../src/js/' + name, 'utf8');
 const code = fs.readdirSync(__dirname + '/../src/js').sort()
   .filter(name => /^0([1-5]|85-wind)/.test(name)).map(read).join('\n');
 const bark = read('086-bark-pattern.js');
-const {rootSurface,growRoots,BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
-  new Function('THREE',code+'\n'+bark+'\nreturn {rootSurface,growRoots,BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
+const {BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches} =
+  new Function('THREE',code+'\n'+bark+'\nreturn {BARK2,BARK2_OF,P,SPECIES,speciesDefaults,derive,generate,windRigOf,buildBranches}')(require('three'));
 const woodRenderUV=new Function('THREE',read('085-bark-joint.js')+'\nreturn woodRenderUV')(require('three'));
 const cases=Object.keys(SPECIES).map(species=>({species,age:25}));
 cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:0.54})),
-  {species:'ケヤキ',age:25,seed:12},
-  {species:'ケヤキ',age:28,seed:17,rootSurface:'rock'});
+  {species:'ケヤキ',age:25,seed:12});
 cases.push(...Object.keys(SPECIES).map(species=>({species,age:species==='マツ'?60:36,breakage:true})));
 cases.push({species:'サクラ',age:50},{species:'マツ',age:60});
 cases.push(...[12,17].map(seed=>({species:'マツ',age:60,seed,breakage:true})));
@@ -38,7 +37,7 @@ if(process.argv.includes('--profile')){
 }
 if(process.argv.includes('--roots')){
   samples.splice(0,samples.length,...Object.keys(SPECIES).map(species=>({
-    species,age:25,rootEdits:[{seed:speciesDefaults(species).seed,slot:0,angle:-16,length:150,lift:65,thickness:120,bend:-10,burial:2.7}]
+    species,age:25,rootEdits:[{seed:speciesDefaults(species).seed,slot:0,angle:-16,length:150,lift:65,thickness:120,bend:-10,dive:12}]
   })));
 }
 // 若木にはまだ主枝・成長隆起がないため、成木の条件とは分けて確認する。
@@ -100,13 +99,13 @@ for (const options of samples) {
       assert.ok(Math.abs(total-1)<1e-5,'樹皮の風揺れウェイト');
     }
   }
-  if(p.rootSurface==='ground' && p.age>=45 && !options.rootEdits && tree.mainRoots?.length>=4){
+  if(p.age>=45 && !options.rootEdits && tree.mainRoots?.length>=4){
     const range=values=>Math.max(...values)-Math.min(...values);
-    const main=tree.mainRoots, S=rootSurface(p);
+    const main=tree.mainRoots;
     assert.ok(range(main.map(r=>r.flare.width))>.2,'主根の横幅');
     assert.ok(range(main.map(r=>r.flare.height))>1,'根から幹へ続く稜の高さ');
     const visible=main.map(r=>Math.max(...r.pts.map((v,i)=>
-      S.f(v.x,v.y,v.z)+.8*r.rs[i]>0 ? Math.hypot(v.x,v.z) : 0)));
+      v.y+.8*r.rs[i]>0 ? Math.hypot(v.x,v.z) : 0)));
     assert.ok(range(visible)>tree.rad[0]*.5,'主根が土へ入る位置');
   }
   if(options.rootEdits){
@@ -120,7 +119,7 @@ for (const options of samples) {
       assert.deepEqual(tree.mainRoots[i].pts,other.mainRoots[i].pts);
   }
   const {roots,branches}=g.userData.junctions;
-  if(p.rootSurface==="ground" && p.age>=45) assert.equal(g.userData.junctions.extruded,tree.mainRoots.length);
+  if(p.age>=45) assert.equal(g.userData.junctions.extruded,tree.mainRoots.length);
   assert.ok(roots>0 && branches>0);
   assert.equal(roots,tree.rootInfo.n);
   if(forks){
@@ -309,17 +308,6 @@ function checkDensity(pos,uv,ix,start,p){
   if(matrix) assert.ok(good/area>0.80,p.species+' '+p.seed);
   if(p.species==='サクラ' && p.age===50 && p.seed===7784 && p.breakage)
     assert.ok(good/area>0.90);
-}
-
-// 横へ分かれた側根の上面が親根の外へ出た後、土へ戻ることを確認。
-for(const species of ['サクラ','マツ']){
-  const p=derive({...P,...speciesDefaults(species),species});
-  const t={rad:[species==='マツ' ? .465 : .339]};
-  const roots=growRoots(t,p), S=rootSurface(p);
-  const visible=roots.filter(r=>r.surfaceFork && r.pts.some((v,i)=>
-    S.f(v.x,v.y,v.z)+.8*r.rs[i]>0 && v.distanceTo(r.pts[0])>2*r.rs[0]));
-  assert.ok(visible.length>=2,species+'の地表の側根');
-  for(const r of visible) assert.ok(S.f(...r.pts.at(-1).toArray())+r.rs.at(-1)<0);
 }
 
 // 地際の密度、下幹の上向きV、三角形の粗密を実面積で確認。

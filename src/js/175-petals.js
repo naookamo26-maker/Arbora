@@ -43,10 +43,10 @@ const petals = (() => {
   const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N), gy = new Float32Array(N);
   const fall = new Float32Array(N), ph = new Float32Array(N), spin = new Float32Array(N), life = new Float32Array(N), st = new Uint8Array(N);
   const rot = Array.from({ length: N }, () => new THREE.Quaternion()), axis = Array.from({ length: N }, () => new THREE.Vector3());
-  let veiled = false, sources = null, surface = null, R = rng(1), clock = 0;
+  let veiled = false, sources = null, R = rng(1), clock = 0;
   const q = new THREE.Quaternion(), m = new THREE.Matrix4(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3();
   const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-  const groundAt = (x, z) => surface ? (surface.height?.(x, z) ?? surface.groundY) : 0;
+  const groundAt = (x, z) => groundHeight(P)?.(x, z) ?? 0;
   const active = () => !veiled && P.petals && P.leaves && P.species === 'サクラ' && P.blossom && !!sources && !!trunk?.visible;   // 簡易表示と成長の再生の間は散らさない
 
   // 花房の位置から1枚出す。y を渡したときは、その高さから落ち始める（最初の一画面を埋めるため）
@@ -71,8 +71,8 @@ const petals = (() => {
   }
 
   // 木を作り直したときに呼ぶ（130-rebuild.js）。花房の位置を拾い、初めの状態を散らしておく
-  function reset(leafMesh, S) {
-    surface = S; sources = null;
+  function reset(leafMesh) {
+    sources = null;
     if (leafMesh && P.species === 'サクラ' && P.blossom) {
       const n = leafMesh.count, step = Math.max(1, Math.floor(n / 1500)), a = [];
       for (let i = 0; i < n; i += step) { leafMesh.getMatrixAt(i, m); a.push(m.elements[12], m.elements[13], m.elements[14]); }
