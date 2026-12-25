@@ -679,8 +679,10 @@ function carryTwigs(T,rest){
   }
   const turn=Array.from({length:n},()=>new THREE.Quaternion()), size=new Float64Array(n).fill(1);
   const step=new THREE.Vector3(), moved=new THREE.Vector3(), aim=new THREE.Quaternion(), u=new THREE.Vector3(), v=new THREE.Vector3();
+  // 若木は主枝も細いので、幹の太さに合わせて基準を下げ、分かれ目の形を動かさない
+  const thin=Math.min(.06,.2*rad[0]), stout=Math.min(.14,.45*rad[0]);
   for(let i=1;i<n;i++){
-    const q=par[i], base=V(T,q), thick=smooth(rad[i],.06,.14);
+    const q=par[i], base=V(T,q), thick=smooth(rad[i],thin,stout);
     step.subVectors(from[i],from[q]); moved.subVectors(to[i],to[q]);
     const l=step.length();
     if(l<1e-6 || !mass[i]){ px[i]=base.x+moved.x; py[i]=base.y+moved.y; pz[i]=base.z+moved.z; turn[i].copy(turn[q]); size[i]=size[q]; continue; }
