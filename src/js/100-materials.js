@@ -254,6 +254,7 @@ function displayedWoodMaterial(geo){
 }
 function updateChecker(){
   if(trunk) trunk.material=displayedWoodMaterial(trunk.geometry);
+  lodView.recheck();
   syncMossMaterial();
   invalidate();
 }
