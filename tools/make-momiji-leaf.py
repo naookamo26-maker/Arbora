@@ -40,14 +40,14 @@ def cells(rng, size):
 
 
 def leaf(seed):
-    """葉1枚の、脈・面のふくらみ・むらと、裂片の中の位置（tip：付け根0〜先1、edge：中央0〜縁1）を返す"""
+    """葉1枚の、脈・面のふくらみ・むらと、裂片の中の位置（tip：付け根0〜先1、edge：中央0〜縁1、out：葉の外なら1）を返す"""
     rng = np.random.default_rng(seed)
     axis = (np.arange(R, dtype=np.float32) + .5) / R
     x, y = np.meshgrid((axis - .5) * 1.7, (1 - axis) * 1.4 - .28)
     soft = lambda size: gaussian_filter(rng.standard_normal((R, R)).astype(np.float32), size) * size * 3.5
     wander = soft(40)
     zero = lambda v=0: np.full((R, R), v, np.float32)
-    best, vein, side, puff, tip, edge, lobe = zero(-9), zero(), zero(), zero(), zero(), zero(), zero()
+    best, vein, side, puff, tip, edge, out, lobe = zero(-9), zero(), zero(), zero(), zero(), zero(), zero(), zero()
     for k, (angle, length) in enumerate(LOBES):
         a = np.radians(angle)
         t, s = x * np.sin(a) + y * np.cos(a), x * np.cos(a) - y * np.sin(a)          # 裂片に沿う向き、横の向き
@@ -68,10 +68,11 @@ def leaf(seed):
         puff = np.where(mine, -.5 * np.cos(2 * np.pi * phase) * step(.1, .3, t / length), puff)
         tip = np.where(mine, np.clip(t / length, 0, 1), tip)
         edge = np.where(mine, np.clip(r / half, 0, 1.3) * step(.25, .45, t / length), edge)
+        out = np.where(mine, np.maximum(step(1.05, 1.22, r / half), step(1.01, 1.07, t / length)), out)
         lobe = np.where(mine, k, lobe)
         best = np.maximum(best, owner)
         vein = np.maximum(vein, main)
-    return dict(vein=vein, side=side, puff=puff, tip=tip, edge=edge, lobe=lobe, net=cells(rng, .034), fine=cells(rng, .013),
+    return dict(vein=vein, side=side, puff=puff, tip=tip, edge=edge, out=out, lobe=lobe, net=cells(rng, .034), fine=cells(rng, .013),
                 grit=soft(1.6), mid=soft(13), broad=soft(46), blot=soft(24))
 
 
@@ -93,7 +94,10 @@ def tint(kind, q):
     else:
         s = -.02 + .50 * np.clip(glow, 0, 1) + .38 * mottle + .25 * step(.4, .9, q['tip'])
         dead = step(.86, 1.08, .52 * q['edge'] + .50 * q['tip'] + .16 * q['mid'] + .10 * q['blot']) * step(.35, .6, q['tip'])
-    return np.clip(s, -1, 1), dead
+    # 遠目の粗い葉は、輪郭の外の画像まで使う。外側を葉の中の平均にそろえ、遠くで黄や茶が増えて見えないようにする
+    s, inside = np.clip(s, -1, 1), 1 - q['out']
+    even = lambda a: a * inside + (a * inside).sum() / inside.sum() * q['out']
+    return even(s), even(dead)
 
 
 def main():

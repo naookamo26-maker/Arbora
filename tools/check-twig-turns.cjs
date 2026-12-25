@@ -1,10 +1,11 @@
-// ケヤキの小枝が途中で急に折れたり、下を向いた枝がかぎ形に上へ向き直ったりしないことを、いくつかのシードと樹齢で確かめる。
+// ケヤキとモミジの小枝が途中で急に折れたり、下を向いた枝がかぎ形に上へ向き直ったりしないことを、いくつかのシードと樹齢で確かめる。
 const assert=require('node:assert/strict'), fs=require('node:fs'), dir=__dirname+'/../src/js/';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-6]/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {generate,derive,P,speciesDefaults}=new Function('THREE',src+'\nreturn {generate,derive,P,speciesDefaults}')(require('three'));
 const DEG=180/Math.PI;
-for(const [seed,age] of [[12,50],[5,50],[7,20],[42,80],[12,100]]){
-  const T=generate(derive({...P,...speciesDefaults('ケヤキ'),species:'ケヤキ',seed,age}));
+// モミジは、枝先を棚へ寄せる段差の分だけ多めに許す
+for(const [species,sharpest,hooked] of [['ケヤキ',1,1.2],['モミジ',2,2.5]]) for(const [seed,age] of [[12,50],[5,50],[7,20],[42,80],[12,100]]){
+  const T=generate(derive({...P,...speciesDefaults(species),species,seed,age}));
   const way=Array.from({length:T.n},(_,i)=>{
     const q=T.par[i]; if(q<0) return [0,1,0];
     const d=[T.px[i]-T.px[q],T.py[i]-T.py[q],T.pz[i]-T.pz[q]], l=Math.hypot(...d)||1;
@@ -23,6 +24,6 @@ for(const [seed,age] of [[12,50],[5,50],[7,20],[42,80],[12,100]]){
     }
   }
   const s=100*sharp/joints, h=100*hooks/joints;
-  console.log(`シード${seed}・${age}年：45度を超える折れ ${s.toFixed(2)}%、かぎ形 ${h.toFixed(2)}%`);
-  assert.ok(joints>500 && s<1 && h<1.2,`小枝の折れ シード${seed}・${age}年`);
+  console.log(`${species} シード${seed}・${age}年：45度を超える折れ ${s.toFixed(2)}%、かぎ形 ${h.toFixed(2)}%`);
+  assert.ok(joints>500 && s<sharpest && h<hooked,`${species}の小枝の折れ シード${seed}・${age}年`);
 }

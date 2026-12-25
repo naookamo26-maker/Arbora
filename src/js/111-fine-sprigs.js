@@ -131,5 +131,19 @@ const fineSprigs = (() => {
     for (const m of units) leaf(S, m, R, shape, petiole);
     return S.geometry();
   }
-  return { blossoms, leaves };
+  // モミジの小枝1本。引数は 110 の mapleSprigGeo が決めた、枝（始め・終わり・太さ）と葉の位置。葉の形は 110 の細かい葉を使い、裂片ごとに反らせて葉柄を付ける
+  function maple({ stems, units, info }){
+    const S = tinted(), R = rng(711), still = new THREE.Matrix4(), bend = ([x, y, z], wave) => V3(x, y, z - .15 * (x * x + y * y) + .02 * Math.sin(7 * x + wave) * Math.sin(6 * y + wave));
+    S.tint = [1, .8, .8];
+    for (const [a, b, r] of stems) tube(S, still, [0, .25, .5, .75, 1].map(t => a.clone().lerp(b, t)), [1.3, 1.15, 1, .9, .75].map(k => k * r), 6, MAPLE_STEM_UV);
+    for (const m of units) {
+      const f = info.get(m), wave = R() * 6.3, old = R(), base = V3().setFromMatrixPosition(m);
+      S.tint = [.94 + .12 * old, .95 + .10 * old, .93 + .12 * R()];
+      for (const t of f.leaf[0]) S.tri(...t.map(p => bend(p, wave).applyMatrix4(m)), ...t.map(([x, y]) => mapleUV(x, y, f.tile)));
+      S.tint = WHITE;
+      tube(S, still, [f.foot, f.foot.clone().lerp(base, .5), base], [.012, .009, .009], 5, MAPLE_STEM_UV);
+    }
+    return S.geometry();
+  }
+  return { blossoms, leaves, maple };
 })();

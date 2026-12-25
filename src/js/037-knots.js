@@ -10,6 +10,7 @@
 const KNOT_LOOK={
   'サクラ':{chance:.60,ring:1,size:[.30,.30],swell:.10,mound:.66,lip:.56,pit:1.00,brow:.12},
   'ケヤキ':{chance:.36,ring:1,size:[.26,.28],swell:.06,mound:.40,lip:.46,pit:.84,brow:.26},
+  'モミジ':{chance:.36,ring:1,size:[.26,.28],swell:.06,mound:.40,lip:.46,pit:.80,brow:.26},
   'マツ':{chance:.70,ring:3,size:[.26,.28],swell:.08,mound:.60,lip:.58,pit:.95,brow:0},
   'スギ':{chance:1,ring:1,size:[0,0],swell:.012,mound:.42,lip:.40,pit:.90,brow:.12},
 };
