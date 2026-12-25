@@ -53,12 +53,13 @@ async function exportLods({ depth }, progress = () => {}){
     return { name: step.name, screen: step.screen, from: step.from, parts, triangles: countParts(parts) };
   });
 }
-/* 画素から PNG を作る。canvas を通すと、透明な所の色（134 の bleed で広げた色）が失われるので、自分で書く */
+/* 画素から PNG を作る。shape は1辺か、[幅, 高さ]。canvas を通すと、透明な所の色（134 の bleed で広げた色）が失われるので、自分で書く */
 const crcTable = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ n >>> 1 : n >>> 1; return n; });
-async function encodePNG(size, channels, at){
+async function encodePNG(shape, channels, at){
+  const [size, tall] = Array.isArray(shape) ? shape : [shape, shape];
   // 画像の上端から並べる（元のデータは下端から）。1行ごとの先頭の 0 は「前処理なし」
-  const raw = new Uint8Array(size * (size * channels + 1)); let o = 0;
-  for (let y = size - 1; y >= 0; y--) { o++; for (let x = 0; x < size; x++) for (let c = 0; c < channels; c++) raw[o++] = at(4 * (y * size + x), c); }
+  const raw = new Uint8Array(tall * (size * channels + 1)); let o = 0;
+  for (let y = tall - 1; y >= 0; y--) { o++; for (let x = 0; x < size; x++) for (let c = 0; c < channels; c++) raw[o++] = at(4 * (y * size + x), c); }
   const packed = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
   const chunk = (type, data) => {
     const b = new Uint8Array(12 + data.length), v = new DataView(b.buffer); v.setUint32(0, data.length);
@@ -66,7 +67,7 @@ async function encodePNG(size, channels, at){
     b.set(data, 8); let c = ~0; for (let i = 4; i < 8 + data.length; i++) c = crcTable[(c ^ b[i]) & 255] ^ c >>> 8;
     v.setUint32(8 + data.length, ~c); return b;
   };
-  const head = new Uint8Array(13), v = new DataView(head.buffer); v.setUint32(0, size); v.setUint32(4, size); head[8] = 8; head[9] = { 1: 0, 3: 2, 4: 6 }[channels];
+  const head = new Uint8Array(13), v = new DataView(head.buffer); v.setUint32(0, size); v.setUint32(4, tall); head[8] = 8; head[9] = { 1: 0, 3: 2, 4: 6 }[channels];
   return new Uint8Array(await new Blob([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', head), chunk('IDAT', packed), chunk('IEND', new Uint8Array(0))]).arrayBuffer());
 }
 /* インポスター（134）を、FBX と一緒に ZIP へ入れるファイル { 名前: 中身 }。
