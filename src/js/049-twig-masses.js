@@ -24,7 +24,11 @@ function massTwigs(T,p,src){
   const old=zelkova ? 0 : THREE.MathUtils.smoothstep(p.age,55,95);
   const flat=zelkova ? LOBE_FLAT : MASS_FLAT, kept=zelkova ? leafLobes(T,p,src) : twigMasses(T,p.seed,src);
   if(!kept.length) return;
-  if(zelkova) drawLobes(T,kept,mature);
+  if(zelkova){
+    const rest={px:T.px.slice(),py:T.py.slice(),pz:T.pz.slice()};
+    drawLobes(T,kept,mature);
+    carryTwigs(T,rest);
+  }
   const weight=new Float32Array(T.n), id=new Int32Array(T.n);
   const wave=(x,y,z)=>Math.sin(3.1*x+1.7*Math.sin(2.3*y+z))*Math.sin(2.7*z+1.3*Math.sin(2.9*x-y))+.5*Math.sin(6.3*y+4.1*x)*Math.sin(5.7*z-3.3*y);
   for(let i=0;i<T.n;i++){
