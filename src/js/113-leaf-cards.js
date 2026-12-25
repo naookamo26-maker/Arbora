@@ -8,6 +8,9 @@ const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, sh
 const leafCards = (() => {
   const kind = () => P.species + (P.species === 'サクラ' && P.blossom ? 'の花' : '');
   const made = new Map(), jobs = new Map();
+  // 影を描くときの、縮めた画像のずらし。ふだんは 0（ちらつかないよう、ならした画像）。高品質の静止画（176）は光の向きを散らして平均するので、
+  // 縮めない画像で葉のすき間まで光を通す。ならした画像ではすき間が埋まり、すべての光に影が付く静止画では葉が暗く沈む
+  const shadowBias = { value: 0 };
   // 画面の葉（100 の applyTextures）と同じ画像を、光を当てずに写す。mode：0 色、1 向き、2 奥行き、3 粗さ
   const camera_ = new THREE.OrthographicCamera(), copier = () => new THREE.ShaderMaterial({ side: THREE.DoubleSide,
     uniforms: { map: { value: null }, bump: { value: null }, rough: { value: null }, bumpScale: { value: 1 }, mode: { value: 0 }, low: { value: 0 }, deep: { value: 1 } },
@@ -152,7 +155,9 @@ const leafCards = (() => {
     material.onBeforeCompile = (sh, r) => { wind(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, ' + (bloom ? LEAF_CARD.bloomBias : LEAF_CARD.bias).toFixed(2) + ');'); };
     material.customProgramCacheKey = () => key() + '-card' + (bloom ? '-bloom' : '');
     material.color = leafMat.color;   // 「テクスチャ」の切り替えと葉の色を、画面の葉と同じにする
-    const shadow = windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, map: look.map, alphaTest: LEAF_CARD.cut }), true), shapes = new Map();
+    const shadow = windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, map: look.map, alphaTest: LEAF_CARD.cut }), true), shapes = new Map(), sway = shadow.onBeforeCompile;
+    shadow.onBeforeCompile = (sh, r) => { sway(sh, r); sh.uniforms.shadowBias = shadowBias; sh.fragmentShader = 'uniform float shadowBias;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, shadowBias);'); };
+    shadow.customProgramCacheKey = () => 'wind-leaf-card-shadow';
     return { pictures, bloom, material, shadow, gloss, shape(rows){ if (!shapes.has(rows)) shapes.set(rows, cutOut(pictures, rows)); return shapes.get(rows); } };
   }
   /* 葉が写る所を、平均で何回描くか。pick は 133 で選んだ小枝。切り抜いて捨てる画素も数える。向きは正面で、木の全体が入る大きさ */
@@ -168,6 +173,7 @@ const leafCards = (() => {
     all.dispose(); seen.dispose(); target.dispose(); mesh.geometry.dispose(); mesh.dispose(); return value;
   }
   return {
+    set fineShadow(on){ shadowBias.value = on ? -12 : 0; },
     get ready(){ return made.get(kind()) ?? null; },
     get(){
       const species = kind();
