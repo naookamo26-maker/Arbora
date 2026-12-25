@@ -96,7 +96,8 @@ const cellOf = (G, x, y, z) => {
 
 // 老木の芽が1年に伸びる節の数の下限。tip：枝先、side：側芽。
 // 桜の tip は年6cmほど（資料の5〜10cmの範囲）。side と松の値は、150年まで枝先が保たれるように決めた推測
-const REST_SHOOT = { 'サクラ': { tip: .12, side: .45 }, 'マツ': { tip: .15, side: .5 } };
+// from：下限が効き始める樹齢と、出そろう樹齢（標準は 70〜100年）。モミジは背の伸びが早く鈍るので、早くから枝先を入れ替える
+const REST_SHOOT = { 'サクラ': { tip: .12, side: .45 }, 'マツ': { tip: .15, side: .5 }, 'モミジ': { tip: .14, side: .32, from: [14, 36] } };
 
 function simYear(st, p){
   const { T, G, R } = st, y = st.year, n = T.px.length;
@@ -178,7 +179,7 @@ function simYear(st, p){
   const grown = old ? 400 - 250 * old : Infinity;
   // 桜と松の老木：伸びは年に数cmまで落ちるが、止まらない（老木の染井吉野の枝の伸びは年5〜10cm）。
   // 下限が無いと、伸びが0へ近づいて枝の入れ替わりが枯れ落ちに追いつかず、130〜150年で木が丸ごと消える
-  const late = REST_SHOOT[p.species], aged = late ? THREE.MathUtils.smoothstep(y, 70, 100) : 0;
+  const late = REST_SHOOT[p.species], aged = late ? THREE.MathUtils.smoothstep(y, ...late.from ?? [70, 100]) : 0;
 
   // --- 2. 芽の日当たりを根元へ足し合わせる ---
   const Qb = new Float32Array(n), Ql = new Float32Array(n), Qn = new Float32Array(n), nb = new Float32Array(n), cnt = new Int32Array(n),
@@ -214,7 +215,8 @@ function simYear(st, p){
   }
   // 開けた場所のマツは、幹の下部でも明るい側枝を残す。
   const pineOpen=p.species==='マツ' ? p.open : 0;
-  const clearH = p.clearFrac * (0.5 + 0.9 * (1 - Math.exp(-y / 40))) * (st.topH || 0);
+  const clearH = Math.min(p.clearMax ?? Infinity, p.clearFrac * (0.5 + 0.9 * (1 - Math.exp(-y / 40))) * (st.topH || 0));
+  const lowH = Math.min(p.clearMax ?? Infinity, floorH);   // 低く分かれる樹種では、下から出た主枝を下枝として落とさない
   for (let i = 1; i < n; i++) {
     if (!alive(i)) continue;
     const pr = T.par[i];
@@ -237,7 +239,7 @@ function simYear(st, p){
     const whip = age >= 3 && depth[i] >= 8 && depth[i] > p.whip * tipN[i];
     // 孤立木：低い位置の側枝で、枝分かれが少ないまま長く伸びたものは落とす（細い枝が単独で水平に長く伸び続けないように）
     // 樹冠の下端より下から出ている側枝は、木が育つにつれて自然に落ちる（幹の下のほうを見せる）
-    const lowWhip = p.open > 0 && age >= 3 && ((T.py[i] < floorH * 1.8 && depth[i] >= 6 && depth[i] > 1.3 * tipN[i]) || (T.py[i] < floorH * 0.9 && tipN[i] < 0.12 * tipN[pr]));   // 主要な分かれ枝（二又の幹など）は残す
+    const lowWhip = p.open > 0 && age >= 3 && ((T.py[i] < lowH * 1.8 && depth[i] >= 6 && depth[i] > 1.3 * tipN[i]) || (T.py[i] < lowH * 0.9 && tipN[i] < 0.12 * tipN[pr]));   // 主要な分かれ枝（二又の幹など）は残す
     if ((age >= 2 && shade < p.shedTh * (1 - 0.75 * big)) || (T.py[i] < localClear && cnt[i] < 150) || whip || lowWhip || obsolete || belowFork) T.dead[i] = y;
   }
   // 主枝（幹から出る太い枝）の整理。樹木の構造剪定の指針では、成木の主枝は5〜10本で、
@@ -463,7 +465,7 @@ function simYear(st, p){
       // 主軸の頂芽はこの高さで止め、すぐ下の節の側芽を必ず付けて、ほぼ同格の主枝に分かれさせる
       // 幹のカーブがあるときは、主軸はカーブの先端まで伸び続け、先端で止まる（分かれ目の高さでは止めない）。
       // 分かれ目からの主枝はそのまま出るので、カーブに沿った幹の途中から主枝が分かれる形になる
-      if (ord === 0 && p.forkH > 0 && (st.tc ? st.tcK * st.tc.ds >= st.tc.L - 0.5 * len : T.py[j] + uy * len > p.forkH * (p.fountain > 0 ? 2.2 : p.species==='サクラ' ? 1.24 : 1))) { if (s === 0) return false; stop = true; break; }
+      if (ord === 0 && p.forkH > 0 && (st.tc ? st.tcK * st.tc.ds >= st.tc.L - 0.5 * len : T.py[j] + uy * len > p.forkH * p.fork.top)) { if (s === 0) return false; stop = true; break; }
       const c = addNode(st, T.px[j] + ux * len, T.py[j] + uy * len, T.pz[j] + uz * len, j, ux, uy, uz, ord, y);
       if (s === 0 && newAxis) { T.lat[j] = c; T.vf[c] = 1 + (R() - 0.5) * 1.2 * p.rough; T.phy[c] = R() * Math.PI * 2; }
       else { T.next[j] = c; T.phy[c] = T.phy[j]; T.wx[c] = wx_; T.wy[c] = wy_; T.wz[c] = wz_; }
@@ -478,9 +480,9 @@ function simYear(st, p){
       // ケヤキは下段の主枝を外へ、上段を中央へ向ける。二次枝は主枝より広く開く。
       const scaffold = p.fountain > 0 && ord === 0;
       const tier = scaffold ? THREE.MathUtils.smoothstep(T.py[c]/p.forkH,0.8,1.8) : 0;
-      // ソメイヨシノの低い分岐。古い下枝ほど横に出し、上段には立つ枝を残す。
-      const cherry = p.species==='サクラ' && ord===0;
-      const bA = cherry ? p.beta+0.08-0.46*THREE.MathUtils.smoothstep(T.py[c]/p.forkH,0.61,1.24)
+      // ソメイヨシノとモミジの低い分岐。古い下枝ほど横に出し、上段には立つ枝を残す。
+      const low = ord===0 && p.fork?.rise;
+      const bA = low ? p.beta+p.fork.open-p.fork.rise*THREE.MathUtils.smoothstep(T.py[c]/p.forkH,p.fork.low,p.fork.top)
         : scaffold ? 0.36 - 0.25*tier + 0.16*R()
         : Math.min(p.beta + p.spread * ord + (p.fountain && ord===1 ? 0.12 : 0), 1.31);
       const ph = T.phy[c], cb = Math.cos(bA), sb = Math.sin(bA);
@@ -493,7 +495,7 @@ function simYear(st, p){
       // 側芽は枝先寄りほど芽吹きやすい（The Grove の Grow：強い枝は先端の近くから側枝を出す）。
       // 1年に何節も伸びた強い枝では、根元側の節の芽は少なく、先の方に側枝が集まる
       // ほうき形（ケヤキ）：分かれ目より下の幹には枝を出さず（街路樹・公園木の枝下）、分かれ目の近くからは主枝がまとめて出る
-      const acro = (ord === 0 && p.forkH > 0 && T.py[c] < p.forkH * (p.species==='サクラ' ? 0.61 : 0.8)) ? 0 : (ord === 0 && p.forkH > 0) ? 1 / Math.max(0.01, p.budP) : k <= 2 || ord === 0 ? 1 : 0.35 + 0.65 * Math.pow((s + 1) / k, 1.5);
+      const acro = (ord === 0 && p.forkH > 0 && T.py[c] < p.forkH * p.fork.low) ? 0 : (ord === 0 && p.forkH > 0) ? 1 / Math.max(0.01, p.budP) : k <= 2 || ord === 0 ? 1 : 0.35 + 0.65 * Math.pow((s + 1) / k, 1.5);
       if (R() < p.budP * acro) { const d = [cb * ux + sb * ox, cb * uy + sb * oy, cb * uz + sb * oz, 0]; if (!inward(d[0], d[2])) T.lb[c] = d; }
       j = c;
     }

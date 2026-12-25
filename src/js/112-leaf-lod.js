@@ -235,6 +235,11 @@ async function colorLeaves(leaves){
       c.g+=(1-c.g)*sun; c.b+=(1-c.b)*sun;   // 日の当たる側の花は白く見える
       c.r*=1-.3*k; c.g*=1-.43*k; c.b*=1-.33*k;
     }
+    if (autumnOf(P) > 0) {
+      // 日の当たる外側と上の葉から色づく（113-autumn.js）。上を向く葉ほど、房の外側の葉ほど進む
+      const sun = THREE.MathUtils.clamp((ao.getX(i) - .62) * 2.4 + .55 * ao.getZ(i), -1, 1);
+      autumnColor(autumnStage(sun, q[0], R() - .5), c).multiplyScalar(1 + .10 * sun + .30 * q[2]);
+    }
     leaves.setColorAt(i, c);
     if (i % 1024 === 1023) await breathe();
   }

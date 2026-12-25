@@ -97,6 +97,8 @@ generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
 slider(generateUI,'density',0.5,1.6,'枝の密度',re);
 K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:re});
 const blossomCtl=K.toggle(generateUI,P,'blossom',{label:'満開にする（サクラ）',onChange:()=>{syncOptions();re();}});
+// 色を塗り直すだけで、木は作り直さない（113-autumn.js）
+const autumnCtl=K.slider(generateUI,P,'autumn',{min:0,max:1,label:'葉の色づき',def:def('autumn'),onChange:()=>{editHistory.record();candidates.sync();paintAutumn();}});
 const sizeUI=K.section(generateUI,'大きさ');
 slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
 slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
@@ -193,6 +195,7 @@ function syncOptions(){
   const cherry=P.species==='サクラ', bloom=cherry && P.blossom;
   const conifer=SPECIES[P.species].kind==='conifer';
   blossomCtl.show(cherry);
+  autumnCtl.show(SPECIES[P.species].autumn!==undefined && P.leaves);
   petalCtl.show(bloom && P.leaves);
   amountCtl.name(bloom?'花の量':'葉の量').show(P.leaves);
   sizeCtl.name(conifer?'小枝の長さ（m）':P.species==='マツ'?'針葉の長さ（m）':'葉の大きさ（m）').show(P.leaves && !bloom);

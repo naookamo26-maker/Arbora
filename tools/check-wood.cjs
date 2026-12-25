@@ -13,7 +13,7 @@ cases.push(...[12,17,42].map(seed=>({species:'ケヤキ',age:36,seed,rootExpose:
   {species:'ケヤキ',age:25,seed:12},
   {species:'ケヤキ',age:28,seed:17,rootSurface:'rock'});
 cases.push(...Object.keys(SPECIES).map(species=>({species,age:species==='マツ'?60:36,breakage:true})));
-cases.push({species:'サクラ',age:50},{species:'マツ',age:60});
+cases.push({species:'サクラ',age:50},{species:'マツ',age:60},{species:'モミジ',age:50});
 cases.push(...[12,17].map(seed=>({species:'マツ',age:60,seed,breakage:true})));
 for(const species of ['サクラ','マツ']) for(const knobby of [0,6])
   cases.push({species,age:60,seed:7,knobby,breakage:true});

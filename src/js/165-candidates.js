@@ -134,7 +134,7 @@ const candidates = (() => {
     const L = d.leaves, ln = L.length / 2;
     if (ln) {
       const sz = Math.max(1.2 * dpr, 0.24 * s), h = sz / 2;
-      g.fillStyle = blooming() ? '#f1c2d2' : P.leafColor; g.globalAlpha = 0.55;
+      g.fillStyle = blooming() ? '#f1c2d2' : leafTone().getStyle(); g.globalAlpha = 0.55;
       for (let i = 0; i < ln; i++) g.fillRect(X(L[i * 2]) - h, Y(L[i * 2 + 1]) - h, sz, sz);
       g.globalAlpha = 1;
     }

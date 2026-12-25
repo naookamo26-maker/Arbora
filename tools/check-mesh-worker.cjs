@@ -8,7 +8,7 @@ const code = fs.readdirSync(dir).filter(n => /^0[1-8]/.test(n)).sort().map(n => 
 const load = () => new Function('THREE', code + '\nreturn {P,derive,generate,buildBranches,woodMaterialGeometry,windRigOf,speciesDefaults,growthFns,leafMatrices,skeletonMatrices};')(require('three'));
 const hash = g => Object.entries(g.attributes).map(([k, a]) => k + a.array.length + ':' + a.array.reduce((s, v, i) => s + v * ((i % 7) + 1), 0).toFixed(3)).join(' ') + ' idx' + g.index.count;
 let ok = true;
-for (const [sp, age] of [['ケヤキ', 25], ['マツ', 30], ['サクラ', 30], ['スギ', 30]]) {
+for (const [sp, age] of [['ケヤキ', 25], ['マツ', 30], ['サクラ', 30], ['スギ', 30], ['モミジ', 30]]) {
   const A = load(), W = load();
   Object.assign(A.P, { species: sp }, A.speciesDefaults(sp), { age });
   const Q = A.derive(A.P), t = A.generate(Q);
@@ -28,7 +28,7 @@ for (const [sp, age] of [['ケヤキ', 25], ['マツ', 30], ['サクラ', 30], [
   const W = new Function('THREE', 'postMessage', 'onmessage', code + moss + fs.readFileSync(path.join(dir, '../worker/mesh.js'), 'utf8') + '\nreturn {onmessage,P,speciesDefaults};')(THREE, m => out.push(structuredClone(m)));
   const ask = data => { out.length = 0; W.onmessage({ data: structuredClone(data) }); const bad = out.find(m => m.error); if (bad) throw Error(bad.error); return out.slice(); };
   const seeds = [3, 9], A = load();
-  for (const [sp, age] of [['サクラ', 20], ['マツ', 25], ['スギ', 20]]) {
+  for (const [sp, age] of [['サクラ', 20], ['マツ', 25], ['スギ', 20], ['モミジ', 20]]) {
     const p = { ...A.P, ...A.speciesDefaults(sp), species: sp, age }, run = age, base = { thumb: true, leaf: true, run };
     const rough = seeds.map(seed => ask({ ...base, id: seed, p: { ...p, seed }, rough: true }));   // 全部を粗く作ってから仕上げる
     seeds.forEach((seed, k) => {

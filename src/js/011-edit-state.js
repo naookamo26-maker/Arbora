@@ -20,13 +20,15 @@ const treeProject = (() => {
     widthScale:[.55,1.65], crownDepth:[.6,1.4], branchDrop:[-1,1],
     trunkThick:[.3,3], trunkBend:[0,3], trunkLean:[0,40], trunkLeanDir:[0,360], knobby:[0,6], barkRelief:[0,2], rootThick:[.2,3],
     rootExpose:[0,3], groundRelief:[0,1], leafAmount:[0,2.5], leafSize:[.02,.6],
-    mossHeight:[.2,4], mossDensity:[0,150]
+    mossHeight:[.2,4], mossDensity:[0,150], autumn:[0,1]
   };
   const flags = ['breakage','blossom','roots','leaves','mossEnabled'];
   const keys = ['species',...Object.keys(limits),...flags];
   // null は「自動（シードにまかせる）」
   const autoKeys=['trunkLean','trunkLeanDir'];
-  const values=()=>Object.fromEntries(keys.map(k=>[k,P[k]]));
+  // 色づきは、紅葉する樹種の木だけが持つ
+  const keysOf=species=>keys.filter(k=>k!=='autumn' || SPECIES[species].autumn!==undefined);
+  const values=()=>Object.fromEntries(keysOf(P.species).map(k=>[k,P[k]]));
   // grown：いまの木の骨組みの控え。あとで成長の計算が変わっても、同じ枝ぶりで開けるように入れる
   function save(grown=grownFor(P)){
     return JSON.stringify({
@@ -108,7 +110,7 @@ const treeProject = (() => {
     check(base && layers.has(base.species) && t?.rootLocked===true);
     const edit={rootEdits:d.edits.roots,trunkProfile:t.profile,trunkPins:t.pins,trunkLocal:t.local,trunkCurve:t.points,trunkCurveRest:t.rest,trunkCurveMode:t.mode,
       useTrunkCurve:t.enabled,limbEdits:limbList(d.edits.limbs),branchAdds:addList(d.edits.adds),branchCuts:cutList(d.edits.cuts),crownEdits:crownList(d.edits.crown),woodSculpt:d.edits.sculpt??null,grown:null};
-    for(const [k,bounds] of Object.entries(limits)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
+    for(const [k,bounds] of Object.entries(limits)) if(keysOf(base.species).includes(k)) check((base[k]===null && autoKeys.includes(k)) || range(base[k],...bounds));
     check(Number.isInteger(base.seed) && Number.isInteger(base.age));
     for(const k of flags) check(typeof base[k]==='boolean');
     check(typeof edit.useTrunkCurve==='boolean');
@@ -144,7 +146,7 @@ const treeProject = (() => {
     const grown=d.skeleton ? grownFromText(d.skeleton) : null;
     // 全項目の検証が終わるまで編集中の木に触れない。
     layers.set(base.species,edit);
-    Object.assign(P,speciesDefaults(base.species),Object.fromEntries(keys.map(k=>[k,base[k]])));
+    Object.assign(P,speciesDefaults(base.species),Object.fromEntries(keysOf(base.species).map(k=>[k,base[k]])));
     if(grown) P.grown=keepGrown(grown,grownKey(P));
   }
   // 戻す・やり直すと自動保存（145-history.js）用：全樹種の編集と、樹形の値をまとめた文字列

@@ -182,7 +182,7 @@ function raiseTree(p, quick){
     steerPineLimbs(tree);   // 主枝の交差を先に解く。後に回すと、寝かせた枝を避けて樹頂の枝まで大きく倒れることがある
     uncurlPineLimbs(tree); openPineLoops(tree); levelPineLimbs(tree,p.age,p.seed); shortenPineLimbs(tree,p.age,p.seed); fillPineGaps(tree,p.age,p.seed); joinPineIslands(tree,p);
   }
-  if(p.species==='マツ'){ easeThickTurns(tree,!!p.sim?.tc); layPinePads(tree,p.age,p.seed); trimLimbArea(tree); supportSettled(tree,80); taperPineStubs(tree); }   // 広げた分だけ細長くなった横枝を太らせる
+  if(p.species==='マツ'){ easeThickTurns(tree,!!p.sim?.tc); layPads(tree,THREE.MathUtils.smoothstep(p.age,8,22),p.seed,PINE_PADS); trimLimbArea(tree); supportSettled(tree,80); taperPineStubs(tree); }   // 広げた分だけ細長くなった横枝を太らせる
   if(p.species==='サクラ' && !p.sim?.tc){
     poiseCherry(tree,p);
     gatherCrown(tree,.7*THREE.MathUtils.smoothstep(p.age,12,35),p.sim?.forkH||0,.5);   // 1本だけ長く飛び出す枝を、樹冠の輪郭の近くまで縮める
@@ -216,6 +216,15 @@ function raiseTree(p, quick){
     gatherCrown(tree,.8*THREE.MathUtils.smoothstep(p.age,20,45),p.sim?.forkH||0,.6);
     if(!p.sim?.tc) unhookLimbs(tree);
     curveTwigs(tree,p);
+  }
+  if(p.species==='モミジ'){
+    if(!p.sim?.tc) drawInCrown(tree,1-.27*THREE.MathUtils.smoothstep(p.age,10,45));
+    if(!p.sim?.tc){
+      gatherCrown(tree,.75*THREE.MathUtils.smoothstep(p.age,10,25),p.sim.forkH,.5);
+      fadeStubs(tree);
+    }
+    easeThickTurns(tree,!!p.sim?.tc,.012,.03);
+    layPads(tree,THREE.MathUtils.smoothstep(p.age,6,18),p.seed,MAPLE_PADS);
   }
   massTwigs(tree,p,src);
   witherLimbs(tree,p);
