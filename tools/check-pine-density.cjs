@@ -91,32 +91,3 @@ console.log('マツ7 地際と枝股',baseFaces,'面、貫通',baseHits);
   assert.ok(limbHits<=35,'主枝の貫通が35組より増えた');
   assert.ok(footHits<=4,'地際の貫通が4組より増えた');   // 残る貫通は HANDOFF.md に記録
 }
-
-// 支持根の共有面は地形からの高さだけを変える。接地線、上端、重複頂点を検査。
-const lift=new Function('THREE',code+'\nreturn liftPineRoots')(THREE);
-function shoulder(maturity,x,z,depth=0){
-  const root={ring:true,last:2,rs:[1,.5,.4],pts:[null,{x:1,y:.125-depth,z:0},{x:2.6,y:.325-depth,z:0}]};
-  const trunk={rs:[1],pineMaturity:maturity};
-  const soil={f:(x,y,z)=>y-.125*x},pos=[],ix=[],blend=new Set();
-  for(let i=0;i<=64;i++){
-    pos.push(x,.125*x+(i-4)/20,z);
-    ix.push(i,i,i);
-  }
-  lift(trunk,soil,pos,ix,0,blend,[root]);
-  const heights=[];
-  for(let i=0;i<=64;i++){
-    assert.equal(pos[3*i],x);
-    assert.equal(pos[3*i+2],z);
-    const h=pos[3*i+1]-.125*x;
-    if(i) assert.ok(h>heights[i-1],'変位で上下が逆転');
-    if(i<=4 || i>=60) assert.ok(Math.abs(h-(i-4)/20)<1e-9);
-    heights.push(h);
-  }
-  return heights[12];
-}
-const high=shoulder(1,2,0);
-assert.ok(high>shoulder(.5,2,0) && high>shoulder(1,0,2));
-assert.ok(high>shoulder(1,2,0,.55));
-assert.ok(high>shoulder(1,4,0) && high<1);
-assert.ok(Math.abs(shoulder(0,2,0)-.4)<1e-9);
-console.log('支持根の方向・接地線・年齢・高さの順序 OK');

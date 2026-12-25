@@ -59,14 +59,9 @@
       faceAreaM2:{p10:q(.1),median:q(.5),p90:q(.9)}};
   }
   function rootStats(){
-    const s=rootSurface(derive(P));
-    // A terrain height field exists for ground only. Do not interpret rock SDF as metres.
-    if(P.rootSurface!=='ground')return {available:false,reason:'not ground'};
     const roots=(tree.mainRoots??[]).map(r=>{
       const points=r.pts.map((v,i)=>{
-        const h=s.height?s.height(v.x,v.z):0, delta=v.y-h;
-        return {position:[v.x,v.y,v.z].map(round),centerAboveM:delta,radiusM:r.rs[i],
-          upperEstimateM:delta+r.rs[i]};
+        return {position:[v.x,v.y,v.z].map(round),centerAboveM:v.y,radiusM:r.rs[i],upperEstimateM:v.y+r.rs[i]};
       });
       const start=Math.max(0,Math.floor((points.length-1)*.75)), tail=points.slice(start);
       const end=tail.at(-1); let low=tail[0].centerAboveM, maxRise=0;
@@ -89,7 +84,7 @@
         tailRiseM:round(maxRise),tailMaxUpperEstimateM:round(Math.max(...tail.map(p=>p.upperEstimateM))),
         lastVisibleEstimate:lastVisible,reEmergenceCount,maxVisiblePitchDeg:round(maxVisiblePitchDeg)};
     });
-    return {available:true,method:'main-root centerline vs terrain, upper estimate = center + radius; not mesh contact',
+    return {available:true,method:'main-root centerline vs base height (y=0), upper estimate = center + radius; not mesh contact',
       roots:roots.sort((a,b)=>b.maxVisiblePitchDeg-a.maxVisiblePitchDeg)};
   }
   function report(){
@@ -229,12 +224,14 @@
     const wide=view==='root-wide'||view==='clay-wide';
     let extent=0;
     if(wide){
-      const surface=rootSurface(derive(P)), pos=trunk.geometry.attributes.position;
+      const pos=trunk.geometry.attributes.position;
       for(let i=0;i<pos.count;i++){
-        const x=pos.getX(i),z=pos.getZ(i), y=pos.getY(i)-(surface.height?surface.height(x,z):surface.groundY??0);
+        const x=pos.getX(i),z=pos.getZ(i), y=pos.getY(i);
         if(y>=0&&y<=Math.max(.8,r*1.5))extent=Math.max(extent,Math.hypot(x,z));
       }
     }
+    // 地面を隠して、土の中へ伸びる根まで見る
+    if(view==='bare') return {position:[Math.cos(angle)*r*22,r*5,Math.sin(angle)*r*22],target:[0,-r*1.2,0],fov:40};
     const d=full?Math.max(h*1.8,tree.width*1.5):wide?Math.max(4,extent*2.9):Math.max(3,r*8.5);
     return {position:[Math.cos(angle)*d,full?h*.44:wide?Math.max(1.5,extent*.65):Math.max(.9,r*2.5),Math.sin(angle)*d],
       target:[0,full?h*.49:wide?Math.max(.5,r):Math.max(.55,r*1.2),0],fov:40};
@@ -244,18 +241,19 @@
     running=true;frame=null;
     try{
       const view=spec.view??'root',angle=spec.angle??.57,width=spec.width??960,height=spec.height??800;
-      if(!['full','wood','root','clay','wire','root-wide','clay-wide'].includes(view)||!Number.isFinite(angle)||
+      if(!['full','wood','root','clay','wire','root-wide','clay-wide','bare'].includes(view)||!Number.isFinite(angle)||
         !Number.isInteger(width)||!Number.isInteger(height)||!valid(width,256,2048)||!valid(height,256,2048))
         throw Error('Invalid view');
       const pose=spec.pose??poseFor(view,angle);
       if(!vec(pose.position)||!vec(pose.target)||!valid(pose.fov,15,100)||
         new THREE.Vector3(...pose.position).distanceTo(new THREE.Vector3(...pose.target))<.01)throw Error('Invalid camera pose');
-      const plain=view==='clay'||view==='clay-wide'||view==='wire';
+      const plain=['clay','clay-wide','bare','wire'].includes(view);
       P.textures=!plain; applyTextures();
       if(!plain) { await Promise.all([...imageBarkPending.values()]); if(mossMesh){await readyMoss(mossMesh.userData.barkStage);syncMossMaterial();} }
       const foliage=view==='full' && (current.params.leaves??true);
       for(const m of leafChunks)m.visible=foliage;
       if(mossMesh)mossMesh.visible=!plain;
+      ground.visible=view!=='bare';
       renderer.setPixelRatio(1); renderer.setSize(width,height,false);
       camera.aspect=width/height; camera.fov=pose.fov;camera.updateProjectionMatrix();
       controls.target.set(...pose.target);camera.position.set(...pose.position);camera.lookAt(controls.target);

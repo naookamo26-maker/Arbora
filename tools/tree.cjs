@@ -5,7 +5,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const {execFileSync} = require('node:child_process'), {pathToFileURL} = require('node:url'), {parseArgs} = require('node:util');
 const {launch} = require('./qa-browser.cjs');
 const REPO = path.join(__dirname, '..'), DIST = path.join(REPO, 'dist');
-const VIEWS = ['full', 'wood', 'root', 'root-wide', 'clay', 'clay-wide', 'wire'];
+const VIEWS = ['full', 'wood', 'root', 'root-wide', 'clay', 'clay-wide', 'bare', 'wire'];
 const USAGE = `使い方: node tools/tree.cjs <命令> <樹種,..|all> [条件]
 
   info                     樹種の標準、変えられる値と範囲、手の編集の項目
@@ -339,7 +339,7 @@ const frameSize = (requested, columns) => {
         const shot = await arboraQA.capture(view);
         return arboraQA.inspect(shot.captureId, ...at);
       }, {view: {...shots[0], ...size}, at: [Math.min(959, Math.floor(x * 960)), Math.min(799, Math.floor(y * 800))]});
-      const keep = ['part', 'source', 'id', 'startNode', 'node', 'parent', 'order', 'forkDepth', 'startRadiusM', 'position', 'aboveGroundM'];
+      const keep = ['part', 'source', 'id', 'startNode', 'node', 'parent', 'order', 'forkDepth', 'startRadiusM', 'position', 'aboveBaseM'];
       console.log(hit.hit ? JSON.stringify(Object.fromEntries(keep.filter(k => hit[k] != null).map(k => [k, hit[k]]))) : '何もない（空）');
     } else {
       for (const [i, text] of (await runCases(browser, file, cases, jobs, async (page, c) => { await generate(page, specOf(c), false); return page.evaluate(() => arboraQA.save()); })).entries()) {

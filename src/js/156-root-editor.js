@@ -5,7 +5,7 @@
 const rootEditor=(()=>{
   const panel=UIKit.el('div'), name=UIKit.el('p',{className:'target'});
   rootEditUI.append(panel); panel.append(name);
-  const defaults={angle:0,length:100,bend:0,thickness:100,lift:0,burial:0}, state={...defaults};
+  const defaults={angle:0,length:100,bend:0,thickness:100,lift:0,dive:0}, state={...defaults};
   const LIMIT={angle:30,length:[70,170],bend:25,lift:100};
   const clamp=THREE.MathUtils.clamp;
   // live：今の骨格（157）。draft：編集を渡すと根元の面と主根を返す関数。now：いま見せている結果
@@ -15,7 +15,6 @@ const rootEditor=(()=>{
   const plain=e=>Object.keys(defaults).every(k=>(e[k]??0)===defaults[k]);
   function withEdit(from,values){
     const edit={seed:P.seed,slot,...defaults,...from.find(mine),...values}, rest=from.filter(e=>!mine(e));
-    if(!edit.burial) delete edit.burial;
     return plain(edit) ? rest : [...rest,edit];
   }
   function commit(){ tcShow(); schedule(false); sync(); }
@@ -30,19 +29,19 @@ const rootEditor=(()=>{
     const put=x=>{
       from??=P.rootEdits;
       if(from.length>=256 && !from.some(mine)) return;
-      P.rootEdits=withEdit(from,{[key]:key==='burial' && x ? Math.max(1.5,x) : x});
+      P.rootEdits=withEdit(from,{[key]:x});
     };
     ctls.push(UIKit.slider(parent,state,key,{min,max,step,label,def:()=>defaults[key],
       onDrag:x=>{ if(x===null){ if(from) treePreview.end(false); from=null; return; } if(draft){ put(x); show(true); } },
       onChange:x=>{ put(x); from=null; show(); commit(); }}));
   }
   slider(panel,'thickness','太さ（%）',70,140);
-  slider(panel,'lift','地面からの盛り上がり',-LIMIT.lift,LIMIT.lift);
+  slider(panel,'lift','盛り上がり',-LIMIT.lift,LIMIT.lift);
+  slider(panel,'dive','潜り方（°）',-15,30);
   const more=UIKit.el('details'); more.append(UIKit.el('summary',{textContent:'数値で調整'})); panel.append(more);
   slider(more,'angle','向き（°）',-LIMIT.angle,LIMIT.angle);
   slider(more,'length','長さ（%）',...LIMIT.length);
   slider(more,'bend','曲がり（°）',-LIMIT.bend,LIMIT.bend);
-  slider(more,'burial','潜る距離（幹半径倍、0は自動）',0,7,.1);
   const note=UIKit.el('p',{className:'hint'}); panel.append(note);
   UIKit.button(panel,'上から見る',actions.top);
   UIKit.button(panel,'斜めから見る',actions.side);
@@ -57,15 +56,15 @@ const rootEditor=(()=>{
   dots.renderOrder=999; lines.renderOrder=998; dots.frustumCulled=lines.frustumCulled=false;
   markers.add(lines,dots);
   const color=new THREE.Color(), attr=a=>new THREE.BufferAttribute(new Float32Array(a),3);
-  // 主根の、土に入る手前の点と、その途中の点
+  // 主根の、背が根元の高さより下へ隠れる手前の点と、その途中の点
   function ends(root){
-    const R=live.tree.rad[0], height=rootSurface(P).height, away=root.pts.map(v=>Math.hypot(v.x,v.z)/R);
+    const R=live.tree.rad[0], away=root.pts.map(v=>Math.hypot(v.x,v.z)/R);
     let tip=root.handle;
-    for(let i=root.handle;i<root.pts.length && away[i]<6.5;i++) if(root.pts[i].y+root.rs[i]*.6>(height?.(root.pts[i].x,root.pts[i].z)??0) || away[i]<3) tip=i;
+    for(let i=root.handle;i<root.pts.length && away[i]<6.5;i++) if(root.pts[i].y+root.rs[i]*.6>0 || away[i]<3) tip=i;
     let mid=root.handle, first=Math.min(root.handle,Math.max(1,away.findIndex(d=>d>1.35)));
     while(mid<tip-1 && away[mid]<1+.5*away[tip]) mid++;
-    // 根の背の高さ。幹の近くは根元の面、先は根の太さから求める（下げ方は 087 の rootDisplayPaths と同じ）
-    const back=(v,r,d)=>d<1.9 ? reliefHeight(now.base,R,v.x,v.z) : Math.min(v.y+r,(height?.(v.x,v.z)??0)+.8*R/(1+.55*Math.max(0,d-1.65))+.16*r);
+    // 根の背の高さ。幹の近くは根元の面、先は根の太さから求める
+    const back=(v,r,d)=>d<1.9 ? reliefHeight(now.base,R,v.x,v.z) : v.y+r;
     const on=i=>root.pts[i].clone().setY(back(root.pts[i],root.rs[i],away[i])+.02);
     return { tip:on(tip), mid:on(mid), path:root.pts.slice(first,tip+1).map((_,i)=>on(i+first)) };
   }
@@ -137,7 +136,7 @@ const rootEditor=(()=>{
     if(!pick) return;
     e.stopImmediatePropagation(); e.preventDefault(); slot=pick.id; draw(); text();
     if(P.rootEdits.length>=256 && !selected()){ UIKit.tell('根の編集の保存上限に達しました'); return; }
-    // 先の点は地面に沿って、途中の点は画面に沿って動かす
+    // 先の点は水平に、途中の点は画面に沿って動かす
     const normal=pick.kind==='tip' ? new THREE.Vector3(0,1,0) : camera.getWorldDirection(new THREE.Vector3());
     const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,pick.at), start=hitAt(e,plane);
     if(!start) return;
@@ -161,7 +160,7 @@ const rootEditor=(()=>{
     else {
       // 途中を横へ引くと、先の位置を保ったまま、そこだけがふくらむ
       const angle=round(edit.angle+turn,LIMIT.angle);
-      values={angle,bend:round(edit.bend-(angle-edit.angle),LIMIT.bend),lift:round(edit.lift+(v.y-at.y)/(.002*live.tree.rad[0]),LIMIT.lift)};
+      values={angle,bend:round(edit.bend-(angle-edit.angle),LIMIT.bend),lift:round(edit.lift+(v.y-at.y)/(.004*live.tree.rad[0]),LIMIT.lift)};
     }
     P.rootEdits=withEdit(from,values);
     show(true);

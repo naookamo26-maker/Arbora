@@ -101,8 +101,8 @@ async function rebuild(){
   let w = 0; for (let i = 0; i < tree.n; i++) w = Math.max(w, Math.abs(tree.px[i]), Math.abs(tree.pz[i]));
   w = w * 2 + P.leafSize * 2; tree.width = w; fitShadow(top, w); backdrop.apply();
   placePerson(tree);
-  syncSurfaceScene(Q);   // 地面・岩の表示（055-roots.js）
-  petals.reset(leaves, rootSurface(Q));   // 桜の花びら（175-petals.js）
+  syncGround(Q);   // 地面の表示（091-ground.js）
+  petals.reset(leaves);   // 桜の花びら（175-petals.js）
   const span=a=>a.reduce((s,x)=>Math.max(s,x),-Infinity)-a.reduce((s,x)=>Math.min(s,x),Infinity);
   const crownWidth=Math.max(span(tree.px),span(tree.pz));
   // 樹木のみ。葉と花はインスタンス数を掛け、影・地面・人型は含めない。

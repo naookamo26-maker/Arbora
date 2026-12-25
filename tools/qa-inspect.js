@@ -19,16 +19,6 @@ function tag(i){
   const v=i>=t.length/2 ? j?.seamSources?.[i-t.length/2] : i;
   return {owner:t[2*v]||0,row:t[2*v+1]??-1};
 }
-// Interpolate the actual two PlaneGeometry triangles per cell, including relief.
-function soil(x,z){
-  const g=ground.geometry, n=g.parameters.widthSegments, p=g.attributes.position;
-  if(Math.max(Math.abs(x),Math.abs(z))>=8) return ground.position.y;
-  const u=(x+8)*n/16,v=(z+8)*n/16,a=Math.floor(u),b=Math.floor(v);
-  const i=b*(n+1)+a, sx=u-a, sz=v-b;
-  const A=p.getY(i),B=p.getY(i+n+1),C=p.getY(i+n+2),D=p.getY(i+1);
-  return ground.position.y+(sx+sz<=1 ? A*(1-sx-sz)+D*sx+B*sz :
-    C*(sx+sz-1)+D*(1-sz)+B*(1-sx));
-}
 function rootRows(){
   if(contacts) return contacts;
   const g=trunk.geometry, p=g.attributes.position, t=g.userData.qaTags;
@@ -37,7 +27,7 @@ function rootRows(){
     const id=-t[i*2]-1,k=t[i*2+1];
     if(id<0||k<0) continue;
     const r=roots.get(id), row=r.rows[k]??={k,n:0,min:Infinity,max:-Infinity,sum:V()};
-    const v=V().fromBufferAttribute(p,i), h=v.y-soil(v.x,v.z);
+    const v=V().fromBufferAttribute(p,i), h=v.y;
     if(h<row.min){row.min=h;row.bottom=xyz(v);}
     if(h>row.max){row.max=h;row.top=xyz(v);}
     row.sum.add(v);
@@ -83,7 +73,7 @@ function provenance(hit){
         parent:tree.par[node],order:tree.order?.[node]??null,forkDepth:forkDepth(node),startRadiusM:round(tree.rad[node]),vertices};
     }
     const id=-owner-1,r=trunk.geometry.userData.qaRoots.find(q=>q.id===id);
-    const rows=P.rootSurface==='ground'?rootRows().get(id):null;
+    const rows=rootRows().get(id);
     return {part:r.main?'mainRoot':r.depth?'sideRoot':'deepRoot',source:'root',id,
       parent:r.parent,depth:r.depth,vertices,contact:rows?.summary,
       sections:[...new Set(vertices.map(v=>v.row))].map(k=>rows?.rows[k]).filter(Boolean)
@@ -118,7 +108,7 @@ function inspect(captureId,x,y){
   const tri=new THREE.Triangle(...points);
   return {...result,hit:true,position:xyz(h.point),normal:xyz(tri.getNormal(V())),uv:h.uv&&xyz(h.uv),
     face:h.faceIndex,areaM2:tri.getArea(),materialSlot:slot,material:materialInfo(mat),
-    aboveGroundM:P.rootSurface==='ground'?round(h.point.y-soil(h.point.x,h.point.z)):null,
+    aboveBaseM:round(h.point.y),
     ...provenance(h)};
 }
 // Each meter documents its domain. Do not turn heuristics into a pass/fail gate.
@@ -158,9 +148,8 @@ function structure(){
       meshConnectivity:connectivity()}};
 }
 function roots(){
-  if(P.rootSurface!=='ground')return {unavailable:'non-ground'};
   const rows=Array.from(rootRows().values(),r=>r.summary);
-  return {method:'complete original rings vs triangulated ground; run length is sampled',
+  return {method:'complete original rings vs base height (y=0); run length is sampled',
     total:rows.length,withSamples:rows.filter(r=>r.complete).length,
     mains:rows.filter(r=>r.main),otherExposed:rows.filter(r=>!r.main&&r.lastExposed)
       .sort((a,b)=>b.highestBottom.bottomM-a.highestBottom.bottomM).slice(0,20)};

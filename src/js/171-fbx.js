@@ -319,7 +319,7 @@ async function fbxTextures(mat,tint,rows){
     '標準（全身が見える木）':{lods:false,level:3,amount:1,far:false},
     '遠景（並木や林の奥）':{lods:false,level:4,amount:1,far:true},
     'ゲーム用（LODとインポスターをまとめて）':{lods:true,level:3,amount:1,far:false}};
-  const choice={preset:'標準（全身が見える木）',...PRESETS['標準（全身が見える木）'],depth:0.3};
+  const choice={preset:'標準（全身が見える木）',...PRESETS['標準（全身が見える木）'],depth:1};
   let tooMany=false;
   async function choose(){
     const body=K.el('div'), counts=K.el('p',{className:'hint'}), steps=K.el('table',{className:'lodsteps'}), bloom=P.species==='サクラ' && P.blossom;
