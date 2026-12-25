@@ -23,7 +23,7 @@ function canopyTones(leaves){
 // 選んだ小枝（133 の pickSprigs）を、1つのメッシュとして書き出せる形にする
 function exportCanopy(leaves, pick, tones){
   if (!pick.ids.length) return null;
-  return { isInstancedMesh: true, count: pick.ids.length, geometry: sprigLod(leaves.geometry, pick.level), getMatrixAt: (i, m) => sprigMatrix(leaves, pick, i, m),
+  return { isInstancedMesh: true, count: pick.ids.length, geometry: pickShape(leaves, pick), cards: !!pick.rows, getMatrixAt: (i, m) => sprigMatrix(leaves, pick, i, m),
     ...(tones && { tones: Uint8Array.from(pick.ids, i => tones.of[i]), toneColors: tones.colors }) };
 }
 const exportWood = (geo, depth) => depth < Infinity ? pickWood(geo, woodAbove(geo, depth)) : geo;
@@ -40,7 +40,8 @@ async function exportParts({ level, amount = 1, far = false, depth }){
 async function exportLods({ depth }, progress = () => {}){
   const about = trunk, list = lodSettings.steps(), leaves = P.leaves ? finishedLeaves() : null, tones = leaves && canopyTones(leaves), foliage = P.species === 'サクラ' && P.blossom ? 'Blossoms' : 'Leaves';
   progress('LODモデルを作っています'); const woods = await lodWood.get();
-  progress('LODモデルを作っています'); const card = woods && list.at(-1).card && await impostor.get(true);
+  progress('LODモデルを作っています'); if (list.some(s => s.leaf)) await leafCards.get();
+  const card = woods && list.at(-1).card && await impostor.get(true);
   if (!woods || card === null || about !== trunk) throw Error('木が作り直されました。もう一度書き出してください。');
   return list.map((step, i) => {
     const parts = [];
@@ -48,7 +49,7 @@ async function exportLods({ depth }, progress = () => {}){
     else {
       parts.push({ source: { geometry: step.tris ? woods.steps[i] : exportWood(trunk.geometry, depth) }, mats: [...FBX_BARKS, ...FBX_MOSS] });
       if (!step.tris && mossMesh) parts.push({ source: { geometry: mossMesh.geometry }, mats: FBX_MOSS });
-      const canopy = leaves && exportCanopy(leaves, step.tris ? sprigsFor(leaves, step) : pickSprigs(leaves, lodSettings.value.shape, 1), tones);
+      const canopy = leaves && exportCanopy(leaves, stepSprigs(leaves, step), tones);
       if (canopy) parts.push({ source: canopy, mats: [foliage] });
     }
     return { name: step.name, screen: step.screen, from: step.from, parts, triangles: countParts(parts) };

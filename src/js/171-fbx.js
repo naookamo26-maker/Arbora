@@ -6,7 +6,7 @@
 // options.lods = [{parts:[{source, mats:[材質の名前]}], screen}] を渡す。段ごとに全部の部品を1つのメッシュ（Arbora_LOD0…）にし、
 // LodGroup の下に並べる（Unity は名前の末尾で、Unreal Engine は LodGroup と1段1メッシュの決まりで、段を見分ける）。
 // options.textures = {Bark:{BaseColor,Normal,Roughness,AO}, Leaves:{…}} の PNG（Uint8Array）は
-// 一般的な PBR の1枚ずつの構成で Video の Content に埋め込み、Texture をマテリアルのプロパティへつなぐ。
+// （cutout:true があれば、BaseColor の A で切り抜く）一般的な PBR の1枚ずつの構成で Video の Content に埋め込み、Texture をマテリアルのプロパティへつなぐ。
 const FBX_BARKS=['Bark','BarkMature','BarkSmooth','BarkYoung'], FBX_MOSS=['MossTrace','MossLight','MossMid','MossFull','MossBlades'];
 async function treeFBX(wood,canopy,options,progress=()=>{}){
   const encoder=new TextEncoder(), bytes=s=>encoder.encode(s);
@@ -86,6 +86,9 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   node('RootNode',id(0));group();close();
   node('References');
 
+  // PBR の各マップをつなぐ FBX のプロパティ。粗さは Blender などと同じく ShininessExponent に置く。
+  // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。
+  const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion'};
   // 材質は、樹皮の4段階、苔の濃さの4段階と毛、葉・花、インポスター。使う分だけ作る。
   const slots=g=>g.groups?.length ? [...new Set(g.groups.map(x=>x.materialIndex))].sort() : [0];
   const foliage=options.bloom?'Blossoms':'Leaves', textures=options.textures||{}, moss=options.moss;
@@ -97,7 +100,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   const imagesOf=name=>textures[name===foliage ? 'Leaves' : name]||{};
   const colorOf=name=>FBX_BARKS.includes(name) ? options.barkColor : name==='Leaves' ? options.leafColor : name==='Blossoms' ? '#ffe0ea' : '#ffffff';
   const sets=models.length, grouped=options.lods ? 1 : 0;
-  const maps=used.reduce((n,name)=>n+Object.values(imagesOf(name)).filter(Boolean).length,0);
+  const maps=used.reduce((n,name)=>n+Object.entries(imagesOf(name)).filter(([k,png])=>png && SLOTS[k]).length,0);
   close=begin('Definitions');node('Version',100);
   const mats=used.length;
   node('Count',1+sets*2+grouped*2+mats+maps*2);
@@ -205,14 +208,11 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     property('Shininess','double',double(2));
     property('ShininessExponent','double',double(2));
     property('AmbientOcclusion','double',double(1));p();done();
-    for(const [map,png] of Object.entries(imagesOf(name))) if(png) texture(name+'_'+map,png,key,SLOTS[map]);
+    for(const [map,png] of Object.entries(imagesOf(name))) if(png && SLOTS[map]) texture(name+'_'+map,png,key,SLOTS[map],map==='BaseColor' && imagesOf(name).cutout);
     return key;
   }
-  // PBR の各マップをつなぐ FBX のプロパティ。粗さは Blender などと同じく ShininessExponent に置く。
-  // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。
-  const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion'};
   // 埋め込み画像（Video）と、それをマテリアルに貼る Texture。Maya は FBX と同じ場所の .fbm フォルダへ取り出す。
-  function texture(name,png,parent,slot){
+  function texture(name,png,parent,slot,cutout){
     const file='Arbora_'+name+'.png', video=++serial, key=++serial;
     let done=begin('Video',id(video),label(name,'Video'),'Clip');
     node('Type','Clip');
@@ -223,8 +223,9 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     p=begin('Properties70');property('UseMaterial','bool',1);p();
     node('Media',label(name,'Video'));node('FileName',file);node('RelativeFilename',file);
     node('ModelUVTranslation',double(0),double(0));node('ModelUVScaling',double(1),double(1));
-    node('Texture_Alpha_Source','None');node('Cropping',0,0,0,0);done();
+    node('Texture_Alpha_Source',cutout?'Alpha_Black':'None');node('Cropping',0,0,0,0);done();
     links.push([video,key]);ties.push([key,parent,slot]);
+    if(cutout) ties.push([key,parent,'TransparentColor']);   // Blender は、これで A を不透明度につなぐ
   }
   let root=0;
   if(grouped){
@@ -404,7 +405,7 @@ async function fbxTextures(mat,tint,rows){
         const key=m==='Blossoms' ? 'Leaves' : m;
         if(key in textures) continue;
         const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
-        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],white) : m==='Impostor' ? null
+        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],white) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(new THREE.Color(P.leafColor)),cutout:true}
           : await fbxTextures(leafMat,new THREE.Color(source.toneColors || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),source.toneColors);
       }
       let data=await treeFBX(parts?.wood,parts?.canopy,{

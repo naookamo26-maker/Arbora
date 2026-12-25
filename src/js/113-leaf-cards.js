@@ -1,0 +1,155 @@
+/* ---------- 葉のカード ----------
+   LOD で使う、軽い葉。いちばん細かい小枝（110 の0段目）を正面から写した画像を、輪郭に沿って切った2〜12面の板に貼り、画像の透明な所を切り抜く。
+   面の数は大きく減るが、切り抜く所も GPU が計算するので、板の中の透明な所はなるべく形の側で落とす。
+   画像は木の小枝から自動で写すので、葉の形や画像を変えれば一緒に変わる。色は画面の葉と同じく、あとから掛ける。
+   どの樹種で使うか（leafCardsFit）と、面の数の決め方（LEAF_STYLES）は 132 にある */
+// 画像の1辺、写すときの倍率、切り抜きのしきい値、縮めた画像を選ぶときのずらし（標準の縮め方では葉のすき間が埋まり、小枝が1枚の大きな葉に見えるので、細かいほうを使う）
+const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5 };
+const leafCards = (() => {
+  const made = new Map(), jobs = new Map();
+  // 画面の葉（100 の applyTextures）と同じ画像を、光を当てずに写す。mode：0 色、1 向き、2 奥行き、3 粗さ
+  const camera_ = new THREE.OrthographicCamera(), copier = () => new THREE.ShaderMaterial({ side: THREE.DoubleSide,
+    uniforms: { map: { value: null }, bump: { value: null }, rough: { value: null }, bumpScale: { value: 1 }, mode: { value: 0 }, low: { value: 0 }, deep: { value: 1 } },
+    vertexShader: 'varying vec2 vU; varying vec3 vN, vP; void main(){ vU = uv; vN = normal; vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vU; varying vec3 vN, vP; uniform sampler2D map, bump, rough; uniform float bumpScale, mode, low, deep;
+      void main(){
+        vec3 c;
+        if (mode < 0.5) { c = texture2D(map, vU).rgb; c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+        else if (mode < 1.5) {
+          vec3 n = normalize(vN), p = dFdx(vP), q = dFdy(vP), a = cross(q, n), b = cross(n, p); vec2 s = dFdx(vU), t = dFdy(vU);
+          vec3 T = a * s.x + b * t.x, B = a * s.y + b * t.y; float k = max(dot(T, T), dot(B, B));
+          vec3 d = texture2D(bump, vU).xyz * 2.0 - 1.0; d.xy *= bumpScale;
+          if (k > 0.0) n = normalize(mat3(T * inversesqrt(k), B * inversesqrt(k), n) * d);
+          c = (n.z < 0.0 ? -n : n) * 0.5 + 0.5;
+        } else c = mode < 2.5 ? vec3((vP.z - low) / deep) : vec3(texture2D(rough, vU).g);
+        gl_FragColor = vec4(c, 1.0);
+      }` });
+  const range = (a, k) => { let lo = Infinity, hi = -Infinity; for (let i = k; i < a.length; i += 3) { lo = Math.min(lo, a[i]); hi = Math.max(hi, a[i]); } return [lo, hi]; };
+  function shoot(look){
+    const { size, over } = LEAF_CARD, N = size * over, g = sprigLod(speciesLeafGeo(), 0), at = g.attributes.position.array;
+    const [x0, x1] = range(at, 0), [y0, y1] = range(at, 1), [z0, z1] = range(at, 2), side = Math.max(x1 - x0, y1 - y0) * 1.02, left = (x0 + x1 - side) / 2, low = (y0 + y1 - side) / 2;
+    const mat = copier(), stage = new THREE.Scene(), mesh = new THREE.Mesh(g, mat), target = new THREE.WebGLRenderTarget(N, N, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    mesh.frustumCulled = false; stage.add(mesh);
+    for (const [k, v] of Object.entries({ map: look.map, bump: look.normalMap, rough: look.roughnessMap, bumpScale: look.bump, low: z0, deep: z1 - z0 })) mat.uniforms[k].value = v;
+    Object.assign(camera_, { left, right: left + side, top: low + side, bottom: low, near: .1, far: z1 - z0 + 2 }); camera_.position.set(0, 0, z1 + 1); camera_.updateProjectionMatrix(); camera_.updateMatrixWorld();
+    const shots = quietly(target, () => [0, 1, 2, 3].map(mode => {
+      mat.uniforms.mode.value = mode; renderer.clear(); renderer.render(stage, camera_);
+      const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(target, 0, 0, N, N, px); return px;
+    }));
+    target.dispose(); mat.dispose(); g.dispose();
+    const [color, normal, depth, rough] = shots.map((px, i) => shrinkCells(px, shots[0], N, N, over, !i));
+    for (const px of [normal, depth, rough]) { bleed(px, color, size, size, 3); for (let i = 3; i < px.length; i += 4) px[i] = 255; }
+    bleed(color, color, size, size, 3);
+    return { color, normal, depth, rough, left, low, side, z0, z1 };
+  }
+  // ほかの描画の状態を変えずに、target へ描く
+  function quietly(target, draw){
+    const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha(), auto = renderer.autoClear, shadow = renderer.shadowMap.needsUpdate;
+    renderer.setClearColor(0, 0); renderer.autoClear = false; renderer.shadowMap.needsUpdate = false; renderer.setRenderTarget(target);
+    try { return draw(); } finally { renderer.setRenderTarget(null); renderer.setClearColor(color, alpha); renderer.autoClear = auto; renderer.shadowMap.needsUpdate = shadow; }
+  }
+  // 縮めた画像（ミップマップ）。cut なら、縮めても切り抜いた後の広さが変わらないよう A を直す（遠くで葉がやせるのを防ぐ）
+  function texture(px, { srgb = false, cut = false } = {}){
+    const { size } = LEAF_CARD, list = [{ data: px, width: size, height: size }]; let want = 0;
+    if (cut) { for (let i = 3; i < px.length; i += 4) want += px[i] > 127; want /= size * size; }
+    for (let from = px, n = size; n > 1; n /= 2) {
+      const h = n / 2, to = new Uint8Array(h * h * 4), many = new Uint32Array(256);
+      for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) {
+        const o = 4 * (y * h + x), q = [0, 4, 4 * n, 4 * n + 4].map(d => 4 * (2 * y * n + 2 * x) + d); let w = 0;
+        for (const p of q) w += cut ? from[p+3] + 1 : 1;
+        for (let c = 0; c < 3; c++) { let s = 0; for (const p of q) s += from[p+c] * (cut ? from[p+3] + 1 : 1); to[o+c] = s / w; }
+        many[to[o+3] = (from[q[0]+3] + from[q[1]+3] + from[q[2]+3] + from[q[3]+3]) / 4]++;
+      }
+      from = to; let data = to;
+      if (cut) {
+        let t = 255, sum = many[255]; while (t > 1 && sum < want * h * h) sum += many[--t];
+        data = to.slice(); for (let i = 3; i < data.length; i += 4) data[i] = Math.min(255, data[i] * 127.5 / t);
+      }
+      list.push({ data, width: h, height: h });
+    }
+    const t = new THREE.DataTexture(px, size, size); t.mipmaps = list; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+  }
+  /* 葉の写っている所を、rows 段の帯で囲む（1段が三角形2枚）。角は、近くの葉の奥行きの平均に合わせ、小枝の垂れに沿わせる。
+     share：帯の中で葉が占める割合 */
+  function cutOut({ color, depth, left, low, side, z0, z1 }, rows){
+    const n = LEAF_CARD.size, L = new Float32Array(n).fill(n), R = new Float32Array(n).fill(-1); let y0 = n, y1 = 0, solid = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (color[4*(y*n+x)+3] > 40) { L[y] = Math.min(L[y], x - 1); R[y] = x + 2; y0 = Math.min(y0, y); y1 = y + 1; solid += color[4*(y*n+x)+3] > 127; }
+    // 段の境目の高さを少しずつ動かし、いちばん狭く囲める所を選ぶ
+    const fit = Y => {
+      const l = Y.map(y => { const v = Math.min(y1 - 1, Math.floor(y)); return R[v] < 0 ? n / 2 : L[v]; }), r = Y.map(y => { const v = Math.min(y1 - 1, Math.floor(y)); return R[v] < 0 ? n / 2 : R[v]; });
+      for (let turn = 0; turn < 40; turn++) for (let i = 0; i < rows; i++) for (let y = Math.floor(Y[i]); y < Math.min(y1, Y[i+1]); y++) {
+        if (R[y] < 0) continue;
+        const t = Math.min(1, Math.max(0, (y + .5 - Y[i]) / (Y[i+1] - Y[i]))), s = 1 - t, k = s * s + t * t, a = l[i] * s + l[i+1] * t - L[y], b = R[y] - r[i] * s - r[i+1] * t;
+        if (a > 0) { l[i] -= a * s / k; l[i+1] -= a * t / k; }
+        if (b > 0) { r[i] += b * s / k; r[i+1] += b * t / k; }
+      }
+      let area = 0; for (let i = 0; i < rows; i++) area += (r[i] - l[i] + r[i+1] - l[i+1]) / 2 * (Y[i+1] - Y[i]);
+      return { Y, l, r, area };
+    };
+    let best = fit(Array.from({ length: rows + 1 }, (_, i) => y0 + (y1 - y0) * i / rows));
+    for (let step = (y1 - y0) / rows / 3; step > n / 100; step /= 2) for (let i = 1; i < rows; i++) for (const d of [-step, step]) {
+      const Y = best.Y.slice(); Y[i] += d; if (Y[i] - Y[i-1] < n / 50 || Y[i+1] - Y[i] < n / 50) continue;
+      const next = fit(Y); if (next.area < best.area) best = next;
+    }
+    const height = (x, y) => {
+      let s = 0, w = 0; const wide = n / 5;
+      for (let v = Math.max(0, Math.floor(y - wide)); v < Math.min(n, y + wide); v += 8) for (let u = Math.max(0, Math.floor(x - wide)); u < Math.min(n, x + wide); u += 8) {
+        const o = 4 * (v * n + u); if (color[o+3] < 128) continue;
+        const k = Math.exp(-3 * ((u - x) ** 2 + (v - y) ** 2) / wide ** 2); s += k * depth[o]; w += k;
+      }
+      return z0 + (z1 - z0) * (w ? s / w / 255 : .5);
+    };
+    const { Y, l, r, area } = best, pos = [], nor = [], uv = [], index = [];
+    Y.forEach((y, i) => { for (const x of [l[i], r[i]]) { pos.push(left + x / n * side, low + y / n * side, height(x, y)); nor.push(0, 0, 1); uv.push(x / n, y / n); } if (i < rows) index.push(2*i, 2*i+1, 2*i+2, 2*i+2, 2*i+1, 2*i+3); });
+    const flat = new THREE.BufferGeometry(); flat.setIndex(index);
+    for (const [k, a, s] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]]) flat.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
+    flat.computeVertexNormals();
+    const g = flat.toNonIndexed(); g.userData = { share: solid / area }; return g;   // 書き出し（171）は小枝を番号なしの形で受け取る
+  }
+  async function build(species){
+    const { files, bump, gloss } = { files: [BARK2_OF[species] + '-leaf.jpg', BARK2_OF[species] + '-leaf-normal.png', BARK2_OF[species] + '-leaf-rough.jpg'], bump: .8, gloss: species === 'サクラ' ? .8 : 1 };
+    const [map, normalMap, roughnessMap] = files.map((f, i) => surfaceTexture(f, !i));
+    if ((await Promise.all([map, normalMap, roughnessMap].map(t => t.userData.ready))).includes(false)) throw Error('葉の画像を読み込めませんでした');
+    if (P.species !== species) return null;
+    const pictures = shoot({ map, normalMap, roughnessMap, bump }); await breathe();
+    const look = { map: texture(pictures.color, { srgb: true, cut: true }), normalMap: texture(pictures.normal), roughnessMap: texture(pictures.rough), alphaTest: LEAF_CARD.cut };
+    // 縁は、画素の中の写る割合（alphaToCoverage）でなめらかにする（134 のインポスターと同じ）
+    const material = windPatch(new THREE.MeshStandardMaterial({ ...look, roughness: gloss, side: THREE.DoubleSide, alphaToCoverage: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), true, true);
+    const wind = material.onBeforeCompile, key = material.customProgramCacheKey;
+    material.onBeforeCompile = (sh, r) => { wind(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, ' + LEAF_CARD.bias.toFixed(2) + ');'); };
+    material.customProgramCacheKey = () => key() + '-card';
+    material.color = leafMat.color;   // 「テクスチャ」の切り替えと葉の色を、画面の葉と同じにする
+    const shadow = windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, map: look.map, alphaTest: LEAF_CARD.cut }), true), shapes = new Map();
+    return { pictures, material, shadow, gloss, shape(rows){ if (!shapes.has(rows)) shapes.set(rows, cutOut(pictures, rows)); return shapes.get(rows); } };
+  }
+  /* 葉が写る所を、平均で何回描くか。pick は 133 で選んだ小枝。切り抜いて捨てる画素も数える。向きは正面で、木の全体が入る大きさ */
+  function overlap(leaves, pick){
+    const n = 512, mesh = sprigMesh(leaves, pick, null), old = mesh.material, px = new Uint8Array(n * n * 4), target = new THREE.WebGLRenderTarget(n, n), stage = new THREE.Scene(); stage.add(mesh);
+    const paint = extra => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1 / 255, 1 / 255, 1 / 255), side: THREE.DoubleSide, toneMapped: false, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, ...extra });
+    mesh.instanceColor = null; mesh.computeBoundingSphere(); const { center: c, radius: r } = mesh.boundingSphere;
+    Object.assign(camera_, { left: -r, right: r, top: r, bottom: -r, near: .1, far: 2 * r + 2 }); camera_.position.set(c.x, c.y, c.z + r + 1); camera_.updateProjectionMatrix(); camera_.updateMatrixWorld();
+    const all = paint(), seen = paint(pick.rows ? { map: old.map, alphaTest: LEAF_CARD.cut } : {});
+    if (pick.rows) seen.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor = vec4(1.0);'); };
+    const count = m => { mesh.material = m; renderer.clear(); renderer.render(stage, camera_); renderer.readRenderTargetPixels(target, 0, 0, n, n, px); let sum = 0, on = 0; for (let i = 0; i < px.length; i += 4) { sum += px[i]; on += px[i] > 0; } return [sum, on]; };
+    const value = quietly(target, () => { const [sum, on] = count(all), kept = pick.rows ? count(seen)[1] : on; return kept ? sum / kept : 0; });
+    all.dispose(); seen.dispose(); target.dispose(); mesh.geometry.dispose(); mesh.dispose(); return value;
+  }
+  return {
+    get ready(){ return made.get(P.species) ?? null; },
+    get(){
+      const species = P.species;
+      if (made.has(species)) return Promise.resolve(made.get(species));
+      if (!jobs.has(species)) jobs.set(species, build(species).then(v => { if (v) made.set(species, v); return v; }).finally(() => jobs.delete(species)));
+      return jobs.get(species);
+    },
+    overlap,
+    // FBX に入れる画像。tint は葉の色
+    async files(tint){
+      const { pictures: { color, normal, rough }, gloss } = await this.get(), size = LEAF_CARD.size, c = new THREE.Color(), px = color.slice();
+      for (let i = 0; i < px.length; i += 4) { c.setRGB(px[i] / 255, px[i+1] / 255, px[i+2] / 255, THREE.SRGBColorSpace).multiply(tint).convertLinearToSRGB(); px[i] = 255 * Math.min(1, c.r); px[i+1] = 255 * Math.min(1, c.g); px[i+2] = 255 * Math.min(1, c.b); }
+      return { BaseColor: await encodePNG(size, 4, (o, k) => px[o+k]), Normal: await encodePNG(size, 3, (o, k) => normal[o+k]), Roughness: await encodePNG(size, 1, o => rough[o] * gloss) };
+    },
+  };
+})();
