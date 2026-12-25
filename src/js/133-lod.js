@@ -7,7 +7,7 @@
    （木が大きくても、遠くで占める画素は変わらないため） */
 const LOD_BAKE = { wood: 16000, canopy: 60000, needles: 16000 };   // インポスターに焼く木の三角形の数。針葉は濃く写るので、葉を少なくする
 const LOD_TIGHT = 8000;      // 木部の面がこれより少ない段は、幹が歪むより先に小枝を減らす（089）。葉を出さない木では4倍
-const LOD_ROOTS = 0.3;       // LOD1 から先に残す根の深さ（m）
+const LOD_ROOTS = 0.6;       // LOD1 から先に残す根の深さ（m）
 const LOD_WOOD_MATS = [...BARK_MATS, ...MOSS_MATS.slice(0, 4), cutMat, deadMat];   // 木部の面の材質。4〜7は苔をかぶった樹皮（薄い順）、最後は樹皮のない所（085 の markBareWood）
 const triangleCount = g => (g.index?.count ?? g.attributes.position.count) / 3;
 
@@ -37,10 +37,10 @@ function pickWood(geo, { index, material, normal }){
   if (seams) g.userData.junctions = { controlPoints: n, seamSources: Int32Array.from(late, v => points[seams[v - base]]) };
   return g;
 }
-// 地表から depth より深い根を除いた面の一覧
+// 根元の高さから depth より深い根を除いた面の一覧
 function woodAbove(geo, depth){
-  const ix = geo.index.array, y = geo.attributes.position, soil = rootSurface(derive(P)), index = [], material = [];
-  const deep = v => y.getY(v) < (soil.height?.(y.getX(v), y.getZ(v)) ?? soil.groundY) - depth;
+  const ix = geo.index.array, y = geo.attributes.position, index = [], material = [];
+  const deep = v => y.getY(v) < -depth;
   for (const { start, count, materialIndex } of geo.groups.length ? geo.groups : [{ start: 0, count: ix.length, materialIndex: 0 }])
     for (let i = start; i < start + count; i += 3) if (depth === Infinity || !(deep(ix[i]) && deep(ix[i+1]) && deep(ix[i+2]))) { index.push(ix[i], ix[i+1], ix[i+2]); material.push(materialIndex); }
   return { index: Uint32Array.from(index), material: Uint8Array.from(material) };

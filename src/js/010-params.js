@@ -10,9 +10,9 @@ const P = {
   // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
   // trunkCurveMode：'bend' は育った木全体をカーブに沿って曲げる、'guide' は主軸がカーブに沿って育つ（成長の道しるべ）
   twig: 0.005,
-  // 根（055-roots.js）：表示、地表に見える範囲・幹を上る高さ・浮き上がり（樹種の値への倍率）、地表の形
+  // 根（055-roots.js）：表示、太さ・浅さ・幹を上る高さ（樹種の値への倍率）。groundRelief は画面の地面だけの起伏（091-ground.js）
   mossEnabled:true, mossHeight:1.8, mossDensity:100,
-  roots: true, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, rootSurface: 'ground', groundRelief: .65, rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, trunkLean: null, trunkLeanDir: null, trunkThick: 1.0, knobby: 1.0, barkRelief: 1,
+  roots: true, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, groundRelief: .65, radial: 8, trunkBend: 1.0, trunkLean: null, trunkLeanDir: null, trunkThick: 1.0, knobby: 1.0, barkRelief: 1,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
   barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
   windOn: true, wind: 0.5, gust: 0.6, leafFlutter: 0.1, windDir: 30, translucency: 0.9, hdri: '晴れ時々くもりの空', hdriBg: true, backdrop: 'studio', envLight: 0.85, shadows: true, petals: true, wire: false, selfAO: 0.5,
@@ -22,7 +22,7 @@ const P = {
 //  trop: 枝の上向き傾向 / beta: 枝の出る角度 / gnarl: 枝のうねり / shed: 日陰での枯れやすさ / clear: 枝下高 / grav: 枝の垂れ
 //  rootDown: 下へ向かう根の本数（主根の本数への比）。深根性ほど多い
 //  rootN: 主根の本数の標準 / rootDepth: 地中の根の深さ（m）。深根性（ナラ・マツ・スギ・ケヤキ）は深く、浅根性は浅く
-//  rootExpose / rootRise / rootLift: 根の地表での見え方（055-roots.js）。地表に根が見える範囲・根張りが幹を上る高さ・地面からの浮き上がり。P 側の標準は expose 0.3・rise 2.6（ユーザーが選んだ値）
+//  rootExpose / rootRise / rootLift: 根の形（055-roots.js）。根の浅さ・根張りが幹を上る高さ・幹から出る所の高さ。P 側の標準は expose 0.3・rise 2.6（ユーザーが選んだ値）
 //    浅根性で根が地表に出やすい（サクラ・ブナ・カエデ）は大きく、深根性（スギ・ナラ）や細身の木（シラカバ）は小さく
 //  leafSize: 実寸（m）。広葉樹は葉身の長さ、マツは針葉の長さ、スギは小枝の長さ
 //  sprigs / sprigArea: 葉・花の小枝の数。細い枝1mあたりと、樹冠の投影1m²あたり（060-leaf-placement.js）

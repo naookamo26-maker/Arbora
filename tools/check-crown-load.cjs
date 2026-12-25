@@ -27,7 +27,7 @@ const code=fs.readdirSync(dir).sort().filter(f=>/^0[1-5]/.test(f))
   .map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {P,derive,speciesDefaults,growRoots,formRootCollar}=new Function('THREE',code+
   '\nreturn {P,derive,speciesDefaults,growRoots,formRootCollar}')(THREE);
-const p=derive({...P,...speciesDefaults('サクラ'),species:'サクラ',rootSurface:'ground'});
+const p=derive({...P,...speciesDefaults('サクラ'),species:'サクラ'});
 function base(load){
   const t={rad:[.32]};
   growRoots(t,p,{supports:[],pineAge:0,load});
