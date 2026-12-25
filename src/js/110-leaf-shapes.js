@@ -223,6 +223,7 @@ function cherryBlossoms(fine=false){
     group.filter(m=>m!==open[0]).slice(0,2).forEach(m=>info.get(m).face='skip');
   });
   if(fine) return fineSprigs.blossoms({path,units,info,spurs,buds});
+  if(fine) return fineSprigs.maple({stems,units,info});
   return sprigGeo(stems,units,(S,L,m)=>{
     const f=info.get(m);
     if(L===2 && f){
@@ -404,7 +405,7 @@ function mapleLeaf(seed){
 }
 /* 葉の付いた小枝（約20cm）。葉も枝も2つずつ向かい合って付き、枝先は2つに分かれる。葉柄は葉身の半分ほどで、
    葉は小枝の面に平たく並んで、先が下がる（重なり合って棚のような層になる） */
-function mapleSprigGeo(){
+function mapleSprigGeo(fine = false){
   const R=rng(311), LEAVES=Array.from({length:6},(_,i)=>mapleLeaf(700+i*13)), stems=[], units=[], info=new Map();
   const leaf=(o,a,petiole,size)=>{
     const d=V3(Math.sin(a),Math.cos(a),.10+.25*(R()-.5)), base=o.clone().addScaledVector(d,petiole);
@@ -424,6 +425,7 @@ function mapleSprigGeo(){
     shoot(main(.34),s*.72,1.75,[.62,1],.94);
     shoot(main(.68),s*.62,1.15,[1],.88);
   }
+  if(fine) return fineSprigs.maple({stems,units,info});
   return sprigGeo(stems,units,(S,L,m)=>{
     const f=info.get(m) ?? {leaf:LEAVES[0],tile:0};
     const at=([x,y,z])=>V3(x,y,z-.15*(x*x+y*y)).applyMatrix4(m);

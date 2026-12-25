@@ -56,7 +56,7 @@ for(const item of list){
   const [balance,clear,few,look]=['balance','clear','few','look'].map(tris);
   for(const list of [balance,clear,few,look])assert.ok(list.every((n,i)=>!i||n<list[i-1]),'面の順 '+list);
   balance.forEach((n,i)=>assert.ok(few[i]<n&&n<clear[i]&&clear[i]<=look[i],'描き方の順 '+[few[i],n,clear[i],look[i]]));
-  c.setLeaf('few');assert.ok(c.style());assert.deepEqual(make('ケヤキ').value,c.value);assert.equal(make('スギ').style(),null,'カードのない樹種はポリゴン');c.reset();
+  c.setLeaf('few');assert.ok(c.style());assert.ok(make('モミジ').style());assert.deepEqual(make('ケヤキ').value,c.value);assert.equal(make('スギ').style(),null,'カードのない樹種はポリゴン');c.reset();
   s.setTris(0,50000);ordered();s.setTris(2,300000);ordered();assert.equal(s.value.steps[2].tris,300000);s.setTris(0,null);ordered();
   s.setFrom(1,79);ordered();assert.equal(s.starts()[1],79);s.setFrom(3,5);ordered();assert.equal(s.starts()[3],5);
   for(const n of [6,1,3]){s.setCount(n);ordered();assert.equal(s.value.steps.length,n);}

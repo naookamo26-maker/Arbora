@@ -228,7 +228,8 @@ function raiseTree(p, quick){
     }
     easeThickTurns(tree,!!p.sim?.tc,.012,.03);
     layPads(tree,THREE.MathUtils.smoothstep(p.age,6,18),p.seed,MAPLE_PADS);
-    tierCrown(tree,.9*THREE.MathUtils.smoothstep(p.age,8,18),p.sim?.forkH||0,p.seed);
+    if(!p.sim?.tc) easeTwigs(tree,THREE.MathUtils.smoothstep(p.age,4,14),p.sim?.forkH||0,-Infinity);
+    tierCrown(tree,.8*THREE.MathUtils.smoothstep(p.age,8,18),p.sim?.forkH||0,p.seed);
   }
   massTwigs(tree,p,src);
   witherLimbs(tree,p);

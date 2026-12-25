@@ -716,7 +716,8 @@ function carryTwigs(T,rest){
 // 側枝の開きは実物の範囲に収め、親の枝が向きを変えた分だけ付け根から一緒に回す。
 // 続きの枝が1節で曲がる角度の上限、側枝の開きの上限、分かれ目から見た樹冠の下の縁の仰角（ラジアン）
 const TWIG_BEND=.3, TWIG_FORK=.95, TWIG_LOW=.42;
-function easeTwigs(T,amount,forkH){
+// low：これより垂れた枝を外へ返す仰角。モミジの枝は水平か下向きに広がるので、返さない
+function easeTwigs(T,amount,forkH,low=TWIG_LOW){
   if(!amount) return;
   const {n,px,py,pz,par,dx,dy,dz,cont,rad}=T, smooth=THREE.MathUtils.smoothstep;
   const from=Array.from({length:n},(_,i)=>new THREE.Vector3(px[i],py[i],pz[i])), way=from.map(()=>new THREE.Vector3(0,1,0));
@@ -732,7 +733,7 @@ function easeTwigs(T,amount,forkH){
       const next=cont[q]===i, limit=next ? TWIG_BEND : TWIG_FORK;
       if(!next) step.applyQuaternion(turn[q]);
       // 樹冠の下の縁より垂れた枝は、数節かけて緩く外へ返す。垂れたままだと、葉の房が下に離れて見える
-      const out=Math.hypot(px[q]-ox,pz[q]-oz), below=TWIG_LOW-Math.atan2(py[q]+l*step.y-oy,out);
+      const out=Math.hypot(px[q]-ox,pz[q]-oz), below=low-Math.atan2(py[q]+l*step.y-oy,out);
       if(below>0 && step.y<.5){ step.y+=w*smooth(out,1,3)*Math.min(1,3*below)*(.5-step.y); step.normalize(); }
       const angle=way[q].angleTo(step);
       if(angle>limit){

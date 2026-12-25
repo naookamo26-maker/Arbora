@@ -4,7 +4,7 @@ const dir=__dirname+'/../src/js/';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-8]|^110-leaf/.test(f)).map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
 const {P,derive,generate,speciesDefaults,buildBranches,windRigOf,formKnots,KNOT_LOOK}=
   new Function('THREE',src+'\nreturn {P,derive,generate,speciesDefaults,buildBranches,windRigOf,formKnots,KNOT_LOOK}')(THREE);
-for(const [species,seed,age] of [['サクラ',7784,50],['ケヤキ',12,50],['マツ',7,60],['スギ',7,60]]){
+for(const [species,seed,age] of [['サクラ',7784,50],['ケヤキ',12,50],['マツ',7,60],['スギ',7,60],['モミジ',12,50]]){
   const at=opt=>derive({...P,...speciesDefaults(species),species,seed,age,...opt});
   const tree=generate(at()), place=t=>t.knots.map(k=>[...k.center,...k.out].map(v=>v.toFixed(4)).join());
   assert.ok(tree.knots.length>=(species==='スギ' ? 10 : 150),species+'の節の数 '+tree.knots.length);
