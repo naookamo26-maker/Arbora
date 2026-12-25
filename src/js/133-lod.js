@@ -100,9 +100,34 @@ function pickSprigs(leaves, level, amount, grow = false){
   if (scale !== 1) { const p = sprigLod(leaves.geometry, level).attributes.position; for (let i = 0; i < p.count; i++) middle.add(at.fromBufferAttribute(p, i)); middle.divideScalar(p.count); }
   return { ids, level, scale, middle };
 }
+// カード（113）で葉を選ぶ。まず込んだ所の小枝を割合 drop だけ外し、残りを canopy に収まる本数へ減らす。canopy がなければ減らさない
+function cardSprigs(leaves, canopy = Infinity, { rows, drop }){
+  const all = leaves.count, kept = Math.round(all * (1 - drop)), most = r => canopy / (2 * r), row = rows.find(r => most(r) >= .12 * all) ?? rows.at(-1);
+  const amount = Math.min(1, most(row) / kept), pick = pickSprigs(leaves, LOD_COUNT - 1, amount, true); pick.rows = row;   // drop の分は大きくして埋めない。埋めると重なりが減らない
+  if (!drop) return pick;
+  // 外す割合は、まわり（1.2m 四方の格子とその隣）の小枝の数に比例させる。まばらな枝先や下枝の葉は残る
+  const M = leaves.instanceMatrix.array, cells = new Map(), at = i => [12, 13, 14].map(k => Math.floor(M[i*16+k] / 1.2)), key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512;
+  for (let i = 0; i < all; i++) { const k = key(...at(i)); cells.set(k, (cells.get(k) ?? 0) + 1); }
+  const crowds = new Map(), crowd = i => {
+    const [x, y, z] = at(i), k = key(x, y, z); if (crowds.has(k)) return crowds.get(k);
+    let n = 0; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) n += cells.get(key(x + a, y + b, z + c)) ?? 0;
+    crowds.set(k, n); return n;
+  };
+  const load = Float32Array.from({ length: all }, (_, i) => crowd(i)), off = (i, k) => Math.min(.75, k * load[i]); let low = 0, high = 1;
+  for (let turn = 0; turn < 24; turn++) { const k = (low + high) / 2; let sum = 0; for (let i = 0; i < all; i++) sum += off(i, k); if (sum < all - kept) low = k; else high = k; }
+  pick.ids = []; let due = .5;
+  for (let i = 0; i < all; i++) { due += (1 - off(i, low)) * amount; if (due >= 1) { due--; pick.ids.push(i); } }
+  return pick;
+}
+// 段の葉・花。ポリゴンのまま減らさない段では、選んだ細かさで全部
+const stepSprigs = (leaves, step) => step.tris || step.leaf ? sprigsFor(leaves, step) : pickSprigs(leaves, lodSettings.value.shape, 1);
+const pickShape = (leaves, pick) => pick.rows ? leafCards.ready.shape(pick.rows) : sprigLod(leaves.geometry, pick.level);
+const pickTriangles = (leaves, pick) => (pick.rows ? 2 * pick.rows : leaves.geometry.userData.lods[pick.level].count / 3) * pick.ids.length;
 // 葉・花を、三角形の数 canopy に収まるように選ぶ。全部の小枝が収まるいちばん細かい形にし、どの形でも収まらなければ、いちばん粗い形で本数を減らす
 const sprigShape = (leaves, canopy) => { let l = 2; while (l < LOD_COUNT - 1 && leaves.geometry.userData.lods[l].count / 3 * leaves.count > canopy) l++; return l; };
-const sprigsFor = (leaves, { canopy }) => { const l = sprigShape(leaves, canopy); return pickSprigs(leaves, l, Math.min(1, canopy / (leaves.geometry.userData.lods[l].count / 3 * leaves.count)), true); };
+const sprigsFor = (leaves, { canopy, leaf }) => {
+  if (leaf) return cardSprigs(leaves, canopy, leaf);
+   const l = sprigShape(leaves, canopy); return pickSprigs(leaves, l, Math.min(1, canopy / (leaves.geometry.userData.lods[l].count / 3 * leaves.count)), true); };
 const sprigTriangles = (leaves, canopy) => leaves.geometry.userData.lods[sprigShape(leaves, canopy)].count / 3 * leaves.count;
 // 大きくした小枝は、葉の集まりの中心を元の所に合わせる（枝の付け根に合わせると、樹冠が外へふくらむ）
 const sprigMatrix = (leaves, { ids, scale, middle }, i, m) => {
@@ -112,14 +137,16 @@ const sprigMatrix = (leaves, { ids, scale, middle }, i, m) => {
   return m;
 };
 
-// 選んだ小枝だけの InstancedMesh。画面の葉と同じ属性を持つので、同じ材質で描ける
+// 選んだ小枝だけの InstancedMesh。画面の葉と同じ属性を持つので、同じ材質で描ける。カードは専用の材質に替える
 function sprigMesh(leaves, pick, material){
-  const { ids } = pick, g = sprigLod(leaves.geometry, pick.level), m = new THREE.Matrix4();
+  if (pick.rows) material = leafCards.ready.material;
+  const { ids } = pick, g = pickShape(leaves, pick).clone(), m = new THREE.Matrix4();
   const part = a => { const n = a.itemSize, to = new Float32Array(ids.length * n); ids.forEach((id, i) => { for (let c = 0; c < n; c++) to[i*n+c] = a.array[id*n+c]; }); return new THREE.InstancedBufferAttribute(to, n); };
   for (const [k, a] of Object.entries(leaves.geometry.attributes)) if (a.isInstancedBufferAttribute) g.setAttribute(k, part(a));
   const mesh = new THREE.InstancedMesh(g, material, ids.length);
   for (let i = 0; i < ids.length; i++) mesh.setMatrixAt(i, sprigMatrix(leaves, pick, i, m));
   mesh.instanceColor = part(leaves.instanceColor); mesh.frustumCulled = false;
+  mesh.customDepthMaterial = pick.rows ? leafCards.ready.shadow : leaves.customDepthMaterial;
   return mesh;
 }
 

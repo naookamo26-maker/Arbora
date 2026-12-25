@@ -94,6 +94,10 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
    assert.equal(near.geometry.attributes.position.count,(12+4)*3);assert.equal(far.geometry.attributes.position.count,6);
    assert.deepEqual([].concat(near.material).map(m=>m.name).sort(),['Bark','BarkMature','Blossoms']);assert.equal(far.material.name,'Impostor');
    assert.equal(text.split('BarkMature\0\x01Material').length-1,1);
+   // 葉のカード：色の画像の A で切り抜くことを、材質につなぐ
+   assert.ok(!text.includes('TransparentColor'),'切り抜かない材質');
+   const cut=Buffer.from(await (await treeFBX(null,null,{lods:[{screen:0,parts:[{source:leaves,mats:['Leaves']}]}],barkColor:'#765443',leafColor:'#238321',textures:{Leaves:{cutout:true,BaseColor:png,Normal:png}}})).arrayBuffer()).toString('latin1');
+   assert.ok(cut.includes('TransparentColor')&&cut.includes('Alpha_Black'),'切り抜き');
    if(process.argv[3])fs.writeFileSync(process.argv[3],painted);
    console.log('LOD OK');
  }
