@@ -15,16 +15,16 @@ const LEAF_STYLES = {
   clear: { label: '透過処理の軽量化重視', note: '葉の透過描画を抑えるが、ポリゴン数はやや多くなる', tris: [400000, 200000, 76000, 20000, 7500, 3000], rows: [6, 4, 2], drop: .3 },
   few: { label: 'ポリゴン数の少なさ重視', note: 'ポリゴン数は最も少ないが、葉の透過描画は多くなる', tris: [120000, 60000, 24000, 9000, 4000, 1500], rows: [2], drop: .06 },
   look: { label: '見た目重視', note: '葉の透過描画が無くなるが、ポリゴン数は最も多くなる' } };
-// カードで表せる樹種。マツ・スギは、1枚の板では針葉が薄く見えるので、まだポリゴンのまま
-const leafCardsFit = () => P.species === 'ケヤキ' || P.species === 'サクラ' || P.species === 'モミジ';
+// カードにする前に外す小枝の割合。針葉は1枚の画像に密に写るので、少ない枚数で同じ濃さになる。板の中の透明な所が広く、全部の小枝を使うと重なりが増えすぎる
+const CARD_SPARE = { 'マツ': .55, 'スギ': .35 };
 // インポスターで選べる、1辺に並べる向きの数と、色の画像の1辺
 const CARD_GRIDS = [8, 12, 16, 32], CARD_SIZES = [1024, 2048, 4096];
 // 3枚の画像（法線と mask は1辺が半分）が GPU で使うメモリ。1画素1バイトの圧縮で、ミップマップを含む
 const cardMemory = size => (size * size * 1.5 * 4 / 3 / 1e6).toFixed(1) + 'MB';
 const lodSettings = (() => {
   const KEY = 'arbora.lod.v2', standard = count => LOD_STANDARD.slice(0, count).map(() => ({ tris: 'auto', from: null })), basic = () => ({ steps: standard(4), leaf: 'balance', card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 });
-  // steps：段ごとの { tris, from }。tris は 'auto' なら樹種と leaf（葉・花の描き方）から決める。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。cardGrid・cardSize：インポスターに焼く向きの数（1辺）と、色の画像の1辺の画素数。shape：LOD0 の葉・花の形（110 の段の番号）
-  const value = basic(), style = () => P.leaves && leafCardsFit() && LEAF_STYLES[value.leaf].rows ? LEAF_STYLES[value.leaf] : null;
+  // steps：段ごとの { tris, from }。tris は 'auto' なら leaf（葉・花の描き方）から決める。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。cardGrid・cardSize：インポスターに焼く向きの数（1辺）と、色の画像の1辺の画素数。shape：LOD0 の葉・花の形（110 の段の番号）
+  const value = basic(), style = () => P.leaves && LEAF_STYLES[value.leaf].rows ? LEAF_STYLES[value.leaf] : null;
   const trisOf = i => value.steps[i].tris === 'auto' ? style()?.tris[i] ?? LOD_STANDARD[i].tris : value.steps[i].tris;
   let ls = null, doc = null, timer = 0, changed = () => {}, touched = false;
   let tall = 10, about = null;

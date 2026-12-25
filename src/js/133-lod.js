@@ -101,6 +101,7 @@ function pickSprigs(leaves, level, amount, grow = false){
 }
 // カード（113）で葉を選ぶ。まず込んだ所の小枝を割合 drop だけ外し、残りを canopy に収まる本数へ減らす。canopy がなければ減らさない
 function cardSprigs(leaves, canopy = Infinity, { rows, drop }){
+  drop = 1 - (1 - drop) * (1 - (CARD_SPARE[P.species] ?? 0));
   const all = leaves.count, kept = Math.round(all * (1 - drop)), most = r => canopy / (2 * r), row = rows.find(r => most(r) >= .12 * all) ?? rows.at(-1);
   const amount = Math.min(1, most(row) / kept), pick = pickSprigs(leaves, LOD_COUNT - 1, amount, true); pick.rows = row;   // drop の分は大きくして埋めない。埋めると重なりが減らない
   if (!drop) return pick;

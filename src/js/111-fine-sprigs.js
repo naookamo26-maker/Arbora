@@ -17,7 +17,7 @@ const fineSprigs = (() => {
     for (const t of tris) S.tri(...t.map(i => at[i]), ...t.map(i => uvs[i]), t.map(i => nor[i]));
   }
   const same = uv => new Proxy([], { get: () => uv });
-  // 点の列に沿う管
+  // 点の列に沿う管。uv は画像の位置か、付け根からの割合（0〜1）を受け取って位置を返す関数
   function tube(S, m, points, radii, sides, uv){
     const P = [], x = V3(), z = V3(), d = V3();
     points.forEach((p, i) => {
@@ -26,7 +26,7 @@ const fineSprigs = (() => {
       x.normalize(); z.crossVectors(d, x);
       for (let j = 0; j < sides; j++) { const a = -2 * Math.PI * j / sides; P.push(p.clone().addScaledVector(x, Math.cos(a) * radii[i]).addScaledVector(z, Math.sin(a) * radii[i])); }
     });
-    sheet(S, m, P, points.length, sides, same(uv), true);
+    sheet(S, m, P, points.length, sides, typeof uv === 'function' ? P.map((_, i) => uv(Math.floor(i / sides) / (points.length - 1))) : same(uv), true);
   }
   // 花びら1枚。rise：根元と先の立ち上がり（度）。先は少し反り返り、片側が隣の花びらに重なる
   function petal(S, m, R, az, long, wide, rise, curl, cup, skew){
@@ -131,9 +131,10 @@ const fineSprigs = (() => {
     for (const m of units) leaf(S, m, R, shape, petiole);
     return S.geometry();
   }
+  const still = new THREE.Matrix4();
   // モミジの小枝1本。引数は 110 の mapleSprigGeo が決めた、枝（始め・終わり・太さ）と葉の位置。葉の形は 110 の細かい葉を使い、裂片ごとに反らせて葉柄を付ける
   function maple({ stems, units, info }){
-    const S = tinted(), R = rng(711), still = new THREE.Matrix4(), bend = ([x, y, z], wave) => V3(x, y, z - .15 * (x * x + y * y) + .02 * Math.sin(7 * x + wave) * Math.sin(6 * y + wave));
+    const S = tinted(), R = rng(711), bend = ([x, y, z], wave) => V3(x, y, z - .15 * (x * x + y * y) + .02 * Math.sin(7 * x + wave) * Math.sin(6 * y + wave));
     S.tint = [1, .8, .8];
     for (const [a, b, r] of stems) tube(S, still, [0, .25, .5, .75, 1].map(t => a.clone().lerp(b, t)), [1.3, 1.15, 1, .9, .75].map(k => k * r), 6, MAPLE_STEM_UV);
     for (const m of units) {
@@ -145,5 +146,65 @@ const fineSprigs = (() => {
     }
     return S.geometry();
   }
-  return { blossoms, leaves, maple };
+  // 針葉1本。o から d へ伸び、先が bend の分だけ曲がる。付け根から先へ細くなる
+  function needle(S, o, d, bend, long, wide, uv){
+    const P = [0, .3, .65, .9, 1].map(u => o.clone().addScaledVector(d, long * u).addScaledVector(bend, long * u * u));
+    tube(S, still, P, [.8, 1, .9, .55, .08].map(k => k * wide), 3, uv);
+  }
+  /* クロマツの枝先。引数は 110 の pineShootGeo が決めた、軸と新梢（付け根と先）。1 は針葉の長さ（10cm）。
+     二葉が葉鞘から出て、らせんに並ぶ。並び方の式は 110 と同じで、数を実物に近づける */
+  function pine({ fork, shoots, frame }){
+    const S = tinted(), R = rng(841), each = 100;
+    tube(S, still, [V3(), fork.clone().multiplyScalar(.5), fork], [.036, .032, .030], 8, PINE_STEM_UV);
+    shoots.forEach(([a, b], k) => {
+      const { d, x, z } = frame(a, b), long = a.distanceTo(b);
+      tube(S, still, [0, .25, .5, .75, 1].map(t => V3().lerpVectors(a, b, t)), [.026, .024, .022, .020, .017], 7, PINE_STEM_UV);
+      for (let i = 0; i < each; i++) {
+        const t = i / (each - 1), az = i * 2.39996 + R() * .5, out = x.clone().multiplyScalar(Math.cos(az)).addScaledVector(z, Math.sin(az)), side = V3().crossVectors(d, out);
+        const pitch = (1.22 - .80 * t ** 1.4 + .2 * (R() - .5)) * (1 - .35 * Math.max(0, -out.z)), size = (.80 + .28 * R()) * (1 - .18 * t), tone = Math.floor(3 * R()) * .25 + .125, old = i < 14 && R() < .4;
+        const o = V3().lerpVectors(a, b, .20 + .78 * t).addScaledVector(out, .018), to = d.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(out, Math.sin(pitch)), light = .96 + .3 * R();
+        S.tint = [light, light, light];
+        const uv = old ? PINE_OLD_UV : u => [tone, .06 + .92 * u];
+        for (const s of [-1, 1]) {
+          const go = to.clone().addScaledVector(side, s * (.05 + .05 * R())).normalize(), bend = V3((R() - .5) * .14, (R() - .5) * .14, (R() - .5) * .14).addScaledVector(side, -s * .02);
+          needle(S, o, go, bend, size, .0074, uv);
+        }
+        S.tint = [.62, .72, .62];
+        tube(S, still, [0, .04, .085].map(k => o.clone().addScaledVector(to, k)), [.009, .010, .008], 4, PINE_OLD_UV);   // 葉鞘
+      }
+      // 冬芽。白い鱗片の重なる、先のとがった円柱。まわりに小さな芽が付く
+      S.tint = WHITE;
+      const bud = (o, to, size) => {
+        tube(S, still, [0, .08, .3, .6, .82, .95, 1].map(k => o.clone().addScaledVector(to, k * size)), [.10, .15, .18, .16, .11, .05, .005].map(k => k * size), 9, PINE_BUD_UV);
+      };
+      if (k % 3 === 0) { bud(b, d, .16); for (const s of [-1, 1]) bud(b.clone().addScaledVector(d, -.02).addScaledVector(x, s * .02), d.clone().addScaledVector(x, .45 * s).addScaledVector(z, .2).normalize(), .09); }
+    });
+    return S.geometry();
+  }
+  /* スギの小枝。引数は 110 の cedarSprigGeo が決めた枝（at は 0〜1 の位置の点、len は長さ）。1 は小枝の長さ（45cm）。
+     鎌形の針葉（7〜14mm）が5列のらせんで枝を包む。付け根は枝に沿って流れ、先は内へ曲がる */
+  function cedar({ ropes, frame, cones }){
+    const S = tinted(), R = rng(523);
+    // 画像では、枝の途中からもう一段細い枝を出し、実物の混み方に近づける
+    const more = ropes.flatMap((q, k) => k && q.len > .1 ? [.3, .52, .72].map((at, i) => {
+      const { o, d, out } = frame(q, at), to = d.clone().multiplyScalar(.72).addScaledVector(out(i % 2 ? .1 : Math.PI - .1), .69), long = q.len * (.46 - .28 * at) * (.8 + .4 * R());
+      return { at: s => o.clone().addScaledVector(to, s * long).add(V3(0, s * s * long * .2, 0)), len: long };
+    }) : []);
+    [...ropes, ...more].forEach((q, k) => {
+      const n = Math.round(14 + q.len * 330), thick = k ? .0042 : .0075;
+      tube(S, still, Array.from({ length: 13 }, (_, i) => q.at(i / 12)), Array.from({ length: 13 }, (_, i) => thick * (1 - .55 * i / 12)), 6, k ? [.06, .2] : CEDAR_STEM_UV);
+      for (let i = 0; i < n; i++) {
+        const t = (i + .5) / n, { o, d, out } = frame(q, t), e = out(i * 2.5133 + .02 * i + .15 * R()), tip = Math.min(1, (1 - t) * q.len / .03), size = .029 * (.80 + .34 * R()) * (.55 + .45 * tip);
+        const a = (.80 - .38 * (1 - tip)) + .14 * (R() - .5), go = d.clone().multiplyScalar(Math.cos(a)).addScaledVector(e, Math.sin(a)), tone = .125 * Math.floor(2 * R()) + .06, light = (1.12 + .36 * R()) * (1 + .3 * (1 - tip));
+        S.tint = [light * 1.08, light, light * .95];
+        needle(S, o.addScaledVector(e, thick * .6), go, d.clone().multiplyScalar(.26).addScaledVector(e, -.20), size, .0019, u => [tone, .04 + .92 * u]);
+      }
+      S.tint = WHITE; if (cones(k)) for (let i = 0; i < 9; i++) {   // 雄花
+        const { o, d, out } = frame(q, .66 + .036 * i), e = out(i * 2.4), to = d.clone().addScaledVector(e, .7).normalize();
+        tube(S, still, [0, .1, .35, .7, .92, 1].map(u => o.clone().addScaledVector(e, .008).addScaledVector(to, u * .017)), [.2, .75, 1, .9, .5, .05].map(u => u * .0048), 6, CEDAR_CONE_UV);
+      }
+    });
+    return S.geometry();
+  }
+  return { blossoms, leaves, maple, pine, cedar };
 })();

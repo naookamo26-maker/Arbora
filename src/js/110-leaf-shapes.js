@@ -251,14 +251,16 @@ function cherryBlossoms(fine=false){
    基部の組ほど大きく開き、先の組ほど前へ寄って、新梢の先に白い冬芽がのぞく（二葉の組が先頭に並ぶ）。針葉は約10cm。
    UVは pineLeafMap（100-materials.js）：左の4分の3が針葉（v=0 が基部）、右端が下から軸・枯れた針葉・冬芽の色 */
 const PINE_STEM_UV=[.89,.17], PINE_OLD_UV=[.89,.5], PINE_BUD_UV=[.89,.84];
-function pineShootGeo(){
+function pineShootGeo(fine=false){
   const S=triSoup(),lods=[],R=rng(841),fork=V3(0,.62,.04),shoots=[[fork,V3(.05,2.0,.62)]],pairs=[],SHOOTS=5,N=22;
   for(let k=1;k<SHOOTS;k++){
     const side=k%2?1:-1,out=k<3;   // 付け根側の2本は横へ、先側の2本は前へ開く
     shoots.push([V3(0,.20+.13*k,.02*k),V3(side*(out?1.32:.82),(out?.92:1.62)+.2*R(),.50+.24*R())]);
   }
+  const frame=(a,b)=>{ const d=V3().subVectors(b,a).normalize(),x=V3().crossVectors(d,Math.abs(d.y)<.95?V3(0,1,0):V3(1,0,0)).normalize(); return {d,x,z:V3().crossVectors(d,x)}; };
+  if(fine) return fineSprigs.pine({fork,shoots,frame});
   for(let i=0;i<N;i++) for(const [a,b] of shoots){
-    const t=i/(N-1),d=V3().subVectors(b,a).normalize(),x=V3().crossVectors(d,Math.abs(d.y)<.95?V3(0,1,0):V3(1,0,0)).normalize(),z=V3().crossVectors(d,x);
+    const t=i/(N-1),{d,x,z}=frame(a,b);
     // 棚の下側へ向く針葉は寝かせ、葉の層の下に空間を残す
     const az=i*2.39996+R()*.5,down=Math.max(0,-(x.z*Math.cos(az)+z.z*Math.sin(az)));
     pairs.push({o:V3().lerpVectors(a,b,.22+.76*t),d,x,z,az,pitch:(1.22-.80*t**1.4+.2*(R()-.5))*(1-.35*down),len:(.80+.28*R())*(1-.18*t),tone:Math.floor(3*R())*.25,old:i<4 && (i+pairs.length)%3===0});   // old：付け根に残る、枯れて茶色くなった古い針葉
@@ -301,7 +303,7 @@ function pineShootGeo(){
    枝はいったん垂れてから先が上を向く。下の枝はさらに分かれ、数本の先に雄花の房が付く。
    UVは cedarLeafMap（100-materials.js）：左から針葉2色（v=0 が基部）、ひも状の枝の面、右端が軸と雄花の色 */
 const CEDAR_STEM_UV=[.88,.2], CEDAR_CONE_UV=[.88,.7];
-function cedarSprigGeo(){
+function cedarSprigGeo(fine=false){
   const S=triSoup(),lods=[],R=rng(523);
   const mainAt=t=>V3(.035*Math.sin(5*t),t*.98,.05*Math.sin(3*t)-.15*t*t+.07*t**4), ropes=[{at:mainAt,len:1}];
   // o から向き d へ伸び、垂れてから先が起きる枝
@@ -321,6 +323,8 @@ function cedarSprigGeo(){
     const x=V3().crossVectors(d,V3(0,0,1)).normalize(),z=V3().crossVectors(x,d);
     return {o,d,out:az=>x.clone().multiplyScalar(Math.cos(az)).addScaledVector(z,Math.sin(az))};
   };
+  const flowering=k=>[1,7,13].includes(k);   // 雄花の付く枝
+  if(fine) return fineSprigs.cedar({ropes,frame,cones:flowering});
   // 鎌形の針葉。外へ出てから先が枝の向きへ曲がる。simple は三角形1枚
   const needle=(q,t,az,l,w,simple)=>{
     const {o,d,out}=frame(q,t),e=out(az),side=V3().crossVectors(e,d).multiplyScalar(w),u=.125*Math.floor(2*R());
@@ -361,7 +365,7 @@ function cedarSprigGeo(){
       }
       else if(L===3){ if(!q.fine){ const {o,out}=frame(q,.35),e=out(.6+k).multiplyScalar(.034); S.tri(q.at(0).sub(e),o.add(e),q.at(1.08),[.3,0],[.7,.3],[.5,1]); } }
       else if([0,3,4].includes(k) || q===ropes[7]) strip(q,k?-.1:0,k?1.5:1,.075,.4*k);
-      if(L<2 && [1,7,13].includes(k)) cones(q,L);
+      if(L<2 && flowering(k)) cones(q,L);
     });
     lods.push({start,count:S.pos.length/3-start});
   }

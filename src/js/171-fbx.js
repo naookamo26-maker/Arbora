@@ -402,14 +402,14 @@ async function fbxTextures(mat,tint,rows){
       const name='Arbora_'+P.seed+(choice.lods?'_LOD':suffix[choice.level]+(choice.amount<1?'_'+Math.round(choice.amount*100):''))+'.fbx';
       const lods=choice.lods ? await exportLods(choice,t=>{message.textContent=t+'…';}) : null, parts=lods ? null : await exportParts(choice);
       progress('テクスチャ');
-      const bloom=P.species==='サクラ' && P.blossom, white=new THREE.Color(0xffffff), textures={};
+      const bloom=P.species==='サクラ' && P.blossom, white=new THREE.Color(0xffffff), leafTint=leafLook().drawn ? white : new THREE.Color(P.leafColor), textures={};   // 描いた針葉の画像には、葉の色がもう入っている
       const pieces=lods ? lods.flatMap(l=>l.parts) : [{source:parts.wood,mats:FBX_WOODS},{source:parts.moss,mats:FBX_MOSS},{source:parts.canopy,mats:['Leaves']}].filter(p=>p.source);
       for(const {source,mats} of pieces) for(const m of new Set(source.geometry.groups.length ? source.geometry.groups.map(g=>mats[g.materialIndex]) : [mats[0]])){
         const key=m==='Blossoms' ? 'Leaves' : m;
         if(key in textures) continue;
         const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
-        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],MOSS_MATS[moss].color) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(new THREE.Color(P.leafColor),source.toneColors),cutout:true}
-          : await fbxTextures(leafMat,new THREE.Color(source.toneColors || P.species==='マツ' || P.species==='スギ' ? 0xffffff : P.leafColor),source.toneColors);
+        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],MOSS_MATS[moss].color) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(leafTint,source.toneColors),cutout:true}
+          : await fbxTextures(leafMat,source.toneColors ? white : leafTint,source.toneColors);
       }
       let data=await treeFBX(parts?.wood,parts?.canopy,{
         barkColor:P.barkColor,leafColor:'#'+leafTone().getHexString(),bloom,textures,moss:parts?.moss,lods
