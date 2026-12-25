@@ -67,6 +67,7 @@ const still = (() => {
   // 割合のまま重ねると、空の背景で木の覆う割合（showMat の a）が足りなくなるので、切り抜くだけにする
   let cutMats = [];
   function solidCut(on){
+    leafCards.fineShadow = on;
     if (on) cutMats = [impostorMat, leafCards.ready?.material].filter(Boolean).map(m => [m, m.blending]);
     for (const [m, blending] of cutMats) { m.alphaToCoverage = !on; m.blending = on ? THREE.NormalBlending : blending; m.needsUpdate = true; }
   }
