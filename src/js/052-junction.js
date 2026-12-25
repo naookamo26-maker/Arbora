@@ -1213,7 +1213,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   for(const v of mask.keys()) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);
   shadeCollar();
-  if(peel) trunk.peel.result=formCherryPeels(peel,pos,nor,idx,start,channels,charts,trunk.peel.tint);
+  if(peel) trunk.peel.result=formCherryPeels(peel,pos,nor,idx,start,channels,charts);
 }
 // 細い面では短辺だけで安全な変位を決められない。元の面への投影面積を
 // 確認し、危険な面の共有頂点だけ減衰。隣の面も変わるので再確認する。
@@ -1894,7 +1894,7 @@ function cherryPeelField(g,grids){
 
 // 一枚の面の全ての等値線を同時に処理。切断点は元の辺で共有し、
 // 既存の面を置換するため裏に元の樹皮や空隙は残らない。
-function formCherryPeels(field,pos,nor,idx,start,channels,charts,tint){
+function formCherryPeels(field,pos,nor,idx,start,channels,charts){
   const smooth=THREE.MathUtils.smoothstep, mix=THREE.MathUtils.lerp;
   const samples=new Map(), heights=new Map(), point=new THREE.Vector3();
   const levels=[-.032,-.008,0,.004,.019,.032];
@@ -1903,7 +1903,6 @@ function formCherryPeels(field,pos,nor,idx,start,channels,charts,tint){
     const rise=smooth(d,-.107,0), inner=smooth(d,0,.004)*(1-smooth(d,.019,.032));
     // 外皮の幅約10cmに対し、薄い端面と内皮は数mm〜数cm。
     heights.set(v,w*(.019*rise*(.64+.36*smooth(d,-.018,0))*(1-smooth(d,0,.004))-.004*inner));
-    tint[v]=w*inner;
   }
   for(const [v,[x,z,r,age]] of field.knots){
     point.fromArray(pos,3*v);

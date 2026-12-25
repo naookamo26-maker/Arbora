@@ -29,10 +29,13 @@ for(const i of [24,27]){
 assert.ok(v(64).distanceTo(v(94))>2*(t.rad[64]+t.rad[94]));
 t.rig=windRigOf(t);const g=buildBranches(t,p),ix=g.index.array,pos=g.attributes.position;
 const a=new THREE.Vector3(),b=a.clone(),c=a.clone();let counts=[0,0,0,0,0],start=g.userData.junctions.start;
-for(let i=start;i<ix.length;i+=3){
-a.fromBufferAttribute(pos,ix[i]);if(a.y<.5)continue;b.fromBufferAttribute(pos,ix[i+1]);c.fromBufferAttribute(pos,ix[i+2]);const area=b.sub(a).cross(c.sub(a)).length()*500000;
+// 小さすぎる面の割合は、節を除いた木で調べる。節の周りは面をわざと細かく分ける。貫通は節のある木で調べる
+const plain=buildBranches({...t,knots:[]},p),px=plain.index.array,pp=plain.attributes.position;
+for(let i=plain.userData.junctions.start;i<px.length;i+=3){
+a.fromBufferAttribute(pp,px[i]);if(a.y<.5)continue;b.fromBufferAttribute(pp,px[i+1]);c.fromBufferAttribute(pp,px[i+2]);const area=b.sub(a).cross(c.sub(a)).length()*500000;
 counts[0]++;if(area<5)counts[1]++;if(area<20)counts[2]++;if(area<60)counts[3]++;if(area<1)counts[4]++}
-console.log(ix.length/3,start,counts)
+console.log(px.length/3,plain.userData.junctions.start,counts,'節を含む面の数',ix.length/3)
+assert.ok(ix.length<1.4*px.length,'節のために増えた面が4割以上')
 assert.ok(counts[0]>0 && counts[3]/counts[0]<.06);
 // マツ7の主枝が集まる範囲全体。一体の面の、辺を共有しない面の貫通を検査。
 // 差し込む小枝は付け根が親の面を貫くのが正しいので、一体の面だけを見る。
