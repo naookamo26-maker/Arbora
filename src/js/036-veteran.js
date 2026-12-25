@@ -168,9 +168,11 @@ function baseHollow(T,p,rates){
 }
 
 function agedWood(T,p){
+  const V3=a=>new THREE.Vector3().fromArray(a);
   const V=i=>new THREE.Vector3(T.px[i],T.py[i],T.pz[i]);
   const smooth=THREE.MathUtils.smoothstep, clamp=THREE.MathUtils.clamp;
   const level=veteranLevel(p.species,p.age), rates=VETERAN_RATES[p.species];
+  T.knots=placeKnots(T,p);
   delete T.src; delete T.limb;
   const deadWood=T.deadWood??=new Map(), deadWear=T.deadWear??=new Map();
   const sites=T.wounds=[];
@@ -206,6 +208,8 @@ function agedWood(T,p){
   }
   const hollow=baseHollow(T,p,rates);
   if(hollow) sites.push(hollow);
+  // 大きな傷や空洞の縁に、枝の節（037-knots）を重ねない
+  T.knots=T.knots.filter(k=>sites.every(w=>w.center.distanceTo(V3(k.center).addScaledVector(V3(k.out),k.R))>2.2*w.size*(w.tall??1)+2*k.wide));
   const {add,finish}=extendWood(T,deadWood);
   for(const w of sites){
     if(!w.dry) continue;

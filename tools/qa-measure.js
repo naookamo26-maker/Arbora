@@ -131,10 +131,9 @@ function girth(){
   const breast = radiusAt(1.3);
   return {swell, dbhCm: breast && round(breast * 200), forkM, radiiCm: rows.filter((q, i) => i % 3 === 0).map(q => Math.round(q.r * 100))};
 }
-// 幹から外へ行くほど、地面からの高さが増す根。15度ごとの方位で調べる。
+// 幹から外へ行くほど、根元からの高さが増す根。15度ごとの方位で調べる。
 // 根の頂点だけを見る（傾いた幹や低い枝を、上がった根と数えない）
 function rootRise(){
-  if (P.rootSurface !== 'ground') return {unavailable: 'non-ground'};
   const {pos: p, index: ix, count} = woodTriangles(), R = tree.rad[0], sectors = Array.from({length: 24}, () => []);
   const seen = new Uint8Array(p.length / 3);
   for (let t = 0; t < count; t++) {
@@ -144,7 +143,7 @@ function rootRise(){
     if (tag(i).owner >= 0) continue;
     const x = p[3 * i], z = p[3 * i + 2], d = Math.hypot(x, z);
     if (d <= 2.6 * R || d >= 14 * R) continue;
-    const h = p[3 * i + 1] - soil(x, z);
+    const h = p[3 * i + 1];
     if (h <= .02) continue;
     const row = sectors[Math.floor((Math.atan2(z, x) / Math.PI * 180 + 360) % 360 / 15)], ring = Math.floor(d / R);
     row[ring] = Math.max(row[ring] ?? 0, h);

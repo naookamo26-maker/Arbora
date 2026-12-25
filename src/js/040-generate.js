@@ -207,15 +207,18 @@ function raiseTree(p, quick){
     if(!p.sim?.tc) unhookLimbs(tree);
     // 輪郭へ寄せると枝先の偏りが少し戻るので、2回繰り返す
     const loose=p.sim?.tc ? 0 : THREE.MathUtils.smoothstep(p.age,50,90);
+    const rest={px:tree.px.slice(),py:tree.py.slice(),pz:tree.pz.slice()};
     for(let pass=0;pass<2;pass++){
       fanCrown(tree,p);
       loosenCrown(tree,loose,p.sim?.forkH||0);
       domeZelkova(tree,p);
     }
+    if(!p.sim?.tc) carryTwigs(tree,rest);
     // 輪郭へ広げると、葉の少ない枝も伸びて1本だけ飛び出すので、周りの茂みへもう一度寄せる
     gatherCrown(tree,.8*THREE.MathUtils.smoothstep(p.age,20,45),p.sim?.forkH||0,.6);
     if(!p.sim?.tc) unhookLimbs(tree);
     curveTwigs(tree,p);
+    if(!p.sim?.tc) easeTwigs(tree,THREE.MathUtils.smoothstep(p.age,4,14),p.sim?.forkH||0);
   }
   if(p.species==='モミジ'){
     if(!p.sim?.tc) drawInCrown(tree,1-.36*THREE.MathUtils.smoothstep(p.age,5,22));

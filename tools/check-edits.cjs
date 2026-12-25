@@ -99,7 +99,7 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ','モミジ']){
 }
 {
   const {P,treeProject}=fresh();
-  P.rootEdits=[{seed:P.seed,slot:1,angle:15,length:130,lift:35,thickness:110,bend:-5}];
+  P.rootEdits=[{seed:P.seed,slot:1,angle:15,length:130,lift:35,thickness:110,bend:-5,dive:0}];
   const file=treeProject.save(), other=fresh();
   other.treeProject.restore(file);
   assert.deepEqual(other.P.rootEdits,P.rootEdits);
@@ -109,11 +109,11 @@ for(const species of ['マツ','サクラ','スギ','ケヤキ','モミジ']){
 }
 {
   const {P,treeProject}=fresh();
-  P.rootEdits=[{seed:P.seed,slot:2,angle:18,length:148,lift:0,thickness:100,bend:0,burial:2.7}];
+  P.rootEdits=[{seed:P.seed,slot:2,angle:18,length:148,lift:0,thickness:100,bend:0,dive:12}];
   const other=fresh();
   other.treeProject.restore(treeProject.save());
   assert.deepEqual(other.P.rootEdits,P.rootEdits);
-  P.rootEdits[0].burial=-4;
+  P.rootEdits[0].dive=-40;
   assert.throws(()=>other.treeProject.restore(treeProject.save()));
 }
 {

@@ -120,14 +120,13 @@ const treeProject = (() => {
     const roots=edit.rootEdits;
     check(Array.isArray(roots) && roots.length<=256);
     const seen=new Set();
-    edit.rootEdits=roots.map(({seed,slot,angle,length,lift,thickness,bend,burial})=>{
+    edit.rootEdits=roots.map(({seed,slot,angle,length,lift,thickness,bend,dive})=>{
       check(Number.isInteger(seed) && range(seed,1,9999) && Number.isInteger(slot) && range(slot,0,15));
       check(range(angle,-30,30) && range(length,70,170) && range(lift,-100,100) &&
-        range(thickness,70,140) && range(bend,-25,25));
+        range(thickness,70,140) && range(bend,-25,25) && range(dive,-15,30));
       const key=seed+'-'+slot;
       check(!seen.has(key)); seen.add(key);
-      check(burial===undefined || range(burial,1.5,7));
-      return {seed,slot,angle,length,lift,thickness,bend,...(burial===undefined?{}:{burial})};
+      return {seed,slot,angle,length,lift,thickness,bend,dive};
     });
     const profile=edit.trunkProfile;
     if(profile!==null) check(Array.isArray(profile) && profile.length===points?.length &&

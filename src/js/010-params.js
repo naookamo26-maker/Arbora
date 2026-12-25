@@ -10,9 +10,9 @@ const P = {
   // 幹のカーブ（制御点 [x,y,z] m の配列。1点目は根元 0,0,0）。trunkCurveRest は作ったときの形（木全体を曲げるときの基準）。
   // trunkCurveMode：'bend' は育った木全体をカーブに沿って曲げる、'guide' は主軸がカーブに沿って育つ（成長の道しるべ）
   twig: 0.005,
-  // 根（055-roots.js）：表示、地表に見える範囲・幹を上る高さ・浮き上がり（樹種の値への倍率）、地表の形
+  // 根（055-roots.js）：表示、太さ・浅さ・幹を上る高さ（樹種の値への倍率）。groundRelief は画面の地面だけの起伏（091-ground.js）
   mossEnabled:true, mossHeight:1.8, mossDensity:100,
-  roots: true, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, rootSurface: 'ground', groundRelief: .65, rockH: 1.2, rockW: 2.2, radial: 8, trunkBend: 1.0, trunkLean: null, trunkLeanDir: null, trunkThick: 1.0, knobby: 1.0, barkRelief: 1,
+  roots: true, rootThick: 1.0, rootExpose: 0.3, rootRise: 2.6, groundRelief: .65, radial: 8, trunkBend: 1.0, trunkLean: null, trunkLeanDir: null, trunkThick: 1.0, knobby: 1.0, barkRelief: 1,
   leaves: true, textures: true, person: true, leafZone: 4, leafSize: 0.16, leafTilt: 45, leafDroop: 0.25,
   barkColor: '#5e574f', leafColor: '#4f8a3c', leafVar: 0.08,
   windOn: true, wind: 0.5, gust: 0.6, leafFlutter: 0.1, windDir: 30, translucency: 0.9, hdri: '晴れ時々くもりの空', hdriBg: true, backdrop: 'studio', envLight: 0.85, shadows: true, petals: true, wire: false, selfAO: 0.5,
@@ -22,7 +22,7 @@ const P = {
 //  trop: 枝の上向き傾向 / beta: 枝の出る角度 / gnarl: 枝のうねり / shed: 日陰での枯れやすさ / clear: 枝下高 / grav: 枝の垂れ
 //  rootDown: 下へ向かう根の本数（主根の本数への比）。深根性ほど多い
 //  rootN: 主根の本数の標準 / rootDepth: 地中の根の深さ（m）。深根性（ナラ・マツ・スギ・ケヤキ）は深く、浅根性は浅く
-//  rootExpose / rootRise / rootLift: 根の地表での見え方（055-roots.js）。地表に根が見える範囲・根張りが幹を上る高さ・地面からの浮き上がり。P 側の標準は expose 0.3・rise 2.6（ユーザーが選んだ値）
+//  rootExpose / rootRise / rootLift: 根の形（055-roots.js）。根の浅さ・根張りが幹を上る高さ・幹から出る所の高さ。P 側の標準は expose 0.3・rise 2.6（ユーザーが選んだ値）
 //    浅根性で根が地表に出やすい（サクラ・ブナ・カエデ）は大きく、深根性（スギ・ナラ）や細身の木（シラカバ）は小さく
 //  leafSize: 実寸（m）。広葉樹は葉身の長さ、マツは針葉の長さ、スギは小枝の長さ
 //  sprigs / sprigArea: 葉・花の小枝の数。細い枝1mあたりと、樹冠の投影1m²あたり（060-leaf-placement.js）
@@ -30,7 +30,7 @@ const P = {
 const SPECIES = {
   'ケヤキ':   { rootDown: 0.4, rootN: 8, rootDepth: 1.2, rootExpose: 1.0, rootRise: 1.1, rootLift: 1.0, bow: 0.7, knob: 1.0, shadeIntol: 0.8, tipBias: 1.25, spurTips: 20, spurAge: 8, spur: 2, lamB: 0.58, wave: 0.3, smooth: 0.85, trunkWave: 0, dbh: 0.85, forkH: 4.4, fountain: 1, fork: { low: .8, top: 2.2 }, scafUp: 0, scafLam: 0.72, straight: 0.4, bendMul: 0.15, scaf: 7, spread: 5, flare: 1.0, lobes: 6, kind: 'sim', leafColor: '#5f7e3e', barkColor: '#7a7268', leafSize: 0.065, sprigs: 6.5, sprigArea: 60, H: 1.1, lam: 0.46, lamL: 0.44, lead: 0.12, tropL: 0.25, trop: 0.16, beta: 16, gnarl: 0.0, shed: 0.0, clear: 0.22, grav: 0, vmax: 9, note: 'ほうき形。3〜4mのまっすぐな幹から太い主枝が噴水のようにまっすぐ放射状に伸びる' },
   'サクラ':   { rootDown: 0.3, rootN: 8, rootDepth: 0.6, rootExpose: 1.1, rootRise: 0.65, rootLift: 1.0, bow: 1.2, knob: 1.4, shadeIntol: 0.7, tipBias: 1.1, spurTips: 40, spurAge: 10, spur: 5, wave: 0.5, scafLam: 0.66, lamB: 0.58, smooth: 0.7, forkH: 2.6, fork: { low: .61, top: 1.24, open: .08, rise: .46 }, trunkWave: 0.3, dbh: 0.75, bendMul: 1.0, scaf: 9, scaf2: 9, spread: 5, flare: 0.7, lobes: 5, kind: 'sim', leafColor: '#4e8236', barkColor: '#4a3a33', leafSize: 0.09, sprigs: 12, sprigArea: 75, H: 0.9, lam: 0.44, lamL: 0.45, lead: 0.18, tropL: 0.15, trop: 0.1, beta: 56, gnarl: 0.18, shed: 0.0, clear: 0.3, grav: 0.02, vmax: 15, note: 'ソメイヨシノを想定。低い位置で幹が分かれ、横に張った古い枝から若い枝が立ち上がる' },
-  'モミジ':   { rootDown: 0.2, rootN: 8, rootDepth: 0.6, rootExpose: 0.4, rootRise: 0.55, rootLift: 0.5, bow: 0.9, knob: 1.1, shadeIntol: 0.2, tipBias: 1.1, spurTips: 30, spurAge: 9, spur: 3, wave: 0.6, scafLam: 0.56, lamB: 0.5, smooth: 0.72, forkH: 1.7, fork: { low: .5, top: 1.75, open: -.02, rise: .5 }, trunkWave: 0.5, dbh: 0.29, bendMul: 0.7, scaf: 8, scaf2: 9, spread: 7, flare: 0.75, lobes: 6, kind: 'sim', leafColor: '#5c8a35', autumn: 0.75, barkColor: '#7d7264', leafSize: 0.055, sprigs: 13, sprigArea: 21, H: 0.48, node: 0.68, lam: 0.48, lamL: 0.42, lead: 0.12, tropL: 0.12, trop: 0.13, beta: 42, gnarl: 0.14, shed: 0.0, clear: 0.22, clearMax: 0.7, grav: 0.01, vmax: 30, note: 'イロハモミジを想定。低い位置で数本に分かれ、横へ広げた枝に、葉が棚のように重なる' },
+  'モミジ':   { rootDown: 0.2, rootN: 8, rootDepth: 0.6, rootExpose: 0.75, rootRise: 0.55, rootLift: 0.5, bow: 0.9, knob: 1.1, shadeIntol: 0.2, tipBias: 1.1, spurTips: 30, spurAge: 9, spur: 3, wave: 0.6, scafLam: 0.56, lamB: 0.5, smooth: 0.72, forkH: 1.7, fork: { low: .5, top: 1.75, open: -.02, rise: .5 }, trunkWave: 0.5, dbh: 0.29, bendMul: 0.7, scaf: 8, scaf2: 9, spread: 7, flare: 0.75, lobes: 6, kind: 'sim', leafColor: '#5c8a35', autumn: 0.75, barkColor: '#7d7264', leafSize: 0.055, sprigs: 13, sprigArea: 21, H: 0.48, node: 0.68, lam: 0.48, lamL: 0.42, lead: 0.12, tropL: 0.12, trop: 0.13, beta: 42, gnarl: 0.14, shed: 0.0, clear: 0.22, clearMax: 0.7, grav: 0.01, vmax: 30, note: 'イロハモミジを想定。低い位置で数本に分かれ、横へ広げた枝に、葉が棚のように重なる' },
   'マツ':     { rootDown: 0.8, rootN: 5, rootDepth: 1.5, rootExpose: 0.9, rootRise: 0.6, rootLift: 1.0, bow: 0.6, knob: 1.3, smooth: 0.85, trunkWave: 3, dbh: 0.6, scaf: 10, flare: 0.6, lobes: 5, leafYears: 2, kind: 'sim', leafColor: '#3d6b3a', barkColor: '#6b4a3a', leafSize: 0.11, sprigs: 18, sprigArea: 100, H: 0.95, lam: 0.47, lamL: 0.5, lead: 0.5, tropL: 0.35, trop: 0.0, beta: 65, gnarl: 0.4, shed: 0.2, clear: 0.5, grav: 0, vmax: 6, needle: true, note: 'クロマツを想定。幹は曲がりながら立ち、古い横枝の先に二葉の束が集まる' },
   'スギ':     { rootDown: 0.6, rootN: 8, rootDepth: 1.2, rootExpose: 0.5, rootRise: 1.1, rootLift: 0.35, bow: 0.5, knob: 0.9, flare: 0.85, lobes: 7, cone: { perYear: 3, nb: [2, 3], pw: 0.6, eTop: 0.95, eSlope: 0.95, droop: 0.55, flat: 0.8, rise: [0.4, 0.85], lump: 0.34 }, kind: 'conifer', leafColor: '#3f5a2e', barkColor: '#6a4a3a', leafSize: 0.42, H: 1.1, aspect: 2.6, note: 'まっすぐな主幹。段が目立たず、上まで葉が詰まった細長い円錐形で、枝先はやや垂れる' },
 };

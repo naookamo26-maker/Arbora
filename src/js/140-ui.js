@@ -152,7 +152,7 @@ const shapeUI=UI.mode('shape','造形');
 const rootEditUI=K.el('div',{className:'tool',hidden:true});
 
 /* ---------- 環境 ---------- */
-const sceneUI=UI.mode('scene','環境','地面・風・光・表示を調整します。地面の起伏は根の形に効くので木の設定として保存し、風・光・表示は保存しません。');
+const sceneUI=UI.mode('scene','環境','地面・風・光・表示を調整します。地面の起伏は見るためだけのもので、根の形は変わりません。');
 K.toggle(sceneUI,P,'person',{label:'人型（1.7m）',onChange:v=>{person.visible=v;shadowDirty=true;}});
 K.select(sceneUI,P,'backdrop',{label:'背景',options:{'スタジオ（無地）':'studio','空と地面':'sky'},onChange:()=>{syncBackdrop();backdrop.apply();}});   // 092-backdrop.js
 const skyCtls=[K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:()=>setHDRI(P.hdri)}),
@@ -172,9 +172,9 @@ K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
 // 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）
 const petalCtl=K.toggle(displayUI,P,'petals',{label:'花びらを舞わせる',onChange:()=>petals.sync()});
 lodView.mount(K.section(sceneUI,'LOD'));
-// 地面の起伏：根は地面に沿って伸びる（055-roots.js の ROOT_SURFACES.ground）ので、変えると根を作り直す
+// 地面の起伏は見るためだけのもの（091-ground.js）。木と根は作り直さない
 const groundUI=K.section(sceneUI,'地面');
-slider(groundUI,'groundRelief',0,1,'地面の起伏');
+slider(groundUI,'groundRelief',0,1,'地面の起伏',()=>{syncGround(P);shadowDirty=true;editHistory.record();});
 const windUI=K.section(sceneUI,'風');
 K.toggle(windUI,P,'windOn',{label:'風揺れ',onChange:v=>{U.uWind.value=v?P.wind:0;shadowDirty=true;}});
 K.slider(windUI,P,'wind',{min:0,max:2,label:'強さ',onChange:v=>{U.uWind.value=P.windOn?v:0;shadowDirty=true;}});

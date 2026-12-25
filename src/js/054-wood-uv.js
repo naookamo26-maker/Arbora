@@ -1,6 +1,6 @@
 // 平滑化後の実寸に合わせて樹皮UVを緩和。切れ目の両側を別の点として解く。
 // 点と面は番号で扱い、値は型付き配列に並べる（同じ近傍を100回以上読むため、オブジェクトをたどるより速い）。
-function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,cut=null,even=false){
+function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootReach=0,cut=null,even=false){
   const rootFaces=cut ? joinRootUV(cut,pos,idx,start,uv,charts,tile) : null;
   // 点：木部の頂点番号と元のUV。同じ頂点でUVが違う点は nextAt でつなぐ
   const vertexOf=[], startU=[], startW=[], sideOf=[], nextAt=[];
@@ -83,7 +83,7 @@ function relaxWoodUV(pos,idx,start,uv,charts,weight,tile,rootSoil,rootReach=1.5,
     ofRoot[faceCount]=rootFaces?.has(rawFaces[k]) ? 1 : 0;
     faceIndex[faceCount]=rawFaces[k];
     targets[faceCount]=area/(tile*tile);
-    nearRoots[faceCount]=rootSoil && Math.abs(rootSoil.f(P[3*a],P[3*a+1],P[3*a+2]))<rootReach ? 1 : 0;
+    nearRoots[faceCount]=Math.abs(P[3*a+1])<rootReach ? 1 : 0;
     faceCount++;
   }
   // 隣の点：links の linkFrom[p] 〜 linkFrom[p+1]。面ごとに残りの2点を入れる（内側の辺は2回数える）

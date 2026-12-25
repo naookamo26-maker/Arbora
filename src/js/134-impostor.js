@@ -181,7 +181,7 @@ const impostor = (() => {
     if (mossMesh) await readyMoss(mossMesh.userData.barkStage).then(syncMossMaterial).catch(() => {});
     // 1方向の 128 画素は、標準の LOD2 を使う大きさと同じくらいなので、その形で焼く。設定で段を変えても、焼く形は変えない（明るさの係数を合わせてあるため）
     const woods = await lodWood.get(); if (!woods || job !== mine || mine.mark !== markOf()) return null;   // 待つ間に木や表示が替わった。ここから先は材質を写し取るので、表示を切り替えても焼き続けられる
-    const canopy = P.leaves ? finishedLeaves() : null, geo = mossColors(woods.far), box = [];
+    const canopy = P.leaves ? finishedLeaves() : null, geo = woods.far, box = [];
     // 木の全体が入る球。地中の根は写さない
     const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) if (pos.getY(i) > -.05) box.push(pos.getX(i), pos.getY(i), pos.getZ(i));
     if (canopy) { const M = canopy.instanceMatrix.array; for (let i = 0; i < canopy.count; i++) box.push(M[i*16+12], M[i*16+13], M[i*16+14]); }

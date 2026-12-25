@@ -7,10 +7,8 @@
    （木が大きくても、遠くで占める画素は変わらないため） */
 const LOD_BAKE = { wood: 16000, canopy: 60000, needles: 16000 };   // インポスターに焼く木の三角形の数。針葉は濃く写るので、葉を少なくする
 const LOD_TIGHT = 8000;      // 木部の面がこれより少ない段は、幹が歪むより先に小枝を減らす（089）。葉を出さない木では4倍
-const LOD_ROOTS = 0.3;       // LOD1 から先に残す根の深さ（m）
-const LOD_WOOD_MATS = [...BARK_MATS, ...MOSS_MATS.slice(0, 4)];   // 木部の面の材質。後ろの4つは苔をかぶった樹皮（薄い順）
-// 苔の材質は頂点の色を掛けるので、白を入れておく
-const mossColors = g => { if (!g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); return g; };
+const LOD_ROOTS = 0.6;       // LOD1 から先に残す根の深さ（m）
+const LOD_WOOD_MATS = [...BARK_MATS, ...MOSS_MATS.slice(0, 4), cutMat, deadMat];   // 木部の面の材質。4〜7は苔をかぶった樹皮（薄い順）、最後は樹皮のない所（085 の markBareWood）
 const triangleCount = g => (g.index?.count ?? g.attributes.position.count) / 3;
 
 // 面の一覧 { index, material, normal? } だけの木部を作る。使わない頂点を詰め、UVの切れ目（seamSources）の対応も付け直す
@@ -39,10 +37,10 @@ function pickWood(geo, { index, material, normal }){
   if (seams) g.userData.junctions = { controlPoints: n, seamSources: Int32Array.from(late, v => points[seams[v - base]]) };
   return g;
 }
-// 地表から depth より深い根を除いた面の一覧
+// 根元の高さから depth より深い根を除いた面の一覧
 function woodAbove(geo, depth){
-  const ix = geo.index.array, y = geo.attributes.position, soil = rootSurface(derive(P)), index = [], material = [];
-  const deep = v => y.getY(v) < (soil.height?.(y.getX(v), y.getZ(v)) ?? soil.groundY) - depth;
+  const ix = geo.index.array, y = geo.attributes.position, index = [], material = [];
+  const deep = v => y.getY(v) < -depth;
   for (const { start, count, materialIndex } of geo.groups.length ? geo.groups : [{ start: 0, count: ix.length, materialIndex: 0 }])
     for (let i = start; i < start + count; i += 3) if (depth === Infinity || !(deep(ix[i]) && deep(ix[i+1]) && deep(ix[i+2]))) { index.push(ix[i], ix[i+1], ix[i+2]); material.push(materialIndex); }
   return { index: Uint32Array.from(index), material: Uint8Array.from(material) };
@@ -78,7 +76,7 @@ function paintMossFaces(geo, faces){
 // 遠くの段ほど材質を減らし、描画の回数を抑える。樹皮は、広さが全体の share に満たない段階を、近い段階へまとめる。
 // 苔は、simple なら1つの濃さ（広さで重み付けした平均）にまとめる
 function mergeStages(geo, { index, material }, { share, simple }){
-  const P3 = geo.attributes.position.array, area = new Float64Array(8), to = Uint8Array.from({ length: 8 }, (_, m) => m);
+  const P3 = geo.attributes.position.array, area = new Float64Array(10), to = Uint8Array.from({ length: 10 }, (_, m) => m);
   for (let f = 0; f < material.length; f++) {
     const [a, b, c] = [0, 1, 2].map(k => index[f*3+k] * 3), e = [0, 1, 2].map(k => P3[b+k] - P3[a+k]), g = [0, 1, 2].map(k => P3[c+k] - P3[a+k]);
     area[material[f]] += Math.hypot(e[1]*g[2]-e[2]*g[1], e[2]*g[0]-e[0]*g[2], e[0]*g[1]-e[1]*g[0]);
@@ -86,7 +84,8 @@ function mergeStages(geo, { index, material }, { share, simple }){
   const bark = [0, 1, 2, 3], total = bark.reduce((s, m) => s + area[m], 0), big = bark.filter(m => area[m] > share * total);
   for (const m of bark) to[m] = big.reduce((p, q) => Math.abs(q - m) < Math.abs(p - m) ? q : p);
   const moss = area[4] + area[5] + area[6] + area[7];
-  if (simple && moss) to.fill(Math.round([4, 5, 6, 7].reduce((s, m) => s + m * area[m], 0) / moss), 4);
+  if (simple && moss) to.fill(Math.round([4, 5, 6, 7].reduce((s, m) => s + m * area[m], 0) / moss), 4, 8);
+  if (simple) { to[CUT_WOOD] = to[DEAD_BARK] = big[0] ?? 0; }   // 遠くでは樹皮と見分けがつかない
   return material.map(m => to[m]);
 }
 

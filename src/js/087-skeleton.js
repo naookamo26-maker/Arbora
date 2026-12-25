@@ -37,7 +37,7 @@ function skeletonMatrices(t, Q = null){
      幹からの距離と太さだけ半径の比で伸び縮みさせて使う（樹齢のドラッグで毎回作り直さずに済む）
    - それ以外（シード・樹種・根の設定・根の編集が変わった、半径が大きく変わった）は作り直す
    つまみを離すと本番の木（根も本番どおり）に入れ替わるので、伸び縮みのずれはドラッグ中だけ。 */
-const ROOT_FREE_KEYS = new Set(['age', 'heightScale', 'widthScale', 'trunkThick', 'trunkBend', 'trunkLean', 'trunkLeanDir', 'crownDepth', 'branchDrop', 'leafAmount', 'leafSize']);
+const ROOT_FREE_KEYS = new Set(['groundRelief', 'age', 'heightScale', 'widthScale', 'trunkThick', 'trunkBend', 'trunkLean', 'trunkLeanDir', 'crownDepth', 'branchDrop', 'leafAmount', 'leafSize']);
 let previewRootCache = { key: '', R0: 0, roots: null };
 function previewRootKey(Q){
   const parts = [];
@@ -51,9 +51,9 @@ function previewRootKey(Q){
 // 主根は幹の中心の高い所（根張りが幹を上る高さ）から育つ。本番は幹の裾（047 の formRootCollar）が
 // その部分を包み、出口から先だけを描く（055 の appendRoots）。簡易表示の幹はただの円柱なので、
 // そのまま描くと幹の中から太い根が突き出して根元の形が分からなくなる。
-// そこで、幹の表面より内側は描かず、幹の近くは本番の appendRoots と同じ考え方で背を地表へ下げる。
+// そこで、幹の表面より内側は描かない。
 // 幹の表面から少し内側に1点足して、根が幹から出ているように見せる。
-function rootDisplayPaths(roots, R0, S){
+function rootDisplayPaths(roots, R0){
   const out = [];
   for (const rt of roots) {
     if (!rt.y0) { out.push({ pts: rt.pts, rs: rt.rs }); continue; }
@@ -62,10 +62,7 @@ function rootDisplayPaths(roots, R0, S){
     while (k < end && Math.hypot(rt.pts[k].x, rt.pts[k].z) < R0) k++;
     const pts = [], rs = [];
     for (let i = k; i <= end; i++) {
-      const v = rt.pts[i], d = Math.hypot(v.x, v.z) / R0;
-      const ceiling = 0.8 * R0 / (1 + 0.55 * Math.max(0, d - 1.65));
-      const drop = Math.max(0, S.f(v.x, v.y, v.z) + 0.84 * rt.rs[i] - ceiling);
-      pts.push(v.clone().setY(v.y - drop)); rs.push(rt.rs[i]);
+      pts.push(rt.pts[i].clone()); rs.push(rt.rs[i]);
     }
     if (!pts.length) continue;
     const a = pts[0], d = Math.hypot(a.x, a.z) || 1, inner = 0.6 * R0 / d;
@@ -79,7 +76,7 @@ function previewRoots(t, Q){
   const key = previewRootKey(Q), R0 = t.rad[0], c = previewRootCache, s = c.R0 ? R0 / c.R0 : 0;
   if (c.key === key && s >= 0.8 && s <= 1.25) return { roots: c.roots, scale: s };
   const FL = flareStrength(Q) > 0.01 ? rootBasis(t, Q) : null;
-  const roots = rootDisplayPaths(growRoots(t, Q, FL), R0, rootSurface(Q));
+  const roots = rootDisplayPaths(growRoots(t, Q, FL), R0);
   previewRootCache = { key, R0, roots };
   return { roots, scale: 1 };
 }

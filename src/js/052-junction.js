@@ -489,27 +489,28 @@ function branchCollar(g,pos){
 
 // 子根が親の側面を抜ける位置から幹側へ、二股の背を連続させる。
 // 分岐の向きに沿う短い範囲だけに作用させ、土に潜った先端は持ち上げない。
-function supportRootForks(grids,pos,blend,soil){
+const ROOT_BARK=.9;   // 樹皮の凹凸を付ける根の深さ（幹の半径の何倍か）
+function supportRootForks(grids,pos,blend){
   const smooth=THREE.MathUtils.smoothstep,R=grids[0].rs[0];
   const forks=[];
-  for(const g of grids) if(g.surfaceFork){
+  for(const g of grids) if(g.rootFork){
     const a=g.origin,b=g.pts[g.first],x=b.x-a.x,z=b.z-a.z,len=Math.hypot(x,z);
     if(len<.01) continue;
     const r=Math.min(g.radius,.38*R);
-    const weight=smooth(r,.025,.10)*smooth(soil.f(b.x,b.y,b.z)/r,-1.1,-.15);
-    if(weight) forks.push({a,dx:x/len,dz:z/len,len,r,weight});
+    const weight=smooth(r,.025,.10)*(1-smooth(Math.abs(b.y-a.y)/len,.5,1));   // 急に下りる根には背を足さない
+    if(weight) forks.push({a,fall:(b.y-a.y)/len,dx:x/len,dz:z/len,len,r,weight});
   }
   if(!forks.length) return;
   for(const v of blend){
     const x=pos[3*v],y=pos[3*v+1],z=pos[3*v+2];
     if(y>2*R || y< -R) continue;
-    const d=soil.f(x,y,z);
     let lift=0;
     for(const f of forks){
       const u=x-f.a.x,w=z-f.a.z,r=f.r;
       const along=u*f.dx+w*f.dz, side=(u*f.dz-w*f.dx)/r;
       if(Math.abs(side)>1.6 || along< -2*r || along>f.len+2*r) continue;
       const reach=smooth(along,-2*r,.4*f.len)*(1-smooth(along,f.len,f.len+2*r));
+      const d=y-f.a.y-f.fall*Math.max(0,Math.min(f.len,along));   // 根の軸からの高さ
       const back=smooth(d/r,-.85,.15)*(1-smooth(d/r,1.5,3));
       lift=Math.max(lift,.49*r*f.weight*reach*back*(1-smooth(Math.abs(side),.1,1.6)));
     }
@@ -534,62 +535,9 @@ function cherryRelief(age,r,root){
   return .18+1.37*thick*smooth(age??0,5,33);
 }
 
-// 主根の軸に沿って、土に沈むほど低くなる丸い背を作る。
-// 親子を別々に膨らませず、接合面全体で同じ位置には同じ変形を使う。
-function liftPineRoots(trunk,soil,pos,idx,start,blend,grids){
-  const R=trunk.rs[0], smooth=THREE.MathUtils.smoothstep;
-  // 急傾斜では幹と根の隙間が狭いため、従来の抑制域を維持する。
-  if(trunk.pineMaturity<=.05) return;
-  const tracks=[];
-  for(const g of grids) if(g.ring){
-    const axis=[];
-    for(let i=1;i<=g.last;i++){
-      const {x,y,z}=g.pts[i], r=g.rs[i];
-      const visible=smooth(soil.f(x,y,z)/Math.max(.001,r),-1.05,-.24);
-      const rise=visible*smooth(r/R,.085,.32)*Math.min(.55*R,.97*r);
-      axis.push({x,z,r,rise});
-    }
-    if(axis.length) axis.unshift({...axis[0],x:0,z:0});
-    for(let i=1;i<axis.length;i++){
-      const a=axis[i-1], b=axis[i];
-      if(!a.rise && !b.rise) continue;
-      const dx=b.x-a.x,dz=b.z-a.z;
-      tracks.push({a,b,dx,dz,len2:dx*dx+dz*dz || 1});
-    }
-  }
-  const seen=new Uint8Array(pos.length/3);
-  for(let i=start;i<idx.length;i++){
-    const v=idx[i];
-    if(seen[v]) continue;
-    seen[v]=1;
-    const x=pos[3*v],z=pos[3*v+2], d=Math.hypot(x,z)/R;
-    const h=soil.f(x,pos[3*v+1],z)/R;
-    if(d<=1.48 || h<=0 || h>=2.6) continue;
-    let crest=0;
-    for(const {a,b,dx,dz,len2} of tracks){
-      const u=x-a.x,w=z-a.z,t=Math.max(0,Math.min(1,(u*dx+w*dz)/len2));
-      const width=.35*R+1.32*(a.r+t*(b.r-a.r));
-      const q=((u-t*dx)**2+(w-t*dz)**2)/(width*width);
-      if(q<1) crest=Math.max(crest,(a.rise+t*(b.rise-a.rise))*(1-q)**2);
-    }
-    if(!crest) continue;
-    // 地表から上の断面を伸ばし、接地線と土中は維持。幹の共有輪には触れない。
-    const section=1.05*h/(h+.36)*(1-smooth(h,.55,2.6));
-    pos[3*v+1]+=crest*section*trunk.pineMaturity*smooth(trunk.pineMaturity,.05,.15)*smooth(d,1.48,2.72);
-    blend.add(v);
-  }
-}
-
 // 接合部の辺を分割する。隣の面も同じ中点を参照して亀裂を防ぐ。
 function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   const strength=grids[0].barkStrength;
-  // 接合部をならす間は背の高低差を別に保持し、分割された辺にも補間する。
-  const profile=new Map();
-  for(const g of grids) if(g.profile?.length){
-    for(let i=1;i<=g.last;i++) if(g.profile[i]){
-      for(let j=0;j<g.seg;j++) profile.set(g.at(i,j),g.profile[i]);
-    }
-  }
   const collars=new Map();
   for(const g of grids) if(g.neck){
     for(const [v,d] of branchCollar(g,pos)){
@@ -606,7 +554,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     }
   }
 
-  // 平滑化の範囲とは独立に、太さと地面からの高さで樹皮の変位を決める。
+  // 平滑化の範囲とは独立に、太さと根元からの高さで樹皮の変位を決める。
   const mask=new Map(), smooth=THREE.MathUtils.smoothstep;
   // 断面では変位の上限と平滑化の重みだけを記録。高さは確定UVで読む。
   // 細分化しても共有頂点の変位は一つ。股の押し出し輪ではゼロに戻す。
@@ -647,9 +595,9 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
         const w=smooth(g.rs[i],.032,.115);
         if(!w) continue;
         for(let j=0;j<g.seg;j++){
-          const v=g.at(i,j), h=g.ground.f(pos[3*v],pos[3*v+1],pos[3*v+2]);
-          if(h>0){
-            mask.set(v,w*smooth(h,0,.075));
+          const v=g.at(i,j), h=pos[3*v+1]/R;
+          if(h>-ROOT_BARK){   // 根元より低い所も、置く先の地形で見えることがある
+            mask.set(v,w*smooth(h,-ROOT_BARK,.4-ROOT_BARK));
             if(cherry) cherry.set(v,cherryRelief(null,g.rs[i],true));
           }
         }
@@ -691,7 +639,6 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
       const q=peel.knots.get(b);
       peel.knots.set(v,peel.knots.get(a).map((x,j)=>(x+q[j])*.5));
     }
-    if(profile.has(a)||profile.has(b)) profile.set(v,((profile.get(a)||0)+(profile.get(b)||0))*.5);
     forkUV[v]=((forkUV[a]||0)+(forkUV[b]||0))*0.5;
     if(strength && (mask.has(a)||mask.has(b))) mask.set(v,((mask.get(a)||0)+(mask.get(b)||0))*0.5);
     if(cherry && (cherry.has(a)||cherry.has(b)))
@@ -944,18 +891,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   if(trunk.barkName==='matsu' || trunk.cherryShoulder) filletForks(pos,idx,start,blend,forks,upper);
   fillNecks(grids,pos,idx,start,blend,formed,belongs);   // ならしで細った枝の付け根を戻す（053-fill-necks.js）
   if(forks.length){ roundCreases(); cleanForkEdges(pos,idx,start,blend,forks,charts); }
-  const soil=grids.find(g=>g.ring)?.ground;
-  // 接地線を固定し、幹の共有輪と地下には影響させない。
-  for(const [v,w] of profile){
-    const y=soil.f(pos[3*v],pos[3*v+1],pos[3*v+2]);
-    if(y<=0) continue;
-    const R=grids[0].rs[0];
-    pos[3*v+1]+=w*y/(1+y/(1.25*R));
-    blend.add(v);
-  }
-  profile.clear();
-  if(soil && !soil.rock) supportRootForks(grids,pos,blend,soil);
-  if(soil && !soil.rock && collar && trunk.pineMaturity) liftPineRoots(trunk,soil,pos,idx,start,blend,grids);
+  supportRootForks(grids,pos,blend);
   if(collar && (trunk.flute || (trunk.barkName==='matsu' && trunk.pineSupport))){
     const flutes=fluteTrunk(trunk,grids,pos,adj.keys());
     // 稜の曲線は残し、頂点ごとのむらだけを軽くならす。
@@ -988,7 +924,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   for(let pass=0;pass<5;pass++){relax(nor,0.55,normalMask);normalize();}
   fairForkSurface(forks,pos,nor,idx,start,upper);
   relaxWoodUV(pos,idx,start,channels[2][0],charts,forkUV,grids[0].tile,
-    soil && !soil.rock && collar && (trunk.pineMaturity>.05 || trunk.flute>.05) ? soil : null,trunk.flute ? .3 : 1.5,collar ? rootFlareCuts(trunk,grids,pos) : null,trunk.barkName==='sakura' || !!collar);
+    collar && (trunk.pineMaturity>.05 || trunk.flute>.05) ? (trunk.flute ? .3 : 1.5) : 0,collar ? rootFlareCuts(trunk,grids,pos) : null,trunk.barkName==='sakura' || !!collar);
   // 裾の法線と周辺の平均法線との差だけを強調。樹皮の再計算後にも反映する。
   const accent=new Map();
   if(relief.size){
@@ -1213,7 +1149,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   }
   for(const v of mask.keys()) A.fromArray(nor,3*v).normalize().toArray(nor,3*v);
   shadeCollar();
-  if(peel) trunk.peel.result=formCherryPeels(peel,pos,nor,idx,start,channels,charts,trunk.peel.tint);
+  if(peel) trunk.peel.result=formCherryPeels(peel,pos,nor,idx,start,channels,charts);
 }
 // 細い面では短辺だけで安全な変位を決められない。元の面への投影面積を
 // 確認し、危険な面の共有頂点だけ減衰。隣の面も変わるので再確認する。
@@ -1894,7 +1830,7 @@ function cherryPeelField(g,grids){
 
 // 一枚の面の全ての等値線を同時に処理。切断点は元の辺で共有し、
 // 既存の面を置換するため裏に元の樹皮や空隙は残らない。
-function formCherryPeels(field,pos,nor,idx,start,channels,charts,tint){
+function formCherryPeels(field,pos,nor,idx,start,channels,charts){
   const smooth=THREE.MathUtils.smoothstep, mix=THREE.MathUtils.lerp;
   const samples=new Map(), heights=new Map(), point=new THREE.Vector3();
   const levels=[-.032,-.008,0,.004,.019,.032];
@@ -1903,7 +1839,6 @@ function formCherryPeels(field,pos,nor,idx,start,channels,charts,tint){
     const rise=smooth(d,-.107,0), inner=smooth(d,0,.004)*(1-smooth(d,.019,.032));
     // 外皮の幅約10cmに対し、薄い端面と内皮は数mm〜数cm。
     heights.set(v,w*(.019*rise*(.64+.36*smooth(d,-.018,0))*(1-smooth(d,0,.004))-.004*inner));
-    tint[v]=w*inner;
   }
   for(const [v,[x,z,r,age]] of field.knots){
     point.fromArray(pos,3*v);
