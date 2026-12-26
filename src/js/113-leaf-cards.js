@@ -8,7 +8,7 @@
 // pine はマツだけの曲げで、cup は左右の端の上がり、lift は先の段を起こす角度（ラジアン）
 const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, needleBias: -2, shade: .45, bend: .5, bloomBend: .2, puff: 1, sun: .7, pine: { cup: .4, lift: .8 } };
 const leafCards = (() => {
-  const kind = () => P.species + (P.species === 'サクラ' && P.blossom ? 'の花' : leafLook().drawn ? P.leafColor : '');
+  const kind = () => P.species + (P.species === 'サクラ' && P.blossom ? 'の花' : leafLook().drawn ? P.leafColor : '') + mapSwap.mark('leaf');
   const made = new Map(), jobs = new Map();
   // 影を描くときの、縮めた画像のずらし。ふだんは 0（ちらつかないよう、ならした画像）。高品質の静止画（176）は光の向きを散らして平均するので、
   // 縮めない画像で葉のすき間まで光を通す。ならした画像ではすき間が埋まり、すべての光に影が付く静止画では葉が暗く沈む
@@ -158,9 +158,9 @@ const leafCards = (() => {
   }
   async function build(species){
     // 花と針葉は、色の画像だけを使う（100 の applyTextures と同じ）。向きと粗さは、何も描いていない画像にする
-    const bloom = species.endsWith('の花'), needles = leafLook().drawn, leaf = BARK2_OF[P.species] + '-leaf', gloss = bloom || needles ? .7 : species === 'サクラ' ? .8 : 1;
+    const bloom = species.includes('の花'), needles = leafLook().drawn, leaf = BARK2_OF[P.species] + '-leaf', gloss = bloom || needles ? .7 : P.species === 'サクラ' ? .8 : 1;
     const flat = (...c) => { const t = new THREE.DataTexture(Uint8Array.of(...c, 255), 1, 1); t.needsUpdate = true; return t; };
-    const plain = bloom || needles, [map, normalMap, roughnessMap] = plain ? [needles ? needles() : surfaceTexture('cherry-blossom.jpg', true), flat(128, 128, 255), flat(255, 255, 255)] : [surfaceTexture(leaf + '.jpg', true), surfaceTexture(leaf + (leaf === 'momiji-leaf' ? '-normal.jpg' : '-normal.png'), false), surfaceTexture(leaf + '-rough.jpg', false)];
+    const plain = bloom || needles, [map, normalMap, roughnessMap] = plain ? [mapSwap.use('leaf', 'map', needles ? needles() : surfaceTexture('cherry-blossom.jpg', true)), flat(128, 128, 255), flat(255, 255, 255)] : [surfaceTexture(leaf + '.jpg', true), surfaceTexture(leaf + (leaf === 'momiji-leaf' ? '-normal.jpg' : '-normal.png'), false), surfaceTexture(leaf + '-rough.jpg', false)].map((t, i) => mapSwap.use('leaf', MAP_KINDS[i], t));
     if ((await Promise.all([map, normalMap, roughnessMap].map(t => t.userData.ready ?? true))).includes(false)) throw Error('葉の画像を読み込めませんでした');
     if (kind() !== species) return null;
     const pictures = shoot({ map, normalMap, roughnessMap, bump: 1.2, bloom }); await breathe();
@@ -192,9 +192,9 @@ const leafCards = (() => {
     const value = quietly(target, () => { const [sum, on] = count(all), kept = pick.cut ? count(seen)[1] : on; return kept ? sum / kept : 0; });
     all.dispose(); seen.dispose(); target.dispose(); mesh.geometry.dispose(); mesh.dispose(); return value;
   }
-  // 描いた針葉の画像には葉の色が入り、色を変えるたびに写し直す。前の色の画像は捨てる
+  // 描いた針葉の画像には葉の色が入り、色を変えるたびに写し直す。前の色の画像と、差し替えた画像（101）から作ったものは捨てる
   function retire(){
-    if (leafLook().drawn) for (const [k, v] of made) if (k.startsWith(P.species)) { for (const t of ['map', 'normalMap', 'roughnessMap']) v.material[t].dispose(); v.material.dispose(); v.shadow.dispose(); made.delete(k); }
+    for (const [k, v] of made) if (k.startsWith(P.species) && (leafLook().drawn || k.includes('#'))) { for (const t of ['map', 'normalMap', 'roughnessMap']) v.material[t].dispose(); v.material.dispose(); v.shadow.dispose(); made.delete(k); }
   }
   return {
     set fineShadow(on){ shadowBias.value = on ? -12 : 0; },

@@ -1,9 +1,9 @@
 /* ---------- 桜の花びら ----------
    満開のサクラのとき、花房のあたりから花びらを落とす。風の向き・強さ・突風に合わせて流れ、
    ひらひら回りながら落ちて、地面にしばらく積もってから小さくなって消える。消えた花びらは樹冠から出直す。
-   1枚の InstancedMesh（PC 3200枚・スマホ 1400枚）で描き、影は落とさない。環境の「表示」で切り替える（保存しない）。 */
+   1枚の InstancedMesh（PC 3200枚・スマホ 1400枚）で描き、影は落とさない。「光と背景」で切り替える（保存しない）。 */
 const petals = (() => {
-  const N = matchMedia('(max-width:760px)').matches ? 1400 : 3200;
+  const N = matchMedia('(max-width:820px)').matches ? 1400 : 3200;
   // 花びら1枚：長さ約5cm（実物は約1.5cm。離れて見ても粒が分かるよう大きめ）。先端に浅い切れ込みを入れ、少し反らせる
   const geo = (() => {
     const s = new THREE.Shape(), L = 0.05, W = 0.019;
@@ -47,7 +47,7 @@ const petals = (() => {
   const q = new THREE.Quaternion(), m = new THREE.Matrix4(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3();
   const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const groundAt = (x, z) => groundHeight(P)?.(x, z) ?? 0;
-  const active = () => !veiled && P.petals && P.leaves && P.species === 'サクラ' && P.blossom && !!sources && !!trunk?.visible;   // 簡易表示と成長の再生の間は散らさない
+  const active = () => !veiled && P.petals && P.leaves && !leavesVeiled() && P.species === 'サクラ' && P.blossom && !!sources && !!trunk?.visible;   // 簡易表示と成長の再生の間は散らさない
 
   // 花房の位置から1枚出す。y を渡したときは、その高さから落ち始める（最初の一画面を埋めるため）
   function spawn(i, y) {

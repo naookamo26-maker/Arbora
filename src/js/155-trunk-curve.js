@@ -1,25 +1,16 @@
 /* ---------- 幹のパス（3Dビューで制御点をドラッグして編集） ----------
-   開く・閉じるは 157-modeler.js が決める（「造形」で幹を選んでいる間だけ開く）。
+   開く・閉じるは 157-modeler.js が決める（「全体を曲げる」を選んでいる間だけ開く）。
    P.trunkCurve は制御点 [x,y,z]（m）の配列。1点目は根元（0,0,0）で動かさない（太さだけ変えられる）。
    カーブは成長の「道しるべ」で、主軸がこのカーブに沿って伸びる（020・030 の trunkSteer / trunkCurveAt）。
-   編集中は、カーブの線と制御点を木の手前に重ねて表示する（奥行きで隠れない）。点のドラッグは、
+   編集中は、カーブの線と制御点を木の手前に重ねて表示する（描くのは 156-limb-marks）。点のドラッグは、
    カメラに向いた平面の上で動かす（視点を回すと、奥行き方向にも動かせる） */
 const TC = (() => {
-  const group = new THREE.Group(); group.visible = false; group.renderOrder = 999;
-  const lineGeo = new THREE.BufferGeometry(), ptGeo = new THREE.BufferGeometry();
-  const lineMat = new THREE.LineBasicMaterial({ color: 0xffb02e, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false });
   // 点は丸く描く（白い円のテクスチャを頂点色で塗る）
   const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill(); x.lineWidth = 6; x.strokeStyle = 'rgba(40,30,20,0.9)'; x.stroke();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill(); x.lineWidth = 6; x.strokeStyle = 'rgba(16,19,15,0.9)'; x.stroke();
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-  const ptMat = new THREE.PointsMaterial({ size: 18, map: dot, alphaTest: 0.5, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, toneMapped: false });
-  const line = new THREE.Line(lineGeo, lineMat), pts = new THREE.Points(ptGeo, ptMat);
-  line.renderOrder = pts.renderOrder = 999; line.frustumCulled = pts.frustumCulled = false;
-  const cageGeo = new THREE.BufferGeometry(), cage = new THREE.Line(cageGeo, new THREE.LineDashedMaterial({ color: 0xffb02e, dashSize: 0.3, gapSize: 0.25, depthTest: false, transparent: true, opacity: 0.6, toneMapped: false }));
-  cage.renderOrder = 998; cage.frustumCulled = false;
-  group.add(line, cage, pts); scene.add(group);
-  const C_BASE = new THREE.Color(0x9a9a9a), C_PT = new THREE.Color(0xffb02e), C_ON = new THREE.Color(0xff5a2e);
-  let open_ = false, drag = null, hover = -1, onPick = null;   // onPick：選んだ点が変わったとき（157 が、点の太さと角ばりのスライダーを出す）
+  const group = new THREE.Group(); group.visible = false; scene.add(group);   // 干渉の印（contacts）だけを入れる
+  let open_ = false, drag = null, hover = -1, onDraw = null, curve = [];   // onDraw：線・点・選択が変わったとき（157 が木の上に描き、点の太さと角ばりを設定欄に出す）
   const msg = t => $('tcmsg').textContent = t;
   // 編集前の骨格（157 が持つ）。主枝や塊の編集を掛ける前の形から、幹のパスを作る
   const bare = () => modeler.base;
@@ -57,10 +48,9 @@ const TC = (() => {
   const straight = (h, n = 5) => Array.from({ length: n }, (_, k) => [0, +(h * k / (n - 1)).toFixed(3), 0]);
 
   const selected=new Set(), action=$('tcaction');
-  const cyan=new THREE.Color(0x00e8ff), pinColor=new THREE.Color(0xbe88ff);
   action.onchange=()=>{
     selected.clear();
-    msg(action.value==='multi'?'点をタップして選択。水色の点をまとめてドラッグできます。':
+    msg(action.value==='multi'?'点をタップして選択。白い点をまとめてドラッグできます。':
       action.value==='pin'?'点をタップして固定・解除。紫の点は動きません。':'点をドラッグして移動します');
     redraw();
   };
@@ -84,14 +74,6 @@ const TC = (() => {
     msg(layer.value==='local'?'この調整は「局所を解除」で取り除けます':'局所の調整を残して全体を曲げます');
   };
 
-  function updateLine(geo,points){
-    if(geo.attributes.position && geo.attributes.position.count!==points.length){
-      geo.dispose();
-      geo.deleteAttribute('position');
-    }
-    geo.setFromPoints(points);
-    geo.computeBoundingSphere();
-  }
   function changeBend(factor){
     const old=P.trunkCurve;
     const next=adjustTrunkBend(old,selected,P.trunkPins,factor);
@@ -124,34 +106,27 @@ const TC = (() => {
     for(const id of Object.keys(profileActions)) $(id).disabled=!!drag || !selected.size;
     const values=new Set([...selected].map(i=>P.trunkProfile?.[i]?.[1]||0));
     $('tcangle').textContent=!values.size?'—':values.size>1?'混在':[...values][0]+'°';
-    onPick?.();
     action.disabled=!!drag;
     $('tcflatten').disabled=!P.trunkLocal || !!drag || !!P.trunkPins.length;
     for(const id of ['tcadd','tcdel','tcstraight','tcnow']) $(id).disabled=!!drag || (id!=='tcadd' && !!P.trunkPins.length);
     const a = P.trunkCurve; if (!a) return;
     const editable=[...selected].some(i=>i>0 && i<a.length-1 && !P.trunkPins.includes(i));
     $('tcsoften').disabled=$('tcsharpen').disabled=!!drag || !editable;
-    // 木全体を曲げるときは、点を結ぶ折れ線の角を丸めた線（小さな角はなめらかに、大きな角は節で折れたように）。点どうしは点線で結ぶ
-    const bend = P.trunkCurveMode !== 'guide';
-    updateLine(lineGeo,bend ? elbowPoints(a, trunkRadiusFn(bare()), P.trunkProfile?.map(q=>q[2]/100)) : curveOf(a).getPoints(Math.max(32, a.length * 24)));
-    updateLine(cageGeo,a.map(q => new THREE.Vector3(q[0], q[1], q[2]))); cage.computeLineDistances(); cage.visible = bend;
-    const pos = new Float32Array(a.length * 3), col = new Float32Array(a.length * 3);
-    const weights=drag?.weights || (hover>0?groupWeights(hover):[]);
-    a.forEach((q,i)=>{
-      pos.set(q,i*3);
-      (P.trunkPins.includes(i)?pinColor:selected.has(i)?cyan:i?C_PT.clone().lerp(C_ON,weights[i]||0):C_BASE).toArray(col,i*3);
-    });
-    ptGeo.dispose();
-    ptGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ptGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    ptGeo.computeBoundingSphere();
+    // 木全体を曲げるときは、点を結ぶ折れ線の角を丸めた線（小さな角はなめらかに、大きな角は節で折れたように）
+    curve = P.trunkCurveMode !== 'guide' ? elbowPoints(a, trunkRadiusFn(bare()), P.trunkProfile?.map(q=>q[2]/100)) : curveOf(a).getPoints(Math.max(32, a.length * 24));
+    onDraw?.();
   }
+  // 木の上に描く線と点（156-limb-marks の形）
+  const marks = () => !open_ || !P.trunkCurve ? { paths: [], handles: [] } : {
+    paths: [{ pts: curve.map(q => q.toArray()), look: 'on' }],
+    handles: P.trunkCurve.map((at, i) => ({ kind: i ? 'limb' : 'base', at, on: selected.has(i), pin: P.trunkPins.includes(i), sharp: (P.trunkProfile?.[i]?.[2] ?? 0) / 100 })) };
   // 編集したら、カーブに沿って育て直す（カメラはそのまま）
   const regrow = () => { treePreview.end(true); P.useTrunkCurve = true; tcShow(); refresh(); schedule(false); };
 
-  // 画面上でいちばん近い制御点（CSS px で 18 以内）
+  // 画面上でいちばん近い制御点（CSS px で、マウスは 18、指は 27 以内）
   const v3 = new THREE.Vector3();
   function pick(e){
-    const r = canvas.getBoundingClientRect(); let best = -1, bd = 18 * 18;
+    const r = canvas.getBoundingClientRect(); let best = -1, bd = (e.pointerType === 'touch' ? 27 : 18) ** 2;
     P.trunkCurve.forEach((q, i) => { v3.set(q[0], q[1], q[2]).project(camera); if (v3.z > 1) return;
       const sx = (v3.x + 1) / 2 * r.width + r.left, sy = (1 - v3.y) / 2 * r.height + r.top, d = (sx - e.clientX) ** 2 + (sy - e.clientY) ** 2;
       if (d < bd) { bd = d; best = i; } });
@@ -187,7 +162,7 @@ const TC = (() => {
   }, true);
   canvas.addEventListener('pointermove', e => {
     if (!open_ || !P.trunkCurve) return;
-    if (!drag) { const h = pick(e); if (h !== hover) { hover = h; canvas.style.cursor = h > 0 ? 'grab' : ''; redraw(); } return; }
+    if (!drag) { const h = pick(e); if (h !== hover) { hover = h; canvas.style.cursor = h > 0 ? 'grab' : ''; } return; }
     if(e.pointerId!==drag.id || !onRay(e,drag.plane)) return;
     if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4) return;
     const delta=hit.clone().sub(drag.start).toArray();
@@ -206,7 +181,7 @@ const TC = (() => {
     }
     if(drag.multi && !drag.moved){
       if(e.type==='pointercancel'?!drag.already:drag.already) selected.delete(drag.i);
-      msg(selected.size+'点を選択中。水色の点をドラッグして移動します');
+      msg(selected.size+'点を選択中。白い点をドラッグして移動します');
     }
     const moved = drag.moved; drag = null; controls.enabled = true; canvas.style.cursor = hover > 0 ? 'grab' : ''; redraw();
     if (moved) { regrow(); msg(P.trunkCurveMode==='guide' ? 'カーブに沿って育て直しました' : '枝葉を保って幹を曲げました'); }
@@ -295,5 +270,5 @@ const TC = (() => {
     P.trunkProfile=P.trunkCurve.map((_,i)=>{ const q=P.trunkProfile?.[i] || [0,0,0]; return list.includes(i) ? q.with(k,k ? value : value-100) : q; });
     redraw();
   }
-  return { open, close, spot, setSpot, regrow, set onPick(f){ onPick=f; }, redraw, contacts, synced, dot, get dragging(){ return !!drag; } };
+  return { open, close, spot, setSpot, regrow, get marks(){ return marks(); }, set onDraw(f){ onDraw=f; }, redraw, contacts, synced, get dragging(){ return !!drag; } };
 })();

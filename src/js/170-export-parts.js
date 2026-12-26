@@ -118,7 +118,7 @@ void ArboraPixel(float3 view, float3 from, float3 ray, out float4 color, out flo
   const last = lodSettings.value.steps.length, guide = `Arbora のゲーム用の書き出し
 
 FBX
-  Arbora_LOD0〜LOD${last - 1}：近くから順に使う形。Arbora_LOD${last}：いちばん遠くで使うインポスターの板。
+  Arbora_LOD0〜LOD${last - 1}：近くから順に使う形。Arbora_LOD${last}：いちばん遠くで使うインポスター。
 
 インポスター
   木を上半分の ${grid}×${grid} 方向から焼いた絵を並べた画像と、見る向きに近い3枚を混ぜる計算です。
@@ -134,7 +134,7 @@ FBX
      camera は木の座標でのカメラの位置です。影を描くときは、カメラの代わりに光の側の遠い点を渡す
      座標は、根元が原点、Y が上、右手系、メートル。エンジンの軸が違うときは、渡す前にこの座標へ直し、position と normal は戻す
      GPU のメモリは、BC7 などの1画素1バイトの圧縮で、木1本の種類につき約 ${cardMemory(size)}。同じ木を何本並べても増えない
-     減らしたいときは、「環境 → LOD」でインポスターの画像の大きさを小さくする
+     減らしたいときは、「LOD設定」でインポスターの画像の大きさを小さくする
   3. アルファの切り抜き（しきい値 ${CARD.cut}）、不透明、片面で描く
 
   この木の中心：${[center.x, center.y, center.z].map(n).join(', ')}　半径：${n(radius)}

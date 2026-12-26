@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
@@ -19,127 +19,84 @@
 <link rel="preload" as="fetch" crossorigin href="surface/sky-clear-display.jpg">
 <link rel="preload" as="fetch" crossorigin href="ground/neutral-soil.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 <!-- build:style -->
 </style>
 </head>
 <body>
-<canvas id="view" aria-label="生成された樹木の3Dビュー"></canvas>
-
-<header id="topbar">
-  <h1>Arbora</h1>
-  <div class="group pc-only" role="group" aria-label="ファイル">
-    <button id="open" title="保存した木（JSON）を開く">開く</button>
-    <button id="save" title="今の木の設定と編集をJSONで保存">保存</button>
-    <button id="fbx" title="静止メッシュ・UV・法線・テクスチャ">書き出し（FBX）</button>
+<header id="topbar"></header>
+<nav id="outline" aria-label="編集する所"></nav>
+<main id="stage">
+  <canvas id="view" aria-label="生成された樹木の3Dビュー"></canvas>
+  <svg id="marks" aria-hidden="true"></svg>
+  <div id="display" role="group" aria-label="表示の切り替え"></div>
+  <div id="tools" role="group" aria-label="枝の道具" hidden></div>
+  <div id="views" role="group" aria-label="視点">
+    <button type="button" data-view="fit" title="木の全体を画面に収める">全体</button>
+    <button type="button" data-view="front" title="正面から見る">正面</button>
+    <button type="button" data-view="side" title="横から見る">側面</button>
+    <button type="button" data-view="top" title="真上から見る">上</button>
+    <button type="button" data-view="up" title="木の下から見上げる">見上げ</button>
   </div>
-  <div class="group" role="group" aria-label="履歴">
-    <button id="undo" data-hist="undo" class="icon" disabled title="戻す（Ctrl+Z）" aria-label="戻す">↶</button>
-    <button id="redo" data-hist="redo" class="icon" disabled title="やり直す（Ctrl+Shift+Z）" aria-label="やり直す">↷</button>
+  <div id="confirm" role="group" aria-label="切る前の確認" hidden></div>
+  <div id="notice">
+    <p id="busy" role="status"><span id="busytext">生成中…</span><button id="cancelbuild" type="button" title="作りかけの木を捨てて、前の木に戻す">中止</button></p>
+    <p id="msg" role="status"></p>
   </div>
-  <div class="group" role="group" aria-label="木">
-    <button class="main" id="regen" disabled title="同じ樹種・樹齢で別のシードを試す">別のシード</button>
-    <button id="cands" disabled title="シード違いの候補を並べて選ぶ">候補</button>
-    <button id="play" disabled title="枝が1年目から今の樹齢まで育ち、最後に葉や花が開く様子を再生">成長を再生</button>
+  <div id="stillbar" role="group" aria-label="高品質の静止画" hidden>
+    <span id="stillmodel" title="描いているモデル"></span>
+    <output id="stillstate"></output>
+    <label><span>背景</span><select id="stillscene"><option value="studio">スタジオ</option><option value="sky">空と地面</option></select></label>
+    <label><span>光の向き</span><input id="stillturn" type="range" min="-180" max="180" step="5" value="0"></label>
+    <label class="pc-only"><span>大きさ</span><select id="stillsize"><option value="0">画面と同じ</option><option value="3840">4K（長辺3840px）</option></select></label>
+    <button id="stillfit" type="button" class="soft" title="木の全体を画面に収める">全体</button>
+    <button id="stillsave" type="button" class="main pc-only">画像を保存</button>
+    <button id="stillclose" type="button" class="soft">閉じる</button>
   </div>
-  <div class="spacer"></div>
-  <button id="helpbtn" class="icon" aria-haspopup="dialog" title="使い方">?</button>
-</header>
-
-<div id="views" role="group" aria-label="視点">
-  <button data-view="fit" title="木の全体を画面に収める">全体</button>
-  <button data-view="front" title="正面から見る">正面</button>
-  <button data-view="side" title="横から見る">側面</button>
-  <button data-view="top" title="真上から見る">上面</button>
-  <button data-view="up" title="木の下から見上げる">見上げ</button>
-</div>
-
-<button id="stillopen" type="button" title="いま見えているモデルを、同じ視点のまま、柔らかい光で時間をかけて描く">高品質で見る</button>
-
-<div id="stillbar" role="group" aria-label="高品質の静止画" hidden>
-  <span id="stillmodel" title="描いているモデル"></span>
-  <output id="stillstate"></output>
-  <label><span>背景</span><select id="stillscene"><option value="studio">スタジオ</option><option value="sky">空と地面</option></select></label>
-  <label><span>光の向き</span><input id="stillturn" type="range" min="-180" max="180" step="5" value="0"></label>
-  <label class="pc-only"><span>大きさ</span><select id="stillsize"><option value="0">画面と同じ</option><option value="3840">4K（長辺3840px）</option></select></label>
-  <button id="stillfit" type="button" title="木の全体を画面に収める">全体</button>
-  <button id="stillsave" type="button" class="main pc-only">画像を保存</button>
-  <button id="stillclose" type="button">閉じる</button>
-</div>
-
-<button id="cutline" type="button" class="main" hidden></button>
-<div id="editbars">
-<div id="editbtns">
-<div id="branchbar" role="group" aria-label="枝を足す" hidden><button id="brnew" type="button">枝を足す</button><button id="brswap" type="button">別の枝ぶり</button><button id="brdel" type="button">足した枝を消す</button></div>
-<div id="limbbar" role="group" aria-label="枝の操作点" hidden><button id="ptadd" type="button">点を足す</button><button id="ptdel" type="button">点を消す</button><button id="ptpin" type="button">固定する</button></div>
-</div>
-<div id="pointbar" role="group" aria-label="選んだ点の形" hidden>
-  <label><span>点の太さ</span><input id="ptthick" type="range" step="5"><output id="ptthickout"></output></label>
-  <label id="ptsharprow"><span>角ばり</span><input id="ptsharp" type="range" min="0" max="100" step="5"><output id="ptsharpout"></output></label>
-</div>
-</div>
-<div id="cutbar" role="group" aria-label="選んだ切り口" hidden>
-  <label><span>切ってからの年数</span><input id="cutyears" type="range" min="0" step="1"><output id="cutyearsout"></output></label>
-  <button id="cutundo" type="button">枝を戻す</button>
-</div>
-
-<nav id="modes" aria-label="モード"></nav>
-
-<aside id="inspector" aria-label="パラメータ">
-  <div id="inshead">
-    <h2 id="modetitle"></h2>
-    <button id="sheetbtn" class="icon" aria-expanded="true" aria-controls="pages" title="畳む">▾</button>
-  </div>
+</main>
+<section id="years" aria-label="樹齢"></section>
+<aside id="inspector" aria-label="設定">
+  <div id="inshead"><h2 id="modetitle"></h2><button id="sheetbtn" type="button" class="icon phone" aria-expanded="true" aria-controls="pages"></button></div>
   <div id="pages"></div>
 </aside>
+<nav id="tabs" aria-label="編集する所"></nav>
 
-<footer id="statusbar">
-  <output id="treeMetrics" aria-label="樹木の寸法"></output>
-  <output id="modelNow" aria-label="表示しているモデルと三角形数"></output>
-  <span id="msg" role="status"></span>
-  <span id="busy" role="status"><span id="busytext">生成中…</span><button id="cancelbuild" title="作りかけの木を捨てて、前の木に戻す">中止</button></span>
-  <button id="detailbtn" aria-expanded="false" aria-controls="details">詳細</button>
-</footer>
-<div id="details" hidden>
-  <dl class="stats" id="stats"><dt>読み込み中…</dt><dd></dd></dl>
-</div>
-
-<!-- 幹のパスの操作。「造形」のページへ移して表示する（157-modeler.js） -->
-<div id="tcpanel" role="group" aria-label="全体のパス" hidden>
-  <div class="btnrow bendrow"><span>曲がり</span><button id="tcsoften">緩める</button><button id="tcsharpen">強める</button></div>
-  <label class="tcrange">一緒に動く範囲 <input id="tcradius" type="range" min="0" max="100" step="5" value="50"> <output id="tcvalue">50%</output></label>
-  <div class="btnrow"><button id="tcnow">全体の曲がりを元に戻す</button></div>
-  <details class="sec" id="tcmore"><summary>全体の詳しい調整</summary>
-    <div class="btnrow bendrow"><span>点の操作</span><select id="tcaction" aria-label="点の操作"><option value="move">1点ずつ動かす</option><option value="multi">複数の点を選ぶ</option><option value="pin">点を固定・解除</option></select></div>
-    <div class="btnrow bendrow"><span>重ね方</span><select id="tclayer" aria-label="編集の重ね方"><option value="base">全体の形</option><option value="local">局所の調整</option></select><button id="tcflatten">局所を解除</button></div>
-    <div class="btnrow bendrow"><span>ねじれ</span><output id="tcangle"></output><button id="tcleft">−15°</button><button id="tcright">＋15°</button></div>
-    <div class="btnrow"><button id="tcneutral">選んだ点の太さ・角ばり・ねじれを戻す</button></div>
-    <div class="btnrow"><button id="tcadd">点を増やす</button><button id="tcdel">点を減らす</button><button id="tcstraight">まっすぐにする</button></div>
-  </details>
+<!-- 木全体を曲げる線の操作。「幹」の設定欄へ移して表示する（157-modeler.js） -->
+<div id="tcpanel" role="group" aria-label="木全体の曲げ" hidden>
+  <div class="row"><span>曲がり</span><span class="two"><button id="tcsoften" type="button" class="soft">緩める</button><button id="tcsharpen" type="button" class="soft">強める</button></span></div>
+  <div class="slide"><label for="tcradius">一緒に動く範囲</label><output id="tcvalue">50%</output><input id="tcradius" type="range" min="0" max="100" step="5" value="50"></div>
+  <details class="fold" id="tcmore"><summary>詳しい調整</summary><div>
+    <div class="row"><label for="tcaction">点の操作</label><select id="tcaction"><option value="move">1点ずつ動かす</option><option value="multi">複数の点を選ぶ</option><option value="pin">点を固定・解除</option></select></div>
+    <div class="row"><label for="tclayer">重ね方</label><select id="tclayer"><option value="base">全体の形</option><option value="local">局所の調整</option></select></div>
+    <button id="tcflatten" type="button" class="soft wide">局所の調整を解除</button>
+    <div class="row"><span>ねじれ　<output id="tcangle"></output></span><span class="two"><button id="tcleft" type="button" class="soft">−15°</button><button id="tcright" type="button" class="soft">＋15°</button></span></div>
+    <button id="tcneutral" type="button" class="soft wide">選んだ点の太さ・角ばり・ねじれを戻す</button>
+    <div class="two"><button id="tcadd" type="button" class="soft">点を増やす</button><button id="tcdel" type="button" class="soft">点を減らす</button></div>
+    <button id="tcstraight" type="button" class="soft wide">まっすぐにする</button>
+  </div></details>
+  <button id="tcnow" type="button" class="soft wide">木全体の曲げを元に戻す</button>
   <p id="tccontacts" hidden role="status"></p>
-  <p id="tcmsg" class="hint" role="status"></p>
+  <p id="tcmsg" class="sub" role="status"></p>
 </div>
 
 <dialog id="help" aria-labelledby="helptitle">
-  <h2 id="helptitle">Arbora の使い方</h2>
-  <p>芽が毎年光を求めて伸び、日陰の枝は枯れ落ちる成長シミュレーションで樹形を作ります。太さはパイプモデル、葉は黄金角で配置します。</p>
+  <div class="head"><h2 id="helptitle">使い方</h2><form method="dialog"><button class="soft">閉じる</button></form></div>
   <h3>流れ</h3>
   <ol>
-    <li>「生成」で樹種と樹齢を決め、「別のシード」か「候補」（シード違いを並べて選ぶ）で気に入る個体を探します。</li>
-    <li>「幹」「樹冠」「根」で全体の値を調整し、最後に「造形」で、幹と主枝のパス、樹冠の形、主根を画面で直接つかんで直し、いらない枝を切ります。造形の編集はいまの木だけのもので、シードを変えると外れます（「戻す」で編集した木に戻ります）。</li>
-    <li>上の ↶ ↷（Ctrl+Z／Ctrl+Shift+Z）で、値の変更と編集をまとめて戻す・やり直すことができます。<span id="autosavehelp"></span></li>
-    <li>PCでは「保存」で設定と編集をJSONに残し、「書き出し（FBX）」でモデルを書き出します。</li>
+    <li>「木全体」で樹種・樹齢・シードを決めます。「候補」では、シード違いの木を見比べて選べます。</li>
+    <li>「幹」「主枝」「樹冠」「根」で、木の上の点や線をつかんで形を直します。造形の編集はいまの木だけのもので、シードを変えると外れます（「戻す」で編集した木に戻ります）。</li>
+    <li>「戻す」「やり直す」（Ctrl+Z／Ctrl+Shift+Z）で、値の変更と編集を行き来できます。「履歴」からは、前の状態を選んで戻れます。<span id="autosavehelp"></span></li>
+    <li>「保存」で設定と編集をJSONに残し、「書き出し」でモデルをFBXにします。</li>
   </ol>
-  <h3>造形の操作</h3>
-  <p>「全体」では木全体を曲げ、「幹と主枝」「その先の枝」では1本ずつ直します。幹は地面から分かれ目までを直せます。押して選び、丸い点をドラッグして動かします。枝の付け根の青い点は、引くと青く光る幹や枝へ移せます。「枝を足す」を押してから幹や枝の上を押すと、枝が増えます。点を押すと、その点の太さと角ばりを変えられます。「点を足す」を押してから枝の上を押すと、そこに点が増えます。「固定する」を押した点は、ほかの点を動かしても動きません。「切る」では、太い枝を押すとその場所で切れます。「線で切る」を押してから線を引くと、線に重なった太い枝がまとめて切れます。切り口の点を押して選ぶと、切ってからの年数を変えて新しい枝を芽吹かせたり、枝を元に戻したりできます。樹冠は葉全体を包む縦と横の線を引いて、ふくらみと高さを変えます。点や線のない所をドラッグすると視点が回ります。</p>
-  <h3>視点の操作</h3>
-  <p>マウスは左ドラッグで回転、中ドラッグ（またはShift＋左ドラッグ）で移動、ホイールか右ドラッグでカーソルの位置へズーム。タッチは1本指で回転、2本指で移動とズーム。画面上の「全体・正面・側面・上面・見上げ」で視点を切り替えます。</p>
-  <h3>高品質の静止画</h3>
-  <p>「高品質で見る」を押すと、いま見えているモデルを、柔らかい光と影で描きます。「環境 → LOD」でLODを表示していれば、そのLODの形のまま描き、制作用モデルなら、いちばん細かい花・葉で描きます。カメラを止めている間に少しずつ仕上がり、動かすと描き直します。背景と光の向きを選べ（背景は「環境」と共通）、PCでは画像を保存できます。スマホでは、制作用モデルの花・葉の細かさを抑えて描きます。</p>
-  <h3>素材</h3>
-  <p>空・葉・花などは画像素材を使用し、背景と照明は別々に扱います。</p>
-  <form method="dialog"><button class="main">閉じる</button></form>
+  <h3>枝を直す</h3>
+  <p>枝を押して選び、丸い点を引いて曲げます。水色のつまみは点の太さ、黄色のつまみは角ばりです。付け根の青い点を引くと、青く光る幹や枝へ移せます。何もない所を短く押すと、選択が外れます。「切る」では、切りたい所を押すと、なくなる枝が赤く見え、確かめてから切れます。「線で切る」は、引いた線に重なった太い枝をまとめて切ります。切ってからの年数を増やすと、切り口から新しい枝が出ます。</p>
+  <h3>樹冠と根</h3>
+  <p>樹冠は、葉全体を包む線を外へ引くとふくらみ、内へ引くとへこみます。根は、先の点で向きと長さ、黄色い点で盛り上がりと曲がりが変わります。</p>
+  <h3>視点</h3>
+  <p>マウスは左ドラッグで回転、中ドラッグ（またはShift＋左ドラッグ）で移動、ホイールか右ドラッグでカーソルの位置へズーム。タッチは1本指で回転、2本指で移動とズームです。</p>
+  <h3>高品質</h3>
+  <p>いま見えているモデルを、柔らかい光と影で描きます。カメラを止めている間に少しずつ仕上がります。LODを表示していれば、そのLODの形のまま描きます。</p>
 </dialog>
 
 <script type="module">

@@ -60,7 +60,7 @@ function syncMossMaterial(){
  const made=bark?mossBarkCache.get((bark.map||barkMat.map).image):null, look=made?.look??null;
  if(bark&&!made)readyMoss(mossMesh.userData.barkStage).then(()=>{syncMossMaterial();invalidate();},e=>console.warn('Moss texture unavailable',e));
  for(const m of MOSS_MATS){
-  const blade=m===mossBladeMat,map=look&&(blade?mossAssets.blades:look.map),normal=blade?null:look?.normal??null;
+  const blade=m===mossBladeMat,slot=blade?'mossBlade':'moss',map=mapSwap.use(slot,'map',look&&(blade?mossAssets.blades:look.map)),normal=mapSwap.use(slot,'normalMap',blade?null:look?.normal??null);
   if(m.map===map&&m.normalMap===normal)continue;
   m.map=map;m.normalMap=normal;m.normalScale.copy(barkMat.normalScale);m.needsUpdate=true;
  }
