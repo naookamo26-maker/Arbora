@@ -949,7 +949,7 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
   // 松は上の幹・主枝・根の割れに、桜は幹と主枝の起伏にも頂点を配る。
   const limit=pos.length/3+(plates || cherry ? 56000 : 42000);
   // 松は縦の割れをまたぐ辺だけを細かく分け、板の面の三角形は増やさない。
-  const ridged=plates && (trunk.pineMaturity||0)>.3 ? barkHeightSampler(trunk.barkName) : null;
+  const ridged=plates && (trunk.pineMaturity||0)>.3 ? barkHeightSampler(trunk.barkName,trunk.barkForm) : null;
   function crossesFissure(a,b,span){
     if(span<.026) return false;
     const uv=channels[2][0], u0=uv[2*a],v0=uv[2*a+1],u1=uv[2*b],v1=uv[2*b+1];
@@ -999,8 +999,8 @@ function refineWood(pos,nor,idx,start,blend,channels,collar,grids,charts){
     triangulate(idx.length,active);
   }
   // UVの継ぎ目は片側の高さだけで共有頂点を変位させる。
-  const sample=barkHeightSampler(trunk.cherryHeight || trunk.barkName), uv=channels[2][0], local=new Map();
-  const legacySample=cherry ? barkHeightSampler('sakuraLegacy') : null, legacyLocal=cherry ? new Map() : null;
+  const sample=barkHeightSampler(trunk.cherryHeight || trunk.barkName,trunk.barkForm), uv=channels[2][0], local=new Map();
+  const legacySample=cherry ? barkHeightSampler('sakuraLegacy',trunk.barkForm) : null, legacyLocal=cherry ? new Map() : null;
 
   for(const [i,chart] of charts) for(let j=0;j<3;j++){
     const v=idx[i+j];
@@ -1732,12 +1732,15 @@ function cleanForkEdges(pos,idx,start,blend,forks,charts){
 }
 
 // CanvasTexture の上下反転に合わせてUVから高さを読む。
+// form：差し替えた高さの画像（P.barkForm）。振れ幅は元の高さとそろえるので、強さは同じ「樹皮の凹凸」で変えられる
 const barkHeightCache=new Map();
-function barkHeightSampler(name){
+let barkFormUsed=null;
+function barkHeightSampler(name,form=null){
   const R=128;
+  if(form!==barkFormUsed){ barkHeightCache.clear(); barkFormUsed=form; }
   if(!barkHeightCache.has(name)){
     // 樹種ごとの高さ分布を中心化し、標準偏差をメートル単位で指定する。
-    const height=BARK2.meshHeight(name,R);
+    const height=form ? Float32Array.from(BARK2.formPixels(form)) : BARK2.meshHeight(name,R);
     const mean=height.reduce((sum,h)=>sum+h,0)/height.length;
     const sigma=Math.sqrt(height.reduce((sum,h)=>sum+(h-mean)**2,0)/height.length);
     // 皮目中心の低振幅な若木を成木と同じ大きさまで正規化しない。

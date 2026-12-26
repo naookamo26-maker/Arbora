@@ -11,7 +11,7 @@ const editHistory = (() => {
   const seeds = {};   // 樹種ごとに最近使ったシード（新しい順）
 
   /* ---------- 保存先 ---------- */
-  const KEY = 'arbora.autosave.v1', VERSION = 8;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
+  const KEY = 'arbora.autosave.v1', VERSION = 9;   // VERSION：自動保存の形式。違うものは読まず、次の保存で上書きする
   // スマホ（狭い画面）では自動保存しない。大まかな確認用なので、開くたびに最初から
   const store = (() => {
     let ls = null, part = null;
@@ -129,6 +129,7 @@ const editHistory = (() => {
     if (A.species !== B.species) return B.species + 'に替えた';
     if (A.seed !== B.seed) return 'シード ' + B.seed + ' にした';
     if (A.age !== B.age) return '樹齢を' + B.age + '年にした';
+    if (a.forms[B.species] !== b.forms[B.species]) return b.forms[B.species] ? '凹凸の形の画像を替えた' : '凹凸の形を標準に戻した';
     const x = a.layers[B.species], y = b.layers[B.species], differ = k => JSON.stringify(x[k]) !== JSON.stringify(y[k]), cuts = l => l.branchCuts.reduce((n, e) => n + e.cuts.length, 0);
     const keys = Object.keys(NAMES).filter(k => A[k] !== B[k]);
     if (x.branchAdds.length !== y.branchAdds.length) return y.branchAdds.length > x.branchAdds.length ? '枝を足した' : '足した枝を消した';
@@ -224,7 +225,7 @@ const editHistory = (() => {
     store.clear();
     undo.length = redo.length = 0; cur = null; touched = false;
     for (const k of Object.keys(seeds)) delete seeds[k];
-    for (const k of Object.keys(SPECIES)) { P.species = k; treeProject.clear(); }
+    for (const k of Object.keys(SPECIES)) { P.species = k; P.barkForm = null; treeProject.clear(); }
     P.species = 'サクラ';
     Object.assign(P, speciesDefaults(P.species));
     applyTreeChange();

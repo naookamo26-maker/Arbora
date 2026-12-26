@@ -166,14 +166,13 @@ function limbPointDrop(points,k,root=0){
   }
   return rest;
 }
-// 点 k を動かしたときの、それぞれの点の付いてくる割合。range は一緒に動く範囲（枝の長さに対する比。0 なら1点だけ）、
-// carry なら、先側の点は範囲によらずそのまま一緒に動く。固定した点は動かず、その向こう側にも伝えない
-function limbPull(points,k,range,carry){
+// 点 k を動かしたときの、それぞれの点の付いてくる割合。range は一緒に動く範囲（枝の長さに対する比。0 なら1点だけ）。
+// 固定した点は動かず、その向こう側にも伝えない
+function limbPull(points,k,range){
   const here=points[k].at, back=points.findLast((p,j)=>j<k && p.pin)?.at ?? 0, front=points.find((p,j)=>j>k && p.pin)?.at ?? Infinity;
   return points.map((p,j)=>{
     if(j===k) return 1;
     if(p.pin || p.at<=back || p.at>=front) return 0;
-    if(j>k && carry) return front===Infinity ? 1 : (front-p.at)/(front-here);
     const near=range ? 1-THREE.MathUtils.smoothstep(Math.abs(p.at-here)/range,0,1) : 0;
     return near*(j<k ? (p.at-back)/(here-back) : front===Infinity ? 1 : (front-p.at)/(front-here));
   });

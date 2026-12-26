@@ -32,13 +32,6 @@
   <svg id="marks" aria-hidden="true"></svg>
   <div id="display" role="group" aria-label="表示の切り替え"></div>
   <div id="tools" role="group" aria-label="枝の道具" hidden></div>
-  <div id="views" role="group" aria-label="視点">
-    <button type="button" data-view="fit" title="木の全体を画面に収める">全体</button>
-    <button type="button" data-view="front" title="正面から見る">正面</button>
-    <button type="button" data-view="side" title="横から見る">側面</button>
-    <button type="button" data-view="top" title="真上から見る">上</button>
-    <button type="button" data-view="up" title="木の下から見上げる">見上げ</button>
-  </div>
   <div id="confirm" role="group" aria-label="切る前の確認" hidden></div>
   <div id="notice">
     <p id="busy" role="status"><span id="busytext">生成中…</span><button id="cancelbuild" type="button" title="作りかけの木を捨てて、前の木に戻す">中止</button></p>
@@ -55,6 +48,13 @@
     <button id="stillclose" type="button" class="soft">閉じる</button>
   </div>
 </main>
+<div id="views" role="group" aria-label="視点">
+  <button type="button" data-view="fit" title="木の全体を画面に収める">全体</button>
+  <button type="button" data-view="front" title="正面から見る">正面</button>
+  <button type="button" data-view="side" title="横から見る">側面</button>
+  <button type="button" data-view="top" title="真上から見る">上</button>
+  <button type="button" data-view="up" title="木の下から見上げる">見上げ</button>
+</div>
 <section id="years" aria-label="樹齢"></section>
 <aside id="inspector" aria-label="設定">
   <div id="inshead"><h2 id="modetitle"></h2><button id="sheetbtn" type="button" class="icon phone" aria-expanded="true" aria-controls="pages"></button></div>
@@ -65,14 +65,13 @@
 <!-- 木全体を曲げる線の操作。「幹」の設定欄へ移して表示する（157-modeler.js） -->
 <div id="tcpanel" role="group" aria-label="木全体の曲げ" hidden>
   <div class="row"><span>曲がり</span><span class="two"><button id="tcsoften" type="button" class="soft">緩める</button><button id="tcsharpen" type="button" class="soft">強める</button></span></div>
-  <div class="slide"><label for="tcradius">一緒に動く範囲</label><output id="tcvalue">50%</output><input id="tcradius" type="range" min="0" max="100" step="5" value="50"></div>
   <details class="fold" id="tcmore"><summary>詳しい調整</summary><div>
     <div class="row"><label for="tcaction">点の操作</label><select id="tcaction"><option value="move">1点ずつ動かす</option><option value="multi">複数の点を選ぶ</option><option value="pin">点を固定・解除</option></select></div>
     <div class="row"><label for="tclayer">重ね方</label><select id="tclayer"><option value="base">全体の形</option><option value="local">局所の調整</option></select></div>
     <button id="tcflatten" type="button" class="soft wide">局所の調整を解除</button>
     <div class="row"><span>ねじれ　<output id="tcangle"></output></span><span class="two"><button id="tcleft" type="button" class="soft">−15°</button><button id="tcright" type="button" class="soft">＋15°</button></span></div>
     <button id="tcneutral" type="button" class="soft wide">選んだ点の太さ・角ばり・ねじれを戻す</button>
-    <div class="two"><button id="tcadd" type="button" class="soft">点を増やす</button><button id="tcdel" type="button" class="soft">点を減らす</button></div>
+    <div class="two"><button id="tcadd" type="button" class="soft">点を増やす</button><button id="tcdel" type="button" class="soft">選んだ点を消す</button></div>
     <button id="tcstraight" type="button" class="soft wide">まっすぐにする</button>
   </div></details>
   <button id="tcnow" type="button" class="soft wide">木全体の曲げを元に戻す</button>
@@ -90,9 +89,11 @@
     <li>「保存」で設定と編集をJSONに残し、「書き出し」でモデルをFBXにします。</li>
   </ol>
   <h3>枝を直す</h3>
-  <p>枝を押して選び、丸い点を引いて曲げます。水色のつまみは点の太さ、黄色のつまみは角ばりです。付け根の青い点を引くと、青く光る幹や枝へ移せます。何もない所を短く押すと、選択が外れます。「切る」では、切りたい所を押すと、なくなる枝が赤く見え、確かめてから切れます。「線で切る」は、引いた線に重なった太い枝をまとめて切ります。切ってからの年数を増やすと、切り口から新しい枝が出ます。</p>
+  <p>「全体調整」は木全体を、「詳細調整」は枝を1本ずつ曲げます。枝を押して選び、丸い点を引いて曲げます。水色のつまみは点の太さ、黄色のつまみは角ばりです。付け根の青い点を引くと、青く光る幹や枝へ移せます。何もない所を短く押すと、選択が外れます。「剪定」では、切りたい所を押すと、なくなる枝が赤く見え、確かめてから切れます。「線で切る」は、引いた線に重なった太い枝をまとめて切ります。切ってからの年数を増やすと、切り口から新しい枝が出ます。</p>
   <h3>樹冠と根</h3>
   <p>樹冠は、葉全体を包む線を外へ引くとふくらみ、内へ引くとへこみます。根は、先の点で向きと長さ、黄色い点で盛り上がりと曲がりが変わります。</p>
+  <h3>材質</h3>
+  <p>一覧で樹皮や苔の場所を選ぶと、使われている所が少しの間だけ青く光ります。画像を押すと、大きく拡大して見られます。</p>
   <h3>視点</h3>
   <p>マウスは左ドラッグで回転、中ドラッグ（またはShift＋左ドラッグ）で移動、ホイールか右ドラッグでカーソルの位置へズーム。タッチは1本指で回転、2本指で移動とズームです。</p>
   <h3>高品質</h3>

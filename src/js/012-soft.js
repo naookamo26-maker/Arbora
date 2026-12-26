@@ -1,4 +1,4 @@
-// 基準形状の折れ線に沿った距離で重みを固定する。
+// 基準形状の折れ線に沿った距離で重みを固定する。radius は一緒に動く範囲（全長に対する比。0 なら1点だけ）
 function trunkWeights(points,index,radius){
   const s=[0];
   for(let i=1;i<points.length;i++)

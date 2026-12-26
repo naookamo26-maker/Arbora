@@ -736,7 +736,7 @@ function buildBranches(T, p, {barkStages=false}={}){
     }
     // 幹・主枝の面は根を育てた後、一体で組み立てる。
     if (s === 0) {
-      trunkGrid = {pts, rs, rise, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
+      trunkGrid = {pts, rs, rise, seg, base, barkAges, pineSupport, pineMaturity:pineAge*pineRoom, wrap:nU, tile:tileL, barkName:BARK2_OF[p.species], barkForm:p.barkForm, barkStrength:(p.barkRelief??1)*THREE.MathUtils.smoothstep(p.age,4,38), buried:!!FL?.hasRoots};
       if(p.species==='サクラ' && p.age>26 && barkAges && p.barkRelief!==0)
         trunkGrid.peel={seed:p.seed,age:p.age};
       if(p.species==='ケヤキ') trunkGrid.slim=true;   // 分かれ目の下を太らせず、扇の柄のようにすぼめる（052 の slimStem）

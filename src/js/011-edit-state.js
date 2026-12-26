@@ -11,9 +11,12 @@ const treeProject = (() => {
     get(){ return layers.get(P.species)[key]; },
     set(value){ layers.get(P.species)[key]=value; }
   });
+  // 幹と枝の凹凸の形に使う高さの画像（086 の formFrom）。null は樹種の標準。木ではなく樹皮のものなので、樹種ごとに持ち、シードを替えても残す
+  const forms=Object.fromEntries(Object.keys(SPECIES).map(k=>[k,null]));
+  Object.defineProperty(P,'barkForm',{enumerable:true,get(){ return forms[P.species]; },set(value){ forms[P.species]=value; }});
 
   // 保存データの形式。値を増減・変更したら上げる。古い形式のファイルは読み込まない
-  const VERSION=8;
+  const VERSION=9;
   // 造形に関わる操作だけを保存。環境、カメラ、生成された頂点は含めない。
   const limits = {
     seed:[1,9999], age:[1,150], density:[.5,1.6], heightScale:[.65,1.5],
@@ -33,7 +36,7 @@ const treeProject = (() => {
   function save(grown=grownFor(P)){
     return JSON.stringify({
       format:'Arbora', version:VERSION, units:'m', axes:'XYZ-Y-up', origin:'root',
-      base:values(),
+      base:values(), barkForm:P.barkForm,
       edits:{roots:P.rootEdits,
         trunk:{rootLocked:true, enabled:P.useTrunkCurve, mode:P.trunkCurveMode,
           profile:P.trunkProfile, pins:P.trunkPins, local:P.trunkLocal, rest:P.trunkCurveRest, points:P.trunkCurve},
@@ -142,19 +145,23 @@ const treeProject = (() => {
       check(Number.isInteger(seed) && range(seed,...limits.seed) && Number.isInteger(age) && range(age,...limits.age));
       check(Array.isArray(strokes) && strokes.length<=256 && strokes.every(validSculpt));
     }
+    const form=d.barkForm;
+    check(form===null || (typeof form==='string' && /^[A-Za-z0-9+/]+=*$/.test(form) && BARK2.formPixels(form).length===BARK2.formSize**2));
     const grown=d.skeleton ? grownFromText(d.skeleton) : null;
     // 全項目の検証が終わるまで編集中の木に触れない。
     layers.set(base.species,edit);
     Object.assign(P,speciesDefaults(base.species),Object.fromEntries(keysOf(base.species).map(k=>[k,base[k]])));
+    P.barkForm=form;
     if(grown) P.grown=keepGrown(grown,grownKey(P));
   }
   // 戻す・やり直すと自動保存（145-history.js）用：全樹種の編集と、樹形の値をまとめた文字列
   function snapshot(){
-    return JSON.stringify({base:values(),layers:Object.fromEntries(layers)});
+    return JSON.stringify({base:values(),layers:Object.fromEntries(layers),forms});
   }
   function load(text){
     const d=JSON.parse(text);
     for(const [k,v] of Object.entries(d.layers)) layers.set(k,v);
+    Object.assign(forms,d.forms);
     // 保存していない値（根の本数・葉と樹皮の色など）は樹種の標準で決まる。前の樹種の値を残さない
     Object.assign(P,speciesDefaults(d.base.species),d.base);
   }

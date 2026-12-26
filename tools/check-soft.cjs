@@ -10,17 +10,18 @@ const scope={THREE,$,camera,canvas,document:{querySelectorAll:()=>[],createEleme
   // 履歴は本物（145）を使う。自動保存はしない（スマホ扱い）
   isMobile:()=>true,addEventListener:noop,rootEditor:{close:noop},stopGrowth:noop,treePreview:{end:noop,trunk:noop,live:noop,request:noop},
   tree:null,grownNow:()=>null,modeler:{base:null,dragging:false,reset:noop,synced:()=>TC.synced(),leave:noop}};
-const {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}=new Function(...Object.keys(scope),
+const {P,TC,softPull,treeProject,trunkWeights,editHistory,speciesDefaults}=new Function(...Object.keys(scope),
   ['010-params','011-edit-state','041-grown-tree','012-soft','145-history','155-trunk-curve'].map(read).join('\n')+
   '\nfunction schedule(){ editHistory.record(); }\nconst applyTreeChange=schedule;'+
-  '\nreturn {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}')( ...Object.values(scope));
+  '\nreturn {P,TC,softPull,treeProject,trunkWeights,editHistory,speciesDefaults}')( ...Object.values(scope));
 P.trunkCurveMode='guide';
 P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,4,0],[0,6,0],[0,8,0]];
 assert.deepEqual(trunkWeights(P.trunkCurve,2,.5),[0,.5,1,.5,0]);
+assert.deepEqual(trunkWeights(P.trunkCurve,2,0),[0,0,1,0,0]);
 editHistory.record();
 TC.open();
 function drag(layer,x,cancel=false){
-  $('tclayer').value=layer; $('tclayer').onchange();
+  $('tclayer').value=layer; $('tclayer').onchange(); softPull.on=layer==='base'; softPull.size=50;   // 局所は1点だけ、全体は近くも一緒に動かす
   const e={pointerId:1,button:0,clientX:x,clientY:240,stopImmediatePropagation:noop,preventDefault:noop};
   canvas.pointerdown(e); canvas.pointermove({...e,clientX:x+40});
   const type=cancel?'pointercancel':'pointerup';

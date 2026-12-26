@@ -267,6 +267,17 @@ function BARK2_FACTORY(){
     }
     return H;
   }
+  // 差し替えた高さの画像（P.barkForm）。128²の白黒（0〜255）を base64 にした文字列で、上下左右がつながるものとして使う
+  function formPixels(form){ return Uint8Array.from(atob(form),c=>c.charCodeAt(0)); }
+  /* 手元の画像を、形に使う高さにする。gray は lowResolution² の明るさ。
+     面の頂点の間隔（3〜8cm）で拾えない細かな模様は、頂点ごとにばらついた凹凸になるので、約34mmの窓を二度通して落とす。細部は法線の画像が受け持つ */
+  function formFrom(gray,name){
+    const R=lowResolution, H=boxBlur(Float32Array.from(gray),R,Math.max(1,Math.round((.034/SP[speciesName(name)].tile*R-1)/2)));
+    let low=Infinity,high=-Infinity;
+    for(const h of H){ low=Math.min(low,h); high=Math.max(high,h); }
+    if(!(high-low>1)) throw new Error('高さの差がない画像です');
+    return btoa(Array.from(H,h=>String.fromCharCode(Math.round(255*(h-low)/(high-low)))).join(''));
+  }
   function meshHeight(name,R){
     if(name==='sugi') return cedarStrips(R);
     if(name==='sakuraLegacy') return baseHeight('sakura',R);
@@ -334,7 +345,7 @@ function BARK2_FACTORY(){
     }};
   }
 
-  return { materialName, meshHeight, pineFissure, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
+  return { materialName, meshHeight, formPixels, formFrom, formSize: lowResolution, pineFissure, has: n => !!SP[speciesName(n)], tile: n => SP[speciesName(n)]?.tile ?? 0.5 };
 }
 const BARK2 = BARK2_FACTORY();
 const BARK2_OF = { 'ケヤキ':'keyaki', 'サクラ':'sakura', 'マツ':'matsu', 'スギ':'sugi', 'モミジ':'momiji' };

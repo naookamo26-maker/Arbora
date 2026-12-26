@@ -572,7 +572,11 @@ function resamplePath(S, N){
 }
 // 角を丸めた折れ線（細かい点の並び）。rAt が無いときは幹の半径 0.15m とみなす
 function elbowPoints(pts, rAt, sharp){
-  const P = pts.map(q => new THREE.Vector3(q[0], q[1], q[2])), n = P.length, out = [P[0].clone()];
+  // 前後とまっすぐに並ぶ点は、ないものとして丸める。線の上に点を足しただけでは、形が変わらない
+  const all = pts.map(q => new THREE.Vector3(q[0], q[1], q[2])), bends = [all[0]], kept = [0];
+  for (let i = 1; i < all.length; i++) if (i === all.length - 1 || (all[i].clone().sub(bends.at(-1)).angleTo(all[i + 1].clone().sub(all[i])) || 0) >= 1e-3) { bends.push(all[i]); kept.push(i); }
+  sharp = sharp && kept.map(i => sharp[i]);
+  const P = bends, n = P.length, out = [P[0].clone()];
   if (n < 3) { out.push(P[n - 1].clone()); return out; }
   const segL = []; for (let i = 0; i < n - 1; i++) segL.push(P[i].distanceTo(P[i + 1]));
   for (let i = 1; i < n - 1; i++) {
