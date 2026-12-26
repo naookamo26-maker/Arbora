@@ -2,6 +2,7 @@
    「幹と枝」「樹冠」「根」のページ（140）を開いている間、木の上に線と点を出す。描くのは 156-limb-marks、ここは選ぶ・動かす・切ると、設定欄の中身。
    幹と枝では、道具（#tools）を切り替える。全体調整（bend）：155 の線。詳細調整（move）：枝を押して選び、点をつかむ。剪定（cut）：押した所か、引いた線で切る。
    詳細調整と全体調整では、選んだ線の上を押すと点が増え、点のそばの「消す」（Delete キーでも）で減る。マウスでは、押したまま引くと、足した点をそのまま動かせる。
+   選んだ点（マウスでは、指している点）を引いたときに動く範囲を、線に重ねた橙の帯で見せる。帯の太さと明るさが、動く量の割合。
    枝は、幹、主枝、その先の枝の順に、選んだ枝のまわりだけを出す。何もない所を短く押すと、選択を外す。
    主根は 156-root-editor が受け持ち、ここでは開く・閉じるだけを決める。形の計算は 042。
    ドラッグ中は、編集前の骨格（shapeBase）に編集を掛け直した枝と、同じだけ動かした葉を簡易表示で見せる。
@@ -11,6 +12,7 @@ const modeler=(()=>{
   const reachOf=e=>e.pointerType==='touch' ? {grip:27,line:30} : {grip:17,line:14};   // つまみと線をつかめる距離（画素）
   let open_=false, page='branch', tool='move', live=null, drag=null, stroke=null, tap=null, hover=null;
   const POINT_TAP=18;   // 指で押して点を選ぶ距離（画素）。これより離れた線の上なら、点を足す
+  const pull={back:50,front:50,carry:true};   // 点を引いたときに動く範囲（042 の limbPull）。全体調整の分は TC.pull
   let limb=null, point=0, growing=false, loop=null, shell=0, sprout=null;   // point：選んでいる操作点（-1 は付け根）、growing：枝を足す所を待っている、sprout：その候補、shell：直している樹冠
   const look={saw:false};
   /* ---------- 今の骨格 ---------- */
@@ -114,6 +116,28 @@ const modeler=(()=>{
   }
   const behind=(p,a)=>(a[0]-p.face[0])*(camera.position.x-a[0])+(a[2]-p.face[1])*(camera.position.z-a[2])<0;
   const spot=(M,i)=>[M.px[i],M.py[i],M.pz[i]];
+  /* 点 k を引いたときに、節ごとに動く量の割合（0〜1）。点を少しだけ動かした形を、引くときと同じ計算（shapeMove）で作って比べる。
+     引いている間は、つかんだときの割合のまま見せる */
+  let sway=null, aimed=null;   // aimed：マウスで指している点
+  function swayOf(k){
+    if(drag && sway) return sway.of;
+    const l=limbNow(), e=limbOf(limb);
+    const id=JSON.stringify([limb,k,pull,P.limbEdits,P.branchAdds]); if(sway?.B===live.B && sway.id===id) return sway.of;
+    const {B}=live, of=new Float32Array(B.n);
+    if(k<0){   // 付け根を移すと、枝ごと動く。固定した点から先は動かない
+      if(!l.trunk && !e.hold){
+        const first=e.points.find(q=>q.pin)?.at ?? Infinity; l.nodes.forEach((i,j)=>{ if(j) of[i]=Math.max(0,1-l.at[j]/first); });
+        const mine=new Set(l.nodes); for(let i=1;i<B.n;i++) if(!mine.has(i)) of[i]=of[B.par[i]];
+      }
+    } else if(!e.points[k].pin){
+      const way=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0).multiplyScalar(.02).toArray(), part=limbPull(e.points,k,pull), rest=P.limbEdits.filter(x=>!(x.seed===P.seed && x.id===limb));
+      const shape=x=>shapeMove(B,{...P,crownEdits:[],branchCuts:[],limbEdits:[...rest,x]}) || B, a=shape(e), b=shape({...e,points:e.points.map((q,j)=>({...q,move:q.move.map((v,c)=>v+way[c]*part[j])}))});
+      let most=1e-9; for(let i=0;i<B.n;i++) of[i]=Math.hypot(b.px[i]-a.px[i],b.py[i]-a.py[i],b.pz[i]-a.pz[i]);
+      for(const i of l.nodes) most=Math.max(most,of[i]);
+      for(let i=0;i<B.n;i++) of[i]=Math.min(1,of[i]/most);
+    }
+    sway={B:live.B,id,of}; return of;
+  }
   // 枝の、割合 t の位置
   function along(l,M,t){
     let k=1;
@@ -123,9 +147,9 @@ const modeler=(()=>{
   }
   // 輪と縦の線の id は「形の番号/ring か side/順番」
   const same=(id,l)=>!!l && id===[l.key,l.kind,l.at].join('/');
-  let gizmo=null;
+  let gizmo=null, halos=[];   // halos：{ pts, pull（点ごとの動く割合）, faint }
   function redraw(M=cutView()){
-    handles=[]; paths=[]; woods=[]; gizmo=drop=null;
+    handles=[]; paths=[]; woods=[]; halos=[]; gizmo=drop=null;
     if(M && page==='branch' && tool!=='bend' && !lining && !growthShow.running) limbMarksOf(M);
     if(M && drag?.seats){   // 引いている間、付けられる所を見せる
       const {B,M:S,ok}=drag.seats;
@@ -137,13 +161,50 @@ const modeler=(()=>{
     }
     if(M && page==='branch' && tool==='cut') cutMarks(M);
     if(M && page==='crown') crownMarks();
-    if(M && (page==='root' || page==='branch' && tool==='bend')) ({paths,handles,drop=null}=(page==='root' ? rootEditor : TC).marks);
+    if(M && (page==='root' || page==='branch' && tool==='bend')) ({paths,handles,drop=null,halos=[]}=(page==='root' ? rootEditor : TC).marks);
     if(plus) handles.push({kind:'plus',at:plus.at});
     cage.mesh.visible=page==='crown' && !!M;
     drawTubes(); paint(); invalidate();
   }
+  /* ---------- 動く範囲の両端のつまみ ----------
+     選んだ枝か、全体調整の線の上で、範囲の端の位置につまみを出す。隣の点より近くへ引くと 0%、先端まで引くと「先はすべて一緒に動かす」になる */
+  let ranging=null;   // 引いているつまみ { id, side, span, x, y（線の上の点と、押した所のずれ） }
+  function spanNow(M){
+    if(tool==='bend') return TC.span;
+    if(tool!=='move' || limb===null || growing || drag || point<0) return null;
+    const l=limbNow(), {points}=limbOf(limb), q=points[point]; if(!q || q.pin || M.gone?.[l.nodes[1]]) return null;
+    const near=points[point-1], next=points[point+1];
+    return { pull, pts:l.nodes.map(i=>spot(M,i)), at:l.at, here:q.at, back:near && !near.pin ? near.at : null, front:next && !next.pin ? next.at : null,
+      low:points.findLast((p,j)=>j<point && p.pin)?.at ?? 0, high:points.find((p,j)=>j>point && p.pin)?.at ?? 1 };
+  }
+  function onSpan(s,t){ let k=1; while(k<s.at.length-1 && s.at[k]<t) k++; const u=THREE.MathUtils.clamp((t-s.at[k-1])/((s.at[k]-s.at[k-1]) || 1),0,1); return s.pts[k-1].map((v,c)=>v+(s.pts[k][c]-v)*u); }
+  function rangeEnds(M){
+    const s=spanNow(M); if(!s) return [];
+    const {clamp}=THREE.MathUtils, end=(side,t)=>({side,at:onSpan(s,t),along:[onSpan(s,Math.max(0,t-.02)),onSpan(s,Math.min(1,t+.02))],hold:ranging?.side===side,
+      text:side==='back' ? s.pull.back ? '付け根側 '+s.pull.back+'%' : '隣の点は動かさない' : s.pull.carry ? '先はすべて一緒' : s.pull.front ? '先側 '+s.pull.front+'%' : '隣の点は動かさない'});
+    return [...s.back===null ? [] : [end('back',clamp(s.here-s.pull.back/100,s.low,s.back))],...s.front===null ? [] : [end('front',s.pull.carry ? s.high : clamp(s.here+s.pull.front/100,s.front,s.high))]];
+  }
+  function setRange(e){
+    const {side,span:s,x,y}=ranging, r=canvas.getBoundingClientRect(), px=e.clientX-x, py=e.clientY-y; let near=Infinity, t=s.here;
+    for(let k=1,a=screen(s.pts[0],r);k<s.pts.length;k++){
+      const b=screen(s.pts[k],r);
+      if(a && b && (side==='back' ? s.at[k-1]<s.here : s.at[k]>s.here)){
+        const dx=b[0]-a[0], dy=b[1]-a[1], u=THREE.MathUtils.clamp(((px-a[0])*dx+(py-a[1])*dy)/((dx*dx+dy*dy) || 1),0,1), d=Math.hypot(a[0]+dx*u-px,a[1]+dy*u-py);
+        if(d<near){ near=d; t=s.at[k-1]+(s.at[k]-s.at[k-1])*u; }
+      }
+      a=b;
+    }
+    const wide=Math.round(100*Math.abs(t-s.here));
+    if(side==='back') s.pull.back=t>=s.back ? 0 : wide;
+    else { s.pull.carry=t>=s.high-.015; if(!s.pull.carry) s.pull.front=t<=s.front ? 0 : wide; }
+    redraw(); panel();
+  }
   function limbMarksOf(M){
     const B=live.B, cutting=tool==='cut';
+    if(limb!==null && !growing && !M.gone?.[limbNow().nodes[1]]){
+      const of=swayOf(aimed ?? point);
+      for(const l of limbs()){ const end=l.nodes.findIndex((i,k)=>k && M.gone?.[i]), own=end<0 ? l.nodes : l.nodes.slice(0,end); if(own.length>1) halos.push({pts:own.map(i=>spot(M,i)),pull:own.map(i=>of[i]),faint:l.id!==limb}); }
+    }
     for(const l of limbsShown()){
       const on=l.id===limb && !cutting, near=limb===null || !limb && l.parent===null || l.id===limb || l.parent===limb;
       // 切った先は出さない
@@ -184,7 +245,7 @@ const modeler=(()=>{
   function paint(){
     if(!open_) return;
     const o=canvas.getBoundingClientRect();
-    grips=limbMarks.draw({paths,handles,spot:gizmo,drop,line:stroke?.pts.map(([x,y])=>[x-o.left,y-o.top])},behind);
+    grips=limbMarks.draw({paths,handles,halos,ends:open_ && page==='branch' && live && !growthShow.running ? rangeEnds(cutView()) : [],spot:ranging ? null : gizmo,drop:ranging ? null : drop,line:stroke?.pts.map(([x,y])=>[x-o.left,y-o.top])},behind);
   }
   controls.addEventListener('change',()=>{ if(!open_) return; if(page==='crown' && !drag) redraw(); else paint(); });
   new ResizeObserver(()=>{ if(open_) redraw(); }).observe(canvas);
@@ -229,7 +290,7 @@ const modeler=(()=>{
     if(id!==limb) chosenAt=performance.now();
     if(page==='crown') loop=id ? readLoop(id) : null;
     else { if(id!==null && limb!==id) point=nearPoint(id,t); limb=id; }
-    hover=null; sync();
+    hover=aimed=null; sync();
   }
   const nearPoint=(id,t)=>{ const at=limbOf(id).points.map(q=>Math.abs(q.at-t)); return at.indexOf(Math.min(...at)); };
   function chooseAt(e){
@@ -241,6 +302,7 @@ const modeler=(()=>{
     if(h.id===limb && performance.now()-chosenAt>450 && !isGone(limb) && addPointAt(t)) return pointAdded();
     choose(h.id,t);
   }
+  const KNOBS=['drop','range'], onKnob=e=>!!live && page==='branch' && KNOBS.includes(handleAt(e)?.kind);
   const lineShare=h=>{ const {at}=limbs().find(l=>l.id===h.id); return at[h.i-1]+(at[h.i]-at[h.i-1])*h.u; };   // 線の上の点の、枝の上での割合
   // マウスで指している所に、点を足せるか
   function plusAt(e){
@@ -489,7 +551,12 @@ const modeler=(()=>{
   canvas.addEventListener('pointerdown',e=>{
     if(!open_ || page==='root' || !live || growthShow.running) return;
     if(tool==='cut') return cutDown(e);
-    if(e.button===0 && !drag && !tap && handleAt(e)?.kind==='drop'){ e.stopImmediatePropagation(); e.preventDefault(); knob=press_(e); return; }
+    if(e.button===0 && !drag && !tap && onKnob(e)){
+      const h=handleAt(e); e.stopImmediatePropagation(); e.preventDefault(); aimed=null;
+      if(h.kind==='drop'){ knob=press_(e); return; }
+      const o=canvas.getBoundingClientRect(); ranging={id:e.pointerId,side:h.side,span:spanNow(cutView()),x:e.clientX-o.left-h.foot.x,y:e.clientY-o.top-h.foot.y};
+      controls.enabled=false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor='grabbing'; redraw(); return;
+    }
     if(tool==='bend'){   // 点をつかむのは 155 が先に受け取っている
       const at=plusAt({clientX:e.clientX,clientY:e.clientY,pointerType:e.pointerType,buttons:0});
       if(e.button===0 && at){ e.stopImmediatePropagation(); e.preventDefault(); plus=null; TC.add(at.at,e); } else tap=tap || e.button!==0 ? null : press_(e);
@@ -512,6 +579,7 @@ const modeler=(()=>{
     e.stopImmediatePropagation(); e.preventDefault(); tap=null;
     const onLimb=page==='branch';
     if(h.k!==undefined) point=h.k;
+    aimed=null;
     if(h.kind==='loop') loop=readLoop(h.id);
     if(h.kind==='pole' && loop?.key!==h.shell.key) loop={key:h.shell.key,kind:'ring',at:h.end ? RINGS-1 : 0};
     const at=new THREE.Vector3(...(h.at ?? gizmo.at)), plane=new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()),at);
@@ -528,14 +596,16 @@ const modeler=(()=>{
   canvas.addEventListener('pointermove',e=>{
     if(!open_ || page==='root' || !live) return;
     if(tool==='cut') return cutMove(e);
+    if(ranging){ if(e.pointerId===ranging.id) setRange(e); return; }
     if(!drag){
       if(tap && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>6) tap.far=true;
       const add=TC.dragging || knob ? null : plusAt(e) || null;
       if(add || plus){ const left=!add; plus=add; if(add) hover=null; canvas.style.cursor=left ? '' : 'copy'; redraw(); if(add) return; }
-      if(tool==='bend') return;
+      if(tool==='bend'){ if(onKnob(e)) canvas.style.cursor=handleAt(e).kind==='range' ? 'grab' : 'pointer'; return; }
       if(e.pointerType==='touch' || e.buttons) return;
       if(growing){ sprout=woodAt(e,.01); canvas.style.cursor=sprout ? 'pointer' : ''; redraw(); return; }
-      const h=handleAt(e), next=h ? null : lineAt(e)?.id ?? null;
+      const h=handleAt(e), over=h && (h.kind==='limb' || h.kind==='seat') && !h.on ? h.k : null; if(over!==aimed){ aimed=over; redraw(); }
+      const next=h ? null : lineAt(e)?.id ?? null;
       canvas.style.cursor=h || (next!==null && page==='crown') ? 'grab' : next!==null ? 'pointer' : '';
       if(next!==hover){ hover=next; redraw(); }
       return;
@@ -549,7 +619,7 @@ const modeler=(()=>{
     // 計算は1コマに1回だけ
     if(!frame_) frame_=requestAnimationFrame(()=>{ frame_=0; if(drag?.to) move(); });
   },true);
-  canvas.addEventListener('pointerleave',()=>{ if(open_ && !drag && (hover!==null || falling.length || sprout || plus)){ hover=plus=null; falling=[]; sprout=null; redraw(); } });
+  canvas.addEventListener('pointerleave',()=>{ if(open_ && !drag && (hover!==null || falling.length || sprout || plus || aimed!==null)){ hover=plus=aimed=null; falling=[]; sprout=null; redraw(); } });
   const fix=(x,[min,max])=>+THREE.MathUtils.clamp(x,min,max).toFixed(4);
   const soft=d=>d===0 ? 1 : ease.value && d===1 ? .45 : ease.value && d===2 ? .1 : 0;
   // 交点の半径に倍率を掛ける。near(j,m) は、つかんだ線や点からの離れ具合による効き（0〜1）
@@ -571,8 +641,8 @@ const modeler=(()=>{
     const {h,start,to}=drag, d=to.clone().sub(start); let facing=false;
     if(h.kind==='limb'){
       const l=limbNow(); if(!l) return;
-      const step=d.toArray(), pull=limbPull(drag.edit.points,h.k,reach.value/100,carry.value);
-      putLimb({...drag.edit,points:drag.edit.points.map((q,k)=>({...q,move:q.move.map((x,c)=>fix(x+step[c]*pull[k]/l.length,[-3,3]))}))});
+      const step=d.toArray(), part=limbPull(drag.edit.points,h.k,pull);
+      putLimb({...drag.edit,points:drag.edit.points.map((q,k)=>({...q,move:q.move.map((x,c)=>fix(x+step[c]*part[k]/l.length,[-3,3]))}))});
     } else if(h.kind==='thick' || h.kind==='sharp'){
       // つまみの向きに引いた長さを、輪の大きさか、角ばりのつまみの位置に直す
       const out=(drag.at[0]-drag.x)*h.way.x+(drag.at[1]-drag.y)*h.way.y, e=structuredClone(drag.edit), q=e.points[point];
@@ -664,7 +734,7 @@ const modeler=(()=>{
   // 指で全体調整の線を押したとき
   function bendTap(e){ const h=lineAt(e); if(h) TC.add(h.at); }
   function stopDrag(keep){
-    plus=knob=null;
+    plus=knob=null; ranging=null;
     stroke=null; falling=[];
     const d=drag; drag=null; cancelAnimationFrame(frame_); frame_=0;
     controls.enabled=true; canvas.style.cursor='';
@@ -678,6 +748,7 @@ const modeler=(()=>{
   const removeSpot=()=>tool==='bend' ? TC.drop() : dropPoint();
   function finish(e){
     if(stroke) return lineUp(e);
+    if(ranging && e.pointerId===ranging.id){ ranging=null; controls.enabled=true; canvas.style.cursor=''; if(canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); redraw(); return; }
     if(knob && e.pointerId===knob.id){ const k=knob; knob=null; if(e.type==='pointerup' && drop && Math.hypot(e.clientX-k.x,e.clientY-k.y)<16) removeSpot(); return; }
     if(tap && e.pointerId===tap.id){
       const t=tap; tap=null;
@@ -732,14 +803,14 @@ const modeler=(()=>{
   const lineBtn=K.button($('tools'),'線で切る',()=>{ lining=!lining; doomed=[]; falling=[]; sync(); if(lining) tell('木の上に線を引くと、重なった太い枝をまとめて切ります'); },{icon:'line',title:'引いた線に重なる枝をまとめて切る',cls:'cutter'});
   function use(id){
     stopDrag(false);
-    tool=id; hover=null; tap=null; lining=growing=false; doomed=[]; sprout=null;
+    tool=id; hover=aimed=null; tap=null; lining=growing=false; doomed=[]; sprout=null;
     if(id==='bend') limb=null;
     sync();
   }
 
   /* ---------- 設定欄 ---------- */
   const state={length:1,thick:1,turn:0,bloom:1,twig:1,spotThick:1,spotSharp:0,bendThick:1,bendSharp:0,years:0,wide:1,high:0,leaf:1,...Object.fromEntries(Array.from({length:RINGS},(_,j)=>['ring'+j,1]))};
-  const carry={value:true}, reach={value:50}, ease={value:true}, ctls=[], rate={min:0,max:1,step:.01,unit:100,normal:1};
+  const ease={value:true}, ctls=[], rate={min:0,max:1,step:.01,unit:100,normal:1};
   let sliding=false;   // スライダーを動かしている間は、設定欄を書き直さない（つまみの値が、離す前に確定してしまうため）
   // スライダーは、動かしている間も形を見せる。離したときに1手として残す
   function live_(parent,key,label,write,{min,max,step,unit,normal,cls}){
@@ -767,6 +838,14 @@ const modeler=(()=>{
   const addBtn=small(spotBtns,'点を足す','plus',addPoint), dropBtn=small(spotBtns,'点を消す','minus',dropPoint);
   const pinCtl=K.toggle(spots,{get value(){ const e=limb===null || !live ? null : limbOf(limb); return !!e && (point<0 ? e.hold : e.points[point]?.pin); },set value(on){ const e=limbOf(limb); if(point<0) e.hold=on; else e.points[point].pin=on; putLimb(e); }},'value',
     {label:'この点を固定',onChange:()=>{ editHistory.record(); sync(); }}); ctls.push(pinCtl);
+  // 動く範囲の設定欄。詳細調整と全体調整で同じ形にする。0% は、隣の点を動かさない
+  function pullBox(parent,state){
+    const box=K.group(parent,'点を引いたときに動く範囲'), side=(key,label)=>K.slider(box,state,key,{min:0,max:100,step:1,label,def:()=>50,onDrag:x=>{ if(x!==null){ state[key]=x; redraw(); } },onChange:()=>redraw()});
+    box.append(K.el('p',{className:'sub',textContent:'橙の帯が太い所ほど、点と一緒に大きく動きます。帯の端の丸いつまみを引くと、範囲が変わります。'}));
+    const back=side('back','付け根側（%）'), carry=K.toggle(box,state,'carry',{label:'先はすべて一緒に動かす',onChange:()=>{ redraw(); panel(); }}), front=side('front','先側（%）');
+    ctls.push(back,carry,front,{update(){ front.show(!state.carry); }});
+  }
+  pullBox(limbBox,pull);
   const here=K.group(limbBox,'この点'), onSpot=f=>{ const e=limbOf(limb); f(e,e.points[point]); putLimb(e); }, spotWide={...rate,min:POINT_THICK[0],max:POINT_THICK[1],cls:'thick'};
   live_(here,'spotThick','太さ',x=>onSpot((e,q)=>{ if(q) q.thick=x; else e.foot=x; }),spotWide);
   const sharpCtl=live_(here,'spotSharp','角ばり',x=>onSpot((e,q)=>{ q.sharp=x; }),{...rate,normal:0,cls:'sharp'});
@@ -776,10 +855,6 @@ const modeler=(()=>{
   const limbOnly=[live_(whole,'thick','太さ',x=>eachLimb(e=>({...e,thick:x})),{...rate,min:.4,max:2.5}),
     live_(whole,'bloom','葉の量',x=>eachLimb(e=>({...e,leaf:x})),{...rate,max:2}),live_(whole,'twig','小枝の量',x=>eachLimb(e=>({...e,twig:x})),rate)];
   const turnCtl=live_(whole,'turn','付け根の向き（°）',x=>eachLimb(e=>({...e,turn:x})),{min:-180,max:180,step:5,normal:0});
-  const pullUI=K.section(whole,'点を引いたときの動き方');
-  // 0% にすると、選んだ1点だけが動く。先側も止めるが、下の切り替えで先側だけ動かすように戻せる
-  K.slider(pullUI,reach,'value',{min:0,max:100,step:5,label:'一緒に動く範囲',def:()=>50,onChange:x=>{ if(!x) carry.value=false; carryCtl.update(); }});
-  const carryCtl=K.toggle(pullUI,carry,'value',{label:'点より先も一緒に動かす'});
   // 足した枝
   const size={value:ADD_SIZE['ふつう']}, ownBox=K.group(limbBox,'足した枝'); limbBox.prepend(ownBox);
   ctls.push(K.choice(ownBox,size,'value',{label:'大きさ',options:ADD_SIZE,onChange:()=>swapAdded(false)}));
@@ -801,7 +876,7 @@ const modeler=(()=>{
     ctls.push(c); return c;
   };
   bendSlider('bendThick','thick','太さ',spotWide); const bendSharp=bendSlider('bendSharp','sharp','角ばり',{...rate,normal:0,cls:'sharp'});
-  bendBox.append(bendSpot,$('tcpanel'));
+  bendBox.append(bendSpot); pullBox(bendBox,TC.pull); bendBox.append($('tcpanel'));
   TC.onDraw=rootEditor.onDraw=()=>{ if(open_){ redraw(); panel(); } };
   branchUI.append(trunkUI);
 
@@ -963,7 +1038,7 @@ const modeler=(()=>{
     if(doomed.length) doom([]); else if(lining || growing){ lining=growing=false; sprout=null; sync(); }
     else if(tool!=='move') use('move'); else if(page==='crown' ? loop : limb!==null) choose(null);
   });
-  return { grown, open, bendTap, POINT_TAP, resume, close, use, reset, synced, leave, weights,
+  return { grown, open, bendTap, onKnob, POINT_TAP, resume, close, use, reset, synced, leave, weights,
     // 試作版や検査から、見せたい枝・線を選んだ状態にする
     select(id){ choose(id); },
     get names(){ return names(); }, get chosen(){ return tool==='bend' ? 0 : limb; }, get crowns(){ return live ? crowns() : []; }, get crown(){ return live ? shellOn()?.key : 0; }, get limbs(){ return limbs(); }, get shown(){ return limbsShown(); }, get shells(){ return shells(); }, get handles(){ return handles; }, get grips(){ return grips; }, get paths(){ return paths; },

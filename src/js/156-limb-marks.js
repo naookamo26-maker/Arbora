@@ -22,6 +22,20 @@ const limbMarks = (() => {
     const [edge, wide, color, solid, thin, rim = DARK] = LOOK[look], line = (c, o, w) => `<path d="${d}" fill="none" stroke="${c}" stroke-opacity="${o * dim}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
     return line(rim, edge, wide) + line(color, solid, thin);
   }
+  /* 点を引いたときに動く範囲。動く割合 pull に応じて、太く明るい帯にする。重なっても濃くならないように、帯をまとめて半透明にする */
+  const PULL_STEPS = 10, cool = new THREE.Color('#7a3d12'), warm = new THREE.Color('#ff9a2e');
+  function halo(list, faint){
+    let s = '';
+    for (let step = 1; step <= PULL_STEPS; step++) {   // 弱い所から描き、強い所を上に重ねる
+      let d = ''; const w = step / PULL_STEPS;
+      for (const { pts, pull } of list) for (let i = 1, pen = false; i < pts.length; i++) {
+        const on = Math.round((pull[i - 1] + pull[i]) / 2 * PULL_STEPS) === step, a = on && project(pts[i - 1]), b = on && project(pts[i]);
+        if (a && b) d += (pen ? '' : 'M' + f(a.x) + ' ' + f(a.y)) + 'L' + f(b.x) + ' ' + f(b.y); pen = !!(a && b);
+      }
+      if (d) s += `<path d="${d}" fill="none" stroke="#${cool.clone().lerp(warm, w).getHexString()}" stroke-width="${f((faint ? 2 : 6) + (faint ? 7 : 18) * w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    return s && `<g opacity="${faint ? .45 : .8}">${s}</g>`;
+  }
   const dot = (p, r, fill, edge = DARK) => `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${r}" fill="${fill}" stroke="${edge}" stroke-width="2.5"/>`;
   function mark(h){
     const p = h.xy;
@@ -42,7 +56,7 @@ const limbMarks = (() => {
   }
 
   /* ---------- 太さと角ばりのつまみ ---------- */
-  const tag = (o, n, text) => { const w = 14 + [...text].reduce((s, c) => s + (c > '\u00ff' ? 13 : 7.6), 0), d = 20 + Math.abs(n.x) * w / 2 + Math.abs(n.y) * 11, x = o.x + n.x * d, y = o.y + n.y * d; return `<rect x="${f(x - w / 2)}" y="${f(y - 11)}" width="${f(w)}" height="22" rx="6" fill="${DARK}" fill-opacity=".86"/><text x="${f(x)}" y="${f(y + 4.5)}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">${text}</text>`; };
+  const tag = (o, n, text) => { const w = 14 + [...text].reduce((s, c) => s + (c > '\u00ff' ? 13 : 7.6), 0), d = 20 + Math.abs(n.x) * w / 2 + Math.abs(n.y) * 11, want = o.x + n.x * d, x = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, want)), y = Math.abs(x - want) > 4 ? o.y + (n.y < 0 ? -28 : 28) : o.y + n.y * d; return `<rect x="${f(x - w / 2)}" y="${f(y - 11)}" width="${f(w)}" height="22" rx="6" fill="${DARK}" fill-opacity=".86"/><text x="${f(x)}" y="${f(y + 4.5)}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">${text}</text>`; };
   const knob = (o, color, glyph, turn, ink = DARK) => `<g transform="translate(${f(o.x)} ${f(o.y)}) rotate(${f(turn)})"><circle r="12" fill="${color}" stroke="${DARK}" stroke-width="2.5"/><path d="${glyph}" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   /* 選んだ点を消すつまみ。点から少し離した所に、太さ・角ばりのつまみ（grips）、線、ほかの点と重ならない向きを選んで置く。
      視点を少し回しただけで飛び移らないように、前の向きをひいきする */
@@ -59,6 +73,23 @@ const limbMarks = (() => {
     }
     dropTurn = best.k;
     return { top: tag(best.o, best.n, '消す') + knob(best.o, '#fff', TRASH, 0, '#c22f20'), grip: { kind: 'drop', xy: best.o } };
+  }
+  /* 動く範囲の端のつまみ。線の上の端から横へ出した柄の先に置き、ほかのつまみと点から離れた側を選ぶ。side：前に選んだ側 */
+  const RANGE = '#ff9a2e', rangeSide = {};
+  function rangeKnob(g, things){
+    const p = project(g.at), a = project(g.along[0]), b = project(g.along[1]); if (!p || !a || !b) return null;
+    const free = clear(), m = Math.hypot(b.x - a.x, b.y - a.y), u = m > .5 ? { x: (b.x - a.x) / m, y: (b.y - a.y) / m } : { x: 0, y: -1 };
+    let best = null, most = -Infinity;
+    for (const s of g.hold ? [rangeSide[g.side]?.s ?? 1] : [1, -1]) for (const r of g.hold ? [rangeSide[g.side]?.r ?? 34] : [34, 52, 70]) {
+      const n = { x: -u.y * s, y: u.x * s }, o = { x: p.x + n.x * r, y: p.y + n.y * r }, gap = things.reduce((m, t) => Math.min(m, Math.hypot(t.x - o.x, t.y - o.y)), 44);
+      const score = gap - (free(o) ? 0 : 200) - .35 * (r - 34) + (rangeSide[g.side]?.s === s && rangeSide[g.side].r === r ? 8 : 0);
+      if (score > most) { most = score; best = { s, r, n, o }; }
+    }
+    rangeSide[g.side] = { s: best.s, r: best.r };
+    const { n, o } = best, d = `M${f(p.x - n.x * 9)} ${f(p.y - n.y * 9)}L${f(o.x)} ${f(o.y)}`;
+    return { grip: { kind: 'range', side: g.side, xy: o, foot: p },
+      stem: `<path d="${d}" stroke="${DARK}" stroke-width="6.5" stroke-linecap="round"/><path d="${d}" stroke="${RANGE}" stroke-width="3" stroke-linecap="round"/>`,
+      knob: knob(o, RANGE, 'M-6.5 0H6.5M-3.5 -3L-6.5 0L-3.5 3M3.5 -3L6.5 0L3.5 3', Math.atan2(u.y, u.x) * 180 / Math.PI) + (g.quiet ? '' : tag(o, n, g.hold ? g.text : '範囲')) };
   }
   let side = null;   // 前に描いた向き。視点を回しても、つまみが左右へ飛び移らないようにする
   // 帯やボタンの下に隠れず、画面の中にある所か
@@ -95,9 +126,9 @@ const limbMarks = (() => {
     return { back: arc(half[far], .45), front: arc(half[1 - far], 1), top: rail + tags + knobs, grips };
   }
 
-  /* paths：{ pts, look, face（樹冠の中心。裏側へ回った所を薄くする） }。handles：点。spot：つまみを出す点。drop：「消す」を出す点の位置。line：引いている線（画素の並び）。
+  /* paths：{ pts, look, face（樹冠の中心。裏側へ回った所を薄くする） }。handles：点。spot：つまみを出す点。drop：「消す」を出す点の位置。halos：動く範囲の帯 { pts, pull, faint（付いていく枝） }。ends：動く範囲の両端 { side, at, along（前後の位置）, hold, text }。line：引いている線（画素の並び）。
      戻り値は、画面での位置を入れたつまみの並び */
-  function draw({ paths, handles, spot = null, drop = null, line = null }, behind){
+  function draw({ paths, handles, halos = [], ends = [], spot = null, drop = null, line = null }, behind){
     W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; camera.updateMatrixWorld();
     const g = spot && gizmo(spot), over = [], under = [];
     for (const p of paths) {
@@ -106,11 +137,14 @@ const limbMarks = (() => {
       else to.push(stroke(trace(p.pts), p.look));
     }
     const seen = handles.map(h => ({ ...h, xy: project(h.at) })).filter(h => h.xy);
-    let s = under.join('') + (g?.back ?? '') + over.join('') + (g?.front ?? '') + seen.sort((a, b) => !!a.on - !!b.on).map(mark).join('') + (g?.top ?? '');
-    const bin = drop && dropKnob(drop, g?.grips ?? [], seen, paths); if (bin) s += bin.top;
+    let s = halo(halos.filter(h => h.faint), true) + halo(halos.filter(h => !h.faint), false) + under.join('') + (g?.back ?? '') + over.join('') + (g?.front ?? '') + seen.sort((a, b) => !!a.on - !!b.on).map(mark).join('') + (g?.top ?? '');
+    const others = [...g?.grips ?? []], stems = [];
+    for (const e of ends) { const k = rangeKnob({ ...e, quiet: !e.hold && ends.some(x => x.hold) }, [...others, ...seen].map(h => h.xy)); if (k) { others.push(k.grip); stems.push(k); } }
+    s += stems.map(k => k.stem).join('') + stems.map(k => k.knob).join('');
+    const bin = drop && dropKnob(drop, others, seen, paths); if (bin) s += bin.top;
     if (line?.length > 1) s += stroke('M' + line.map(([x, y]) => f(x) + ' ' + f(y)).join('L'), 'cutline');
     svg.innerHTML = s;
-    return [...seen, ...g?.grips ?? [], ...bin ? [bin.grip] : []];
+    return [...seen, ...others, ...bin ? [bin.grip] : []];
   }
   return { draw, TRACK, ring, clear(){ svg.innerHTML = ''; } };
 })();

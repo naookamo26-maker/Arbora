@@ -16,7 +16,9 @@ const {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}=new Function(.
   '\nreturn {P,TC,treeProject,trunkWeights,editHistory,speciesDefaults}')( ...Object.values(scope));
 P.trunkCurveMode='guide';
 P.trunkCurve=P.trunkCurveRest=[[0,0,0],[0,2,0],[0,4,0],[0,6,0],[0,8,0]];
-assert.deepEqual(trunkWeights(P.trunkCurve,2,.5),[0,.5,1,.5,0]);
+assert.deepEqual(trunkWeights(P.trunkCurve,2,{back:50,front:50,carry:false}),[0,.5,1,.5,0]);
+assert.deepEqual(trunkWeights(P.trunkCurve,2,{back:0,front:50,carry:false}),[0,0,1,.5,0]);
+assert.deepEqual(trunkWeights(P.trunkCurve,2,{back:50,front:0,carry:true}),[0,.5,1,1,1]);
 editHistory.record();
 TC.open();
 function drag(layer,x,cancel=false){

@@ -85,9 +85,10 @@ for(const [species,seed,age] of [['ケヤキ',12,40],['サクラ',7784,40],['マ
   assert.ok(Math.abs(wide({points:bent.map((q,k)=>({...q,move:[0,0,0],thick:k===3 ? 2 : 1}))},thin)-2)<.01,'枝先の太さが変わらない');
   assert.ok(wide({foot:2},first)>1.6 && M.rad[thin]===B.rad[thin] && M.rad[l.nodes[0]]===B.rad[l.nodes[0]],'付け根の太さが変わらない');
   sound(a.make(),'点の太さ'); P.limbEdits=[];
-  assert.deepEqual(a.limbPull(bent,2,0,false),[0,0,1,0]);
-  assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===1})),2,1,true),[0,0,1,1]);
-  assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===2})),1,1,true).slice(1),[1,0,0]);
+  assert.deepEqual(a.limbPull(bent,2,{back:0,front:0,carry:false}),[0,0,1,0]);
+  { const near=a.limbPull(bent,2,{back:100,front:0,carry:false}), far=a.limbPull(bent,1,{back:0,front:100,carry:false}); assert.ok(near[1]>0 && !near[3] && !far[0] && far[2]>far[3] && far[3]>0,'付け根側と先側の範囲'); }
+  assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===1})),2,{back:100,front:100,carry:true}),[0,0,1,1]);
+  assert.deepEqual(a.limbPull(bent.map((q,k)=>({...q,pin:k===2})),1,{back:100,front:100,carry:true}).slice(1),[1,0,0]);
 
   /* 選んだ枝だけ花・葉と小枝を減らす：ほかの枝は変わらず、割合を下げるほど落ちる小枝が増えるだけ。切り口はできない */
   const held=new Uint8Array(B.n); for(let i=l.start;i<B.n;i++) held[i]=i===l.start || held[B.par[i]];

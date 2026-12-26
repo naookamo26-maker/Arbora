@@ -65,7 +65,6 @@
 <!-- 木全体を曲げる線の操作。「幹」の設定欄へ移して表示する（157-modeler.js） -->
 <div id="tcpanel" role="group" aria-label="木全体の曲げ" hidden>
   <div class="row"><span>曲がり</span><span class="two"><button id="tcsoften" type="button" class="soft">緩める</button><button id="tcsharpen" type="button" class="soft">強める</button></span></div>
-  <div class="slide"><label for="tcradius">一緒に動く範囲</label><output id="tcvalue">50%</output><input id="tcradius" type="range" min="0" max="100" step="5" value="50"></div>
   <details class="fold" id="tcmore"><summary>詳しい調整</summary><div>
     <div class="row"><label for="tcaction">点の操作</label><select id="tcaction"><option value="move">1点ずつ動かす</option><option value="multi">複数の点を選ぶ</option><option value="pin">点を固定・解除</option></select></div>
     <div class="row"><label for="tclayer">重ね方</label><select id="tclayer"><option value="base">全体の形</option><option value="local">局所の調整</option></select></div>
