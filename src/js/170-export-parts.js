@@ -31,9 +31,10 @@ const exportWood = (geo, depth) => depth < Infinity ? pickWood(geo, woodAbove(ge
 const countParts = parts => parts.reduce((s, { source: g }) => s + triangleCount(g.geometry) * (g.isInstancedMesh ? g.count : 1), 0);
 // level：葉・花の形の段。amount：残す小枝の割合。far：木部の面を減らすか。depth：残す根の深さ
 async function exportParts({ level, amount = 1, far = false, depth }){
-  const leaves = P.leaves ? finishedLeaves() : null, moss = far ? null : mossMesh;
+  const leaves = P.leaves ? finishedLeaves() : null;
   const wood = far ? (await lodWood.get())?.far : exportWood(trunk.geometry, depth);
   if (!wood) throw Error('木が作り直されました。もう一度書き出してください。');
+  const layer = far ? wood.userData.moss : mossMesh?.geometry, moss = layer && { geometry: layer };
   const canopy = leaves && exportCanopy(leaves, pickSprigs(leaves, level, amount), canopyTones(leaves));
   return { wood: { geometry: wood }, canopy, moss, counts: { wood: triangleCount(wood), canopy: canopy ? triangleCount(canopy.geometry) * canopy.count : 0, moss: moss ? triangleCount(moss.geometry) : 0 } };
 }
@@ -49,7 +50,8 @@ async function exportLods({ depth }, progress = () => {}){
     if (step.card) parts.push({ source: { geometry: card.geometry }, mats: ['Impostor'] });
     else {
       parts.push({ source: { geometry: step.tris ? woods.steps[i] : exportWood(trunk.geometry, depth) }, mats: FBX_WOODS });
-      if (!step.tris && mossMesh) parts.push({ source: { geometry: mossMesh.geometry }, mats: FBX_MOSS });
+      const moss = step.tris ? woods.steps[i].userData.moss : mossMesh?.geometry;
+      if (moss) parts.push({ source: { geometry: moss }, mats: FBX_MOSS });
       const canopy = leaves && exportCanopy(leaves, stepSprigs(leaves, step), tones);
       if (canopy) parts.push({ source: canopy, mats: [foliage] });
     }

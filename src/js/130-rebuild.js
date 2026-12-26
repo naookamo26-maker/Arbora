@@ -65,7 +65,7 @@ async function rebuild(){
     try {
       const { height: heights } = await mossTextures(); if (stale()) return null;
       const { name, age, seed, height, density } = mossSpec, bark = { name, age, height: name === 'matsu' ? heights : null };
-      mossGeometry = await meshBuilder.moss(geo, bark, age, seed, 4*height/1.8, { height, density: density*(MOSS_AMOUNT[name] ?? 1), fullAge: name === 'matsu' ? 60 : 50, dryRidge: MOSS_DRY_RIDGE[name], cover: name === 'sakura' ? [.15,.33,.51,.68] : undefined });
+      mossGeometry = await meshBuilder.moss(geo, bark, age, seed, 4*height/1.8, { height, density: density*(MOSS_AMOUNT[name] ?? 1), fullAge: name === 'matsu' ? 60 : 50, dryRidge: MOSS_DRY_RIDGE[name] });
       if (mossGeometry.index?.count) await readyMoss(lowBarkStage(geo));
     } catch (e) { console.warn('Moss generation skipped', e); }
   }

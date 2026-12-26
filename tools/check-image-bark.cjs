@@ -25,7 +25,7 @@ for(const [sp,seed,age] of [['サクラ',7784,50],['サクラ',17,25],['マツ',
  const faces=g=>{const x=g.index.array,out=new Array(x.length/3);for(let i=0;i<out.length;i++)out[i]=x[3*i]+','+x[3*i+1]+','+x[3*i+2];return out.sort();};
  assert.deepEqual(faces(a),faces(b));
  // 段階ごとの組で全部の面をちょうど1回ずつ覆う
- let end=0;for(const g of b.groups){assert.equal(g.start,end);assert.ok(g.count>0&&g.count%3===0&&[0,1,2,3,8,9].includes(g.materialIndex));end+=g.count;}
+ let end=0;for(const g of b.groups){assert.equal(g.start,end);assert.ok(g.count>0&&g.count%3===0&&[0,1,2,3,5,6].includes(g.materialIndex));end+=g.count;}
  // 隣り合う面の段階は、太い枝の付け根でも急に飛ばない（老木の樹皮と一番若い樹皮がじかに接しない）
  const near=new Map(),stage=new Int8Array(b.index.count/3);for(const g of b.groups)stage.fill(g.materialIndex,g.start/3,(g.start+g.count)/3);
  const J=b.userData.junctions,real=v=>J?.seamSources&&v>=J.controlPoints?J.seamSources[v-J.controlPoints]:v;let jumps=0,edges=0;

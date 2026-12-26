@@ -21,10 +21,15 @@ const lodView = (() => {
     const wood = new THREE.SkinnedMesh(g, displayedWoodMaterial(g));
     wood.boundingSphere = trunk.boundingSphere; wood.castShadow = wood.receiveShadow = true; wood.customDepthMaterial = trunk.customDepthMaterial;
     wood.bind(trunk.skeleton, trunk.bindMatrix); out.push(wood);
+    if (g.userData.moss) {
+      const moss = new THREE.SkinnedMesh(g.userData.moss, MOSS_MATS);
+      moss.boundingSphere = trunk.boundingSphere; moss.receiveShadow = true; moss.bind(trunk.skeleton, trunk.bindMatrix);
+      moss.visible = !uvChecker.cells; moss.userData.moss = true; out.push(moss);
+    }
     return out;
   }
   // UVチェッカーを切り替えたとき（100 の updateChecker）、作ってある LOD の木部も貼り替える
-  function recheck(){ for (const m of set?.meshes.flat() ?? []) if (m?.isSkinnedMesh) m.material = displayedWoodMaterial(m.geometry); }
+  function recheck(){ for (const m of set?.meshes.flat() ?? []) if (m?.userData.moss) m.visible = !uvChecker.cells; else if (m?.isSkinnedMesh) m.material = displayedWoodMaterial(m.geometry); }
   function clear(){
     if (!set) return;
     for (const list of set.meshes) for (const m of list ?? []) { scene.remove(m); if (m.isInstancedMesh) { m.geometry.dispose(); m.dispose(); } }
@@ -61,7 +66,7 @@ const lodView = (() => {
   function countsOf(){
     return lodSettings.steps().map((step, L) => {
       if (step.card) return { all: 2 };
-      const wood = step.tris ? triangleCount(lodWood.ready.steps[L]) : triangleCount(trunk.geometry) + (mossMesh ? triangleCount(mossMesh.geometry) : 0);
+      const wood = step.tris ? woodCount(lodWood.ready.steps[L]) : triangleCount(trunk.geometry) + (mossMesh ? triangleCount(mossMesh.geometry) : 0);
       const canopy = P.leaves && leaves ? pickTriangles(leaves, stepSprigs(leaves, step)) : 0;
       return { wood, canopy, all: wood + canopy };
     });

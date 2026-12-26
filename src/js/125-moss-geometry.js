@@ -1,5 +1,7 @@
 /* Opaque moss mesh generation. The source timber geometry is read-only.
-   Distribution is computed once in wood space; no material blend at runtime. */
+   Distribution is computed once in wood space; thin edges are alpha-tested, never blended. */
+// 苔の付き方の濃さ（mossW）のうち、縁が始まる値と、不透明な濃い所が始まる値。LOD の苔（133）も同じ値で切り出す
+const MOSS_LEVELS=[.26,.56];
 function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
  const R=Math.sqrt(hh.length/4),maxHeight=options.height??4.5,density=options.density??1,dryRidge=options.dryRidge??0;
  if(!sourceWood.index || !sourceWood.attributes.uv || !Number.isInteger(R)) throw Error('Invalid moss source');
@@ -53,8 +55,8 @@ function sv(i){let v=vCache.get(i);if(v)return v;let p=new THREE.Vector3().fromB
  function shade(p,n,dent){const {x,y,z}=p,patch=.6*sn(x*3.7+11,y*3.7+5,z*3.7+2)+.4*sn(x*11+3,y*11,z*11+8);
   const tone=.42+1.15*(patch-.5)+.24*sm(n.y,-.1,.8)+.14*sm(-n.x*shadeX-n.z*shadeZ,-.3,.8)-.34*dent;
   return {tone:Math.min(1,Math.max(0,tone)),dry:sm(sn(x*5.3+21,y*5.3+17,z*5.3+4),.62,.86)}}
- // 苔の濃さを4段階に分け、樹皮の面に沿って切り出す。UVは樹皮と同じ。段階の境目は同じ頂点を通るので隙間が出ない
- const COVER=options.cover??[.20,.36,.52,.68];
+ // 苔を、アルファ抜きにする縁と、不透明な濃い所の2つに分け、樹皮の面に沿って切り出す。UVは樹皮と同じ。境目は同じ頂点を通るので隙間が出ない
+ const COVER=options.cover??MOSS_LEVELS;
  // 濃い所ほど厚く、こんもりと盛る。縁は樹皮の面に戻る
  const lift=(w,p)=>.0006+sm(w,.38,.85)*(.0022+.0062*sm(.65*sn(p.x*8,p.y*8,p.z*8)+.35*sn(p.x*19,p.y*19,p.z*19),.28,.72));
 function addShell(th,end){
@@ -107,7 +109,7 @@ function addPile(count){
  const counts=COVER.map((th,k)=>addShell(th,COVER[k+1]??Infinity));
  reliefNormals();
  counts.push(addPile(ind.length));
- const shell=new THREE.BufferGeometry();shell.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));shell.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));shell.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));shell.setIndex(ind);shell.computeBoundingSphere();setBindings(shell,bindings);
+ const shell=new THREE.BufferGeometry();shell.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));shell.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));shell.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));shell.setAttribute('aMoss',new THREE.Float32BufferAttribute(Float32Array.from({length:pos.length/3},(_,i)=>levels[i]??0),1));shell.setIndex(ind);shell.computeBoundingSphere();setBindings(shell,bindings);
  counts.reduce((start,n,k)=>{if(n)shell.addGroup(start,n,k);return start+n},0);
  return shell;
 }

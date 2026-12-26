@@ -10,9 +10,11 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  }
  // 埋め込みテクスチャ（中身は1x1のPNG。書き出し側はバイト列をそのまま入れる）
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
- const maps={BaseColor:png,Normal:png,Roughness:png,AO:png};
+ // 同じ中身の画像は共有されるので、番号を足して別の画像にする
+ const image=k=>Buffer.concat([png,Buffer.from([k])]);
+ const maps={BaseColor:image(1),Normal:image(2),Roughness:image(3),AO:image(4)};
  const b=await treeFBX(wood,leaves,{barkColor:'#765443',leafColor:'#238321',
-   textures:{Bark:maps,Leaves:{BaseColor:png}}});
+   textures:{Bark:maps,Leaves:{BaseColor:image(5)}}});
  const data=Buffer.from(await b.arrayBuffer());
  assert.equal(data.readUInt32LE(23),7400);
  // Maya（FBX SDK）が求める構造: 最上位ノードの並び、終端レコード、FileId とフッターの対応。
@@ -60,19 +62,19 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  }
  const moss=new THREE.Mesh(new THREE.BoxGeometry(.1,.2,.1));moss.geometry.clearGroups();
  const mossFBX=Buffer.from(await (await treeFBX(wood,null,{
-   moss,barkColor:'#765443',leafColor:'#238321',textures:{Bark:maps,Leaves:{BaseColor:png},MossTrace:{BaseColor:png,Normal:png}}
+   moss,barkColor:'#765443',leafColor:'#238321',textures:{Bark:maps,Leaves:{BaseColor:png},MossEdge:{BaseColor:image(6),Normal:image(7)}}
  })).arrayBuffer());
  assert.ok(mossFBX.includes(Buffer.from('Moss\0\x01Model')));
- assert.ok(mossFBX.includes(Buffer.from('Arbora_MossTrace_BaseColor.png')));
+ assert.ok(mossFBX.includes(Buffer.from('Arbora_Moss_BaseColor.png')));
  assert.ok(!mossFBX.includes(Buffer.from('Arbora_Leaves_BaseColor.png')));
  assert.equal(mossFBX.toString('latin1').split(png.toString('latin1')).length-1,6);
  console.log('Moss FBX with no canopy OK');
  // 樹皮と苔の段階：1つの形に2つのマテリアルを面ごとに割り当てる
  for(const g of [wood.geometry,moss.geometry]){g.addGroup(0,12,0);g.addGroup(12,24,1);}
  const two=Buffer.from(await (await treeFBX(wood,null,{moss,barkColor:'#765443',leafColor:'#238321',
-   textures:{Bark:maps,BarkMature:maps,MossTrace:{BaseColor:png},MossLight:{BaseColor:png}}})).arrayBuffer());
+   textures:{Bark:maps,BarkMature:maps,MossEdge:{BaseColor:image(6),cutout:true},MossFull:{BaseColor:image(6)}}})).arrayBuffer());
  const text=two.toString('latin1'), found=[];
- for(const name of ['Bark','BarkMature','MossTrace','MossLight'])assert.equal(text.split(name+'\0\x01Material').length-1,1,name);
+ for(const name of ['Bark','BarkMature','MossEdge','MossFull'])assert.equal(text.split(name+'\0\x01Material').length-1,1,name);
  assert.equal(text.split('ByPolygon').length-1-(text.split('ByPolygonVertex').length-1),2);
  const {inflateSync}=require('node:zlib');
  for(let o=two.indexOf('Materials');o>=0;o=two.indexOf('Materials',o+1)){
@@ -83,6 +85,12 @@ const treeFBX=new Function('THREE',source+'\nreturn treeFBX')(THREE);
  assert.deepEqual(found,['000011111111','000011111111']);
  // Material の数の宣言と、形ごとに2つずつのつながり
  assert.equal(text.split('BarkMature_').length>1,true);
+ // 同じ画像は1枚だけ埋め込み、材質ごとの Texture から共有する。切り抜くのは苔の縁だけ
+ const times=word=>text.split(word).length-1;
+ assert.equal(times('\0\x01Video')-times('\0\x01Texture')/2,5,'画像の共有');assert.equal(times(png.toString('latin1')),5);
+ for(const name of ['MossEdge','MossFull'])assert.ok(text.includes(name+'_BaseColor\0\x01Texture'),name);
+ assert.ok(text.includes('Arbora_Moss_BaseColor.png')&&!text.includes('Arbora_MossFull_BaseColor.png'));
+ assert.equal(times('TransparentColor'),1);
  console.log('Two materials per mesh OK');
  // LOD：段ごとに全部の部品を1つのメッシュにまとめ、LodGroup の下に並べる
  {

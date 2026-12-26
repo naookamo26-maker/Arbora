@@ -68,8 +68,8 @@ function barkNodeGrades(T,p){
 // 隣り合う段階の差は小さく、境目も場所ごとのむらで前後させるので、切り替わりの線は見えない
 const BARK_STAGES=[.76,.5,.24];
 const barkStage=grade=>{let k=0;while(k<BARK_STAGES.length && grade<=BARK_STAGES[k]) k++;return k;};
-// 樹皮のない所の材質の番号。0〜3は樹皮、4〜7は苔をかぶった樹皮（133-lod.js）
-const CUT_WOOD=8, DEAD_BARK=9;
+// 樹皮のない所の材質の番号。0〜3は樹皮、4は苔（133-lod.js）
+const MOSS_WOOD=4, CUT_WOOD=5, DEAD_BARK=6, WOOD_SLOTS=7;
 // 切り口の画像（099-bare-wood.js）の中の円の位置。0：切ったばかり、1：風化した切り口、2：空洞の内側
 const HOLLOW_REACH=1.45;   // 空洞の画像が覆う範囲（口の半径に対する比）。口の外は樹皮の絵
 const cutTile=k=>({u:.25+.5*(k%2),v:.25+.5*(k>>1),half:.235});
@@ -105,7 +105,7 @@ function groupBarkStages(g){
   const at=v=>grade[v<base ? v : seams[v-base]];
   const wave=(x,y,z)=>Math.sin(x*9.1+1.7*Math.sin(y*7.3+z*3.1))*Math.sin(y*11.7+1.3*Math.sin(z*8.9+x*2.3))+
     .6*Math.sin(z*23.3+x*17.9)*Math.sin(y*27.1-z*5.3);
-  const stages=Array.from({length:10},()=>[]);
+  const stages=Array.from({length:WOOD_SLOTS},()=>[]);
   for(let i=0;i<ids.length;i+=3){
     const a=ids[i],b=ids[i+1],c=ids[i+2], mean=(at(a)+at(b)+at(c))/3;
     const vary=mean>.05 && mean<.95 ? .1*wave(

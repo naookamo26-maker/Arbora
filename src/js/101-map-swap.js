@@ -16,6 +16,12 @@ const mapSwap = (() => {
       for (let i = 1; i < next.data.length; i += 4) keep.data[i] = next.data[i];
       g.putImageData(keep, 0, 0);
     }
+    // 苔の A は薄い縁の抜き模様。A のない画像なら、元の抜き模様のまま色だけを替える
+    if (slot === 'moss' && kind === 'map') {
+      const next = g.getImageData(0, 0, w, h), px = next.data; let plain = true;
+      for (let i = 3; plain && i < px.length; i += 4) plain = px[i] === 255;
+      if (plain) { g.clearRect(0, 0, w, h); g.drawImage(old, 0, 0, w, h); const keep = g.getImageData(0, 0, w, h).data; for (let i = 3; i < px.length; i += 4) px[i] = keep[i]; g.putImageData(next, 0, 0); }
+    }
     const t = from.clone(); t.source = new THREE.Source(c); t.userData = {}; t.needsUpdate = true;
     s.texture?.dispose(); s.from = from; s.texture = t;
     return t;

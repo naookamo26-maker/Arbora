@@ -5,7 +5,7 @@ const materialPage = (() => {
   const KINDS = [['map', 'Base Color', 'sRGB'], ['normalMap', 'Normal', 'Non-Color（OpenGL）'], ['roughnessMap', 'Roughness', 'ORM の G'], ['aoMap', 'AO', 'ORM の R']];
   // 場所ごとの材質。[101 の番号, 名前, 材質]。樹皮は細い枝から古い幹の順
   const PLACES = { bark: [['bark3', '細い枝', BARK_MATS[3]], ['bark2', '中くらいの枝', BARK_MATS[2]], ['bark1', '幹と太い枝', BARK_MATS[1]], ['bark0', '老木の幹', BARK_MATS[0]], ['cut', '切り口', cutMat], ['dead', '枯れ枝', deadMat]],
-    moss: MOSS_MATS.map((m, k) => ['moss' + k, ['うすい苔', 'まばらな苔', '苔', '厚い苔', '苔の毛'][k], m]), leaf: [['leaf', '葉', leafMat]] };
+    moss: [['moss', '苔', mossFullMat], ['mossBlade', '苔の毛', mossBladeMat]], leaf: [['leaf', '葉', leafMat]] };
   let part = null, place = { slot: null }, seen = null;   // seen：いま1枚だけ見せている画像の種類
   matUI.append(UI.matPick);
   const empty = K.group(matUI), mossBox = K.group(matUI), maps = K.group(matUI), check = K.group(matUI, '確かめる');
@@ -54,7 +54,7 @@ const materialPage = (() => {
   function used([slot, , m]){
     if (!MAP_KINDS.some(k => m[k]?.image?.width)) return false;
     if (part === 'bark') return !!trunk?.geometry.groups.some(g => g.count && LOD_WOOD_MATS[g.materialIndex] === m);
-    if (part === 'moss') return !!mossMesh?.geometry.groups.some(g => g.count && MOSS_MATS[g.materialIndex] === m);
+    if (part === 'moss') return !!mossMesh?.geometry.groups.some(g => g.count && (MOSS_MATS[g.materialIndex] === mossBladeMat) === (m === mossBladeMat));
     return P.leaves;
   }
   function draw(){

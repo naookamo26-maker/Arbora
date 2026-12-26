@@ -1,8 +1,8 @@
 /* Moss assets are shared across generated trees and retained across rebuilds. */
-// 苔の材質。先の4つは樹皮と同じUVで、苔が割れの底から順に広がった樹皮の画像（薄い順）。最後は短い毛
-const MOSS_MATS = [...MOSS_COVER,0].map(thick=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
+// 苔の材質。縁（薄い所をアルファ抜き）、濃い所（不透明）、短い毛の順。縁と濃い所は同じ画像を、樹皮と同じUVで貼る
+const MOSS_CUT=.5, MOSS_MATS = [MOSS_CUT,0,0].map(alphaTest=>windPatch(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,alphaTest,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false));
 for(const m of MOSS_MATS)m.userData.faceOffset=-1;
-const mossBladeMat = MOSS_MATS.at(-1);
+const mossFullMat = MOSS_MATS[1], mossBladeMat = MOSS_MATS[2];
 const mossDepth = windPatch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide}),false);
 {const wire=wireFade(windPatch(new THREE.MeshBasicMaterial({...wireOpt,side:THREE.DoubleSide}),false));for(const m of MOSS_MATS)WIRE.set(m,wire);}
 let mossMesh=null,mossAssets=null,mossPending=null;
@@ -32,23 +32,23 @@ function mossBladeColors(){
  }
  g.putImageData(px,0,0);return c;
 }
-// 樹皮の画像（canvas）ごとの、苔をかぶった4段階のテクスチャ。作っている間は null
+// 樹皮の画像（canvas）ごとの苔のテクスチャ { map, normal }。抜き模様を樹皮の割れに合わせるため、樹皮ごとに作る。作っている間は null
 const mossBarkCache=new WeakMap();
-async function mossyBarks(map,normal){
- if(!mossBarkCache.has(map))mossBarkCache.set(map,{list:null,job:paintPictures('moss',P.species,async()=>{
-  const [a,b,c,d]=await Promise.all([map,normal,mossAssets.base,mossAssets.normal].map(x=>x&&createImageBitmap(x)));
-  return {map:a,normal:b,moss:c,mossNormal:d};
- }).then(async sets=>{
-  const list=sets.map(s=>({map:barkTexture(s.map,true),normal:barkTexture(s.normal)}));
-  await uploadTextures(list.flatMap(s=>[s.map,s.normal]));
-  mossBarkCache.get(map).list=list;
+async function mossOnBark(map){
+ if(!mossBarkCache.has(map))mossBarkCache.set(map,{look:null,job:paintPictures('moss',P.species,async()=>{
+  const [a,b,c]=await Promise.all([map,mossAssets.base,mossAssets.normal].map(x=>createImageBitmap(x)));
+  return {map:a,moss:b,mossNormal:c};
+ }).then(async ([made])=>{
+  const look={map:barkTexture(made.map,true),normal:barkTexture(made.normal)};
+  await uploadTextures([look.map,look.normal]);
+  mossBarkCache.get(map).look=look;
  })});
  await mossBarkCache.get(map).job;
 }
 // 樹皮の段階 stage に合わせた苔の画像を用意する。樹皮の画像がまだなら何もしない（届いたときに syncMossMaterial が頼む）
 async function readyMoss(stage){
  const bark=BARK_MATS[stage],map=(bark.map||barkMat.map)?.image;
- if(P.textures&&mossAssets&&map)await mossyBarks(map,(bark.normalMap||barkMat.normalMap)?.image);
+ if(P.textures&&mossAssets&&map)await mossOnBark(map);
 }
 // 乾きやすい根の筋の背を避けて、谷に苔を集める度合い（125）
 const MOSS_DRY_RIDGE={sakura:.9,matsu:.85,keyaki:.9,sugi:.72,momiji:.9};
@@ -57,15 +57,15 @@ const MOSS_AMOUNT={keyaki:.45,sugi:.72,momiji:.35};
 function syncMossMaterial(){
  const textured=!!(P.textures && mossAssets && barkMat.map);
  const bark=textured&&mossMesh&&BARK_MATS[mossMesh.userData.barkStage];
- const made=bark?mossBarkCache.get((bark.map||barkMat.map).image):null, barks=made?.list??null;
+ const made=bark?mossBarkCache.get((bark.map||barkMat.map).image):null, look=made?.look??null;
  if(bark&&!made)readyMoss(mossMesh.userData.barkStage).then(()=>{syncMossMaterial();invalidate();},e=>console.warn('Moss texture unavailable',e));
- MOSS_MATS.forEach((m,k)=>{
-  const map=mapSwap.use('moss'+k,'map',m===mossBladeMat?(barks?mossAssets.blades:null):barks?.[k].map??null),normal=mapSwap.use('moss'+k,'normalMap',barks?.[k]?.normal??null);
-  if(m.map===map&&m.normalMap===normal)return;
+ for(const m of MOSS_MATS){
+  const blade=m===mossBladeMat,slot=blade?'mossBlade':'moss',map=mapSwap.use(slot,'map',look&&(blade?mossAssets.blades:look.map)),normal=mapSwap.use(slot,'normalMap',blade?null:look?.normal??null);
+  if(m.map===map&&m.normalMap===normal)continue;
   m.map=map;m.normalMap=normal;m.normalScale.copy(barkMat.normalScale);m.needsUpdate=true;
- });
+ }
  for(const m of MOSS_MATS)m.color.set(!textured?PLAIN_COLOR:m===mossBladeMat&&P.species==='マツ'?0xc4c8bc:0xffffff);
- if(mossMesh)mossMesh.visible=!uvChecker.cells&&(!P.textures||!!barks);   // 画像が届くまでは真っ白なので出さない
+ if(mossMesh)mossMesh.visible=!uvChecker.cells&&(!P.textures||!!look);   // 画像が届くまでは真っ白なので出さない
 }
 // 根元で一番広く使われている樹皮の段階。苔の下に見える樹皮を、周りの樹皮とそろえる
 function lowBarkStage(g){
