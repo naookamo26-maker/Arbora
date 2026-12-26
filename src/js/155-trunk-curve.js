@@ -4,6 +4,9 @@
    カーブは成長の「道しるべ」で、主軸がこのカーブに沿って伸びる（020・030 の trunkSteer / trunkCurveAt）。
    編集中は、カーブの線と制御点を木の手前に重ねて表示する（描くのは 156-limb-marks）。点のドラッグは、
    カメラに向いた平面の上で動かす（視点を回すと、奥行き方向にも動かせる） */
+// ソフト選択：点を引いたとき、線に沿って近い点も一緒に動かす。size は選んだ点から範囲の端まで（線の長さに対する%）。切ると、その点だけを動かす。
+// 全体調整と詳細調整（157）で同じ値を使う。木の保存には入れない
+const softPull = { on: true, size: 35, get reach(){ return this.on ? this.size / 100 : 0; } };
 const TC = (() => {
   // 点は丸く描く（白い円のテクスチャを頂点色で塗る）
   const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
@@ -57,7 +60,7 @@ const TC = (() => {
   function groupWeights(i){
     const points=P.trunkCurveRest;
     const keys=selected.has(i)?[...selected]:[i];
-    const masks=keys.map(k=>trunkWeights(points,k,pull));
+    const masks=keys.map(k=>trunkWeights(points,k,softPull.reach));
     return points.map((_,j)=>P.trunkPins.includes(j)?0:Math.max(...masks.map(m=>m[j])));
   }
   $('tcflatten').onclick=()=>{
@@ -66,9 +69,8 @@ const TC = (() => {
     P.trunkLocal=null;
     redraw(); regrow(); msg('全体の曲がりを残して局所調整を解除しました');
   };
-  const pull={back:50,front:50,carry:false}, layer=$('tclayer');   // pull：点を引いたときに動く範囲（012 の trunkWeights）
+  const layer=$('tclayer');
   layer.onchange=()=>{
-    pull.back=pull.front=layer.value==='local'?0:50; pull.carry=false; redraw();
     msg(layer.value==='local'?'この調整は「局所を解除」で取り除けます':'局所の調整を残して全体を曲げます');
   };
 
@@ -115,28 +117,20 @@ const TC = (() => {
     curve = P.trunkCurveMode !== 'guide' ? elbowPoints(a, trunkRadiusFn(bare()), P.trunkProfile?.map(q=>q[2]/100)) : curveOf(a).getPoints(Math.max(32, a.length * 24));
     onDraw?.();
   }
-  // 木の上に描く線と点（156-limb-marks の形）
   // 選んだ点（なければ、指している点）を引いたときに動く範囲。点ごとの割合（groupWeights）を線の上でつなぐ。根元の近くは、木が動かない（040 の trunkBend）
-  function halos(){
-    const k = selected.size ? [...selected][0] : hover; if (!(k > 0) || P.trunkPins.includes(k)) return [];
+  function pulled(){
+    const k = selected.size ? [...selected][0] : hover; if (!(k > 0) || P.trunkPins.includes(k)) return null;
     const w = drag?.weights ?? groupWeights(k), a = P.trunkCurve.map(q => new THREE.Vector3(...q)), line = new THREE.Line3(), on = new THREE.Vector3(), tree = bare(), foot = tree ? Math.max(.32, tree.rad[0] * 1.65) : 0;
-    const pull = curve.map(q => {
+    return curve.map(q => {
       let near = Infinity, out = 0;
       for (let i = 0; i < a.length - 1; i++) { line.set(a[i], a[i + 1]); const u = line.closestPointToPointParameter(q, true) || 0, d = line.at(u, on).distanceToSquared(q); if (d < near) { near = d; out = w[i] + (w[i + 1] - w[i]) * u; } }
       return P.trunkCurveMode === 'guide' ? out : out * THREE.MathUtils.smoothstep(q.y, foot, foot * 3.6);
     });
-    return [{ pts: curve.map(q => q.toArray()), pull }];
   }
-  // 動く範囲の両端のつまみのための、線の上の位置（157 の rangeEnds）
-  function span(){
-    const i = selected.size === 1 && action.value === 'move' ? [...selected][0] : 0; if (!i || !open_ || drag || P.trunkPins.includes(i)) return null;
-    const a = P.trunkCurve, stops = [0]; for (let k = 1; k < a.length; k++) stops.push(stops[k - 1] + Math.hypot(...P.trunkCurveRest[k].map((v, c) => v - P.trunkCurveRest[k - 1][c])));
-    const all = stops.at(-1) || 1, at = stops.map(s => s / all);
-    return { pull, pts: a, at, here: at[i], back: i > 1 && !P.trunkPins.includes(i - 1) ? at[i - 1] : null, front: i < a.length - 1 && !P.trunkPins.includes(i + 1) ? at[i + 1] : null, low: 0, high: 1 };
-  }
+  // 木の上に描く線と点（156-limb-marks の形）
   const marks = () => !open_ || !P.trunkCurve ? { paths: [], handles: [] } : {
-    drop: P.trunkCurve[droppable() || -1], halos: halos(),
-    paths: [{ pts: curve.map(q => q.toArray()), look: 'on' }],
+    drop: P.trunkCurve[droppable() || -1],
+    paths: [{ pts: curve.map(q => q.toArray()), look: 'on', pull: pulled() }],
     handles: P.trunkCurve.map((at, i) => ({ kind: i ? 'limb' : 'base', at, on: selected.has(i), pin: P.trunkPins.includes(i), sharp: (P.trunkProfile?.[i]?.[2] ?? 0) / 100 })) };
   // 編集したら、カーブに沿って育て直す（カメラはそのまま）
   const regrow = () => { treePreview.end(true); P.useTrunkCurve = true; tcShow(); refresh(); schedule(false); };
@@ -321,5 +315,5 @@ const TC = (() => {
     P.trunkProfile=P.trunkCurve.map((_,i)=>{ const q=P.trunkProfile?.[i] || [0,0,0]; return list.includes(i) ? q.with(k,k ? value : value-100) : q; });
     redraw();
   }
-  return { open, close, pull, get span(){ return span(); }, add, canAdd, drop, spot, setSpot, regrow, get marks(){ return marks(); }, set onDraw(f){ onDraw=f; }, redraw, contacts, synced, get dragging(){ return !!drag; } };
+  return { open, close, add, canAdd, drop, spot, setSpot, regrow, get marks(){ return marks(); }, set onDraw(f){ onDraw=f; }, redraw, contacts, synced, get dragging(){ return !!drag; } };
 })();

@@ -120,9 +120,13 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
 #display hr{width:1px;height:20px;border:0;background:var(--p3);margin:0 5px}
 .lodtag{align-self:center;color:var(--sub);font-size:13px;font-weight:700;margin-left:6px;padding:0 4px 0 12px;border-left:1px solid var(--line)}
 #lodnow{padding:0 8px;color:var(--sub);font-size:13px;white-space:nowrap}
-#tools{left:12px;top:64px;padding:5px;gap:2px}
+#tools{left:12px;top:64px;padding:5px;gap:2px;max-width:calc(100% - 24px)}
 #tools .cutter{color:#ff9d8f}
 #tools .cutter[aria-pressed=true]{background:var(--cut);color:var(--cut-ink)}
+#soft{display:flex;min-width:0;align-items:center;gap:8px;margin-left:4px;padding:0 4px 0 6px;border-left:1px solid var(--line)}
+#soft[hidden]{display:none}
+#soft button{flex:none}
+#soft input{flex:0 1 104px;min-width:0}
 #confirm{left:50%;bottom:56px;translate:-50% 0;padding:10px 10px 10px 16px;gap:14px;max-width:calc(100% - 24px)}
 #confirm p{line-height:1.4;white-space:nowrap}
 #notice{position:absolute;left:12px;bottom:12px;max-width:calc(100% - 24px);display:grid;gap:6px;justify-items:start;pointer-events:none}
@@ -301,9 +305,11 @@ body:is(.bare,.still) #stage>:not(#view,#stillbar){display:none!important}
   #display button{min-height:38px;padding:0 9px}
   #display hr{margin:0 2px}
   #display .long,#lodnow,.lodtag{display:none}
-  #tools{left:8px;top:62px}
+  #tools{left:8px;top:62px;max-width:calc(100% - 16px)}
   #tools button{min-height:40px;padding:0 10px}
   #tools .i{display:none}
+  #soft{gap:4px;margin-left:2px;padding:0 2px}
+  #soft input{flex-basis:84px}
   #views{grid-area:stage;place-self:end;margin:0 8px 20px 0;padding:4px;background:var(--p1);border-radius:11px;box-shadow:0 6px 22px #0e120e40}
   #views button{min-height:40px}
   #views button:not(:first-child){display:none}
