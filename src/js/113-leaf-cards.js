@@ -4,8 +4,9 @@
    画像は木の小枝から自動で写すので、葉の形や画像を変えれば一緒に変わる。色は画面の葉と同じく、あとから掛ける。
    面の数の決め方（LEAF_STYLES）は 132 にある */
 // 画像の1辺、写すときの倍率、切り抜きのしきい値、縮めた画像を選ぶときのずらし（標準の縮め方では葉のすき間が埋まり、小枝が1枚の大きな葉に見えるので、細かいほうを使う。花は細かすぎると、がくや枝が点になってちらつくので弱く、針葉は細いので強くする）。
-// shade は重なりの暗さ、sun は針葉の板に当てる日光の強さ。bend は板の曲げ（左右の端の下がり。半分の幅に対する割合）、puff は面の向きに足す丸み。花は四方を向くので、曲げを弱くする
-const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, needleBias: -2, shade: .45, bend: .5, bloomBend: .2, puff: 1, sun: .7 };
+// shade は重なりの暗さ、sun は針葉の板に当てる日光の強さ。bend は板の曲げ（左右の端の下がり。半分の幅に対する割合）、puff は面の向きに足す丸み。花は四方を向くので、曲げを弱くする。
+// pine はマツだけの曲げで、cup は左右の端の上がり、lift は先の段を起こす角度（ラジアン）
+const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, needleBias: -2, shade: .45, bend: .5, bloomBend: .2, puff: 1, sun: .7, pine: { cup: .4, lift: .8 } };
 const leafCards = (() => {
   const kind = () => P.species + (P.species === 'サクラ' && P.blossom ? 'の花' : leafLook().drawn ? P.leafColor : '');
   const made = new Map(), jobs = new Map();
@@ -133,12 +134,15 @@ const leafCards = (() => {
       return z0 + (z1 - z0) * (w ? s / w / 255 : .5);
     };
     const { Y, l, r, area } = best, bend = bloom ? LEAF_CARD.bloomBend : LEAF_CARD.bend, pos = [], nor = [], uv = [], index = [], across = cols + 1, half = (Math.max(...r) - Math.min(...l)) / 2 / n * side, long = (y1 - y0) / n * side;
+    // マツは新梢が上へ立つので、逆に起こす。上下で折り、付け根側を寝かせたまま、先の段ほど立てる
+    const pine = P.species === 'マツ' && LEAF_CARD.pine; let py = low + Y[0] / n * side, rise = 0;
     Y.forEach((y, i) => {
       const t = i / rows, mid = (l[i] + r[i]) / 2;
+      if (pine && i) { const a = pine.lift * (i - 1) / (rows - 1), d = (y - Y[i-1]) / n * side; py += d * Math.cos(a); rise += d * Math.sin(a); }
       for (let c = 0; c <= cols; c++) {
-        const x = l[i] + (r[i] - l[i]) * c / cols, u = (x - mid) / n * side / half, sag = bend * (half * u * u + .5 * long * t * t);
-        pos.push(left + x / n * side, low + y / n * side, height(x, y) - sag); uv.push(x / n, y / n);
-        const v = V3(2 * bend * u, bend * t, 1).normalize(); nor.push(v.x, v.y, v.z);
+        const x = l[i] + (r[i] - l[i]) * c / cols, u = (x - mid) / n * side / half, sag = pine ? -pine.cup * half * u * u - rise : bend * (half * u * u + .5 * long * t * t);
+        pos.push(left + x / n * side, pine ? py : low + y / n * side, height(x, y) - sag); uv.push(x / n, y / n);
+        const v = (pine ? V3(u, t - .5, 1) : V3(2 * bend * u, bend * t, 1)).normalize(); nor.push(v.x, v.y, v.z);
       }
       if (i < rows) for (let c = 0; c < cols; c++) { const a = i * across + c, b = a + across; index.push(a, a + 1, b, b, a + 1, b + 1); }
     });

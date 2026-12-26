@@ -162,7 +162,7 @@ const fineSprigs = (() => {
       for (let i = 0; i < each; i++) {
         const t = i / (each - 1), az = i * 2.39996 + R() * .5, out = x.clone().multiplyScalar(Math.cos(az)).addScaledVector(z, Math.sin(az)), side = V3().crossVectors(d, out);
         const pitch = (1.22 - .80 * t ** 1.4 + .2 * (R() - .5)) * (1 - .35 * Math.max(0, -out.z)), size = (.80 + .28 * R()) * (1 - .18 * t), tone = Math.floor(3 * R()) * .25 + .125, old = i < 14 && R() < .4;
-        const o = V3().lerpVectors(a, b, .20 + .78 * t).addScaledVector(out, .018), to = d.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(out, Math.sin(pitch)), light = .96 + .3 * R();
+        const o = V3().lerpVectors(a, b, .20 + .78 * t).addScaledVector(out, .018), to = d.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(out, Math.sin(pitch)), light = 1.03 + .3 * R();
         S.tint = [light, light, light];
         const uv = old ? PINE_OLD_UV : u => [tone, .06 + .92 * u];
         for (const s of [-1, 1]) {
