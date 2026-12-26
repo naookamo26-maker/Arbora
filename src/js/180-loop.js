@@ -1,5 +1,5 @@
 /* ---------- ループ ---------- */
-// 3Dビューはツールバーやパラメータ欄を除いた範囲（style.css の #view）。大きさが変わったら描画の解像度を合わせる
+// 3Dビューは帯や設定欄を除いた範囲（style.css の #stage）。大きさが変わったら描画の解像度を合わせる
 function resize(){ const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 // 大きさを変えるとキャンバスの中身が消える。画面に出る前に描き直して、空の画面が一瞬見えるのを防ぐ
 // （ResizeObserver はそのコマの描画のあとに呼ばれるので、次のコマを待つと間に合わない）
@@ -72,7 +72,7 @@ renderer.setAnimationLoop(t => {
     falling = petals.active();
   if (windy) U.uTime.value += dt;
   controls.update();
-  lodView.update();
+  lodView.update(); materialPage.update();
   updateLeafLod();
   if (frame % 3 === 0 && backdrop.follow(0.02)) shadowDirty = true;   // スタジオの光は視点に付いてくる
   const now = performance.now(), sig = sigOf(), cd = camDelta(false), changed = sig !== lastSig || cd > 1e-4;

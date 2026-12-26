@@ -93,7 +93,7 @@ const PLAIN_COLOR = 0xbdbdbd;
 // 画面の樹皮の色。テクスチャなしは無彩色。barkTint() は書き出し（FBX）用の本来の色なので変えない
 function setMatColors(){
   for(const m of [...BARK_MATS,deadMat]) m.color.copy(P.textures ? barkTint() : new THREE.Color(PLAIN_COLOR));
-  const cut=(P.textures && bark2Get(bark2Name())?.cut) || null;
+  const cut=mapSwap.use('cut','map',(P.textures && bark2Get(bark2Name())?.cut) || null);
   if(cutMat.map!==cut){ cutMat.map=cut; cutMat.needsUpdate=true; }
   cutMat.color.set(!P.textures ? PLAIN_COLOR : cut ? 0xffffff : P.barkColor);
   leafMat.color.set(P.textures ? 0xffffff : PLAIN_COLOR);
@@ -159,7 +159,7 @@ const BARK_NORMAL={matsuImage:1.3};
 const leafLook = () => ({ photo: !(P.species==='サクラ' && P.blossom) && !SPECIES[P.species].needle && SPECIES[P.species].kind === 'sim',
   drawn: P.species==='マツ' ? pineLeafMap : P.species==='スギ' ? cedarLeafMap : null });
 // 材質の見え方を決める値。これが同じなら、材質を作り直さない
-const materialKey = (textured = P.textures) => { const { photo, drawn } = leafLook(); return [textured, P.species, bark2Name(), P.species==='サクラ' && P.blossom, photo, drawn ? P.leafColor : ''].join('|'); };
+const materialKey = (textured = P.textures) => { const { photo, drawn } = leafLook(); return [textured, P.species, bark2Name(), P.species==='サクラ' && P.blossom, photo, drawn ? P.leafColor : '', mapSwap.stamp].join('|'); };
 // 葉を透ける光の色。uGlow は日光、uSky は空の光。ケヤキは葉が込むので控えめにする
 function setLeafGlow(){
   U.uGlow.value.fromArray(P.species==='ケヤキ' ? [.72,.95,.5] : [1.15,1.3,.75]);
@@ -174,14 +174,11 @@ function applyTextures(){
   if (key === MAT.key) { setMatColors(); return; }
   MAT.key = key;
   for (const [mat, kind, rough] of [...[...BARK_MATS, deadMat].map(m => [m, 'bark', 0.9]), [leafMat, 'leaf', 0.7]]) {
-    for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (mat[k]) { if (!surfaceTextures.has(mat[k])) mat[k].dispose(); mat[k] = null; }
+    for (const k of MAP_KINDS) if (mat[k]) { if (!surfaceTextures.has(mat[k])) mat[k].dispose(); mat[k] = null; }
     mat.roughness = rough;
     if(P.textures && kind==='leaf' && blooming){
       mat.map=surfaceTexture('cherry-blossom.jpg',true);
-      mat.needsUpdate=true;
-      continue;
-    }
-    if (P.textures && kind === 'bark' && bark2Name()) {
+    } else if (P.textures && kind === 'bark' && bark2Name()) {
       // 樹種ごとの専用の樹皮（1024px、実寸に合わせて貼る）。一度作った樹種は使い回す
       const set = bark2Get(bark2Name()), k = BARK_MATS.indexOf(mat), B = mat === deadMat ? set?.dead : k ? set?.younger?.[k - 1] : set;
       if (B) {
@@ -200,12 +197,13 @@ function applyTextures(){
         mat.roughness=P.species==='サクラ' ? .8 : 1;   // 桜の葉は表につやがある
       }
     }
+    for (const k of MAP_KINDS) mat[k] = mapSwap.use(mat === leafMat ? 'leaf' : mat === deadMat ? 'dead' : 'bark' + BARK_MATS.indexOf(mat), k, mat[k]);
     mat.needsUpdate = true;
   }
   setMatColors();
   shadowDirty = true;
 }
-// 表示の切り替え（環境 → 表示）。ワイヤーフレームは、ふつうに描いた面の上に辺の線を重ねる（drawWireframe）。
+// 表示の切り替え。ワイヤーフレームは、ふつうに描いた面の上に辺の線を重ねる（drawWireframe）。
 // 影を切るとライトの影の数が変わるので、three.js がマテリアルを作り直す（初回だけ少し止まる）
 function applyShading(){
   sun.castShadow = P.shadows;

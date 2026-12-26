@@ -1,9 +1,9 @@
 /* ---------- 主根を動かす ----------
-   「造形」の「根」。主根の先の点を引くと向きと長さ、途中の点を引くと盛り上がりと曲がりが変わる。
+   「根」のページ。主根の先の点を引くと向きと長さ、途中の点を引くと盛り上がりと曲がりが変わる。
    動かしている間は、手直し前の根の控え（088 の rootDraft）からやり直した根元の面を見せる。離すと本番の生成が始まる。
    編集はそのシードの木だけに掛かる。開く・閉じるは 157-modeler.js が決める */
 const rootEditor=(()=>{
-  const panel=UIKit.el('div'), name=UIKit.el('p',{className:'target'});
+  const panel=UIKit.el('div',{className:'stack'}), name=UIKit.el('p',{className:'sub'});
   rootEditUI.append(panel); panel.append(name);
   const defaults={angle:0,length:100,bend:0,thickness:100,lift:0,dive:0}, state={...defaults};
   const LIMIT={angle:30,length:[70,170],bend:25,lift:100};
@@ -35,27 +35,20 @@ const rootEditor=(()=>{
       onDrag:x=>{ if(x===null){ if(from) treePreview.end(false); from=null; return; } if(draft){ put(x); show(true); } },
       onChange:x=>{ put(x); from=null; show(); commit(); }}));
   }
-  slider(panel,'thickness','太さ（%）',70,140);
+  slider(panel,'thickness','太さ',70,140);
   slider(panel,'lift','盛り上がり',-LIMIT.lift,LIMIT.lift);
   slider(panel,'dive','潜り方（°）',-15,30);
-  const more=UIKit.el('details'); more.append(UIKit.el('summary',{textContent:'数値で調整'})); panel.append(more);
+  const more=UIKit.section(panel,'数値で調整');
   slider(more,'angle','向き（°）',-LIMIT.angle,LIMIT.angle);
-  slider(more,'length','長さ（%）',...LIMIT.length);
+  slider(more,'length','長さ',...LIMIT.length);
   slider(more,'bend','曲がり（°）',-LIMIT.bend,LIMIT.bend);
-  const note=UIKit.el('p',{className:'hint'}); panel.append(note);
-  UIKit.button(panel,'上から見る',actions.top);
-  UIKit.button(panel,'斜めから見る',actions.side);
-  UIKit.breakRow(panel);
+  const note=UIKit.el('p',{className:'sub'}); panel.append(note);
+  const two=UIKit.el('div',{className:'two'}); panel.append(two);
+  UIKit.button(two,'上から見る',actions.top,{cls:'soft'}); UIKit.button(two,'斜めから見る',actions.side,{cls:'soft'});
   const resetBtn=UIKit.button(panel,'この主根を元に戻す',actions.reset);
 
   /* ---------- 点と線 ---------- */
-  const markers=new THREE.Group(); markers.visible=false; scene.add(markers);
-  const dots=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({
-    size:18,map:TC.dot,alphaTest:.5,sizeAttenuation:false,vertexColors:true,depthTest:false,transparent:true,toneMapped:false}));
-  const lines=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true,depthTest:false,transparent:true,toneMapped:false}));
-  dots.renderOrder=999; lines.renderOrder=998; dots.frustumCulled=lines.frustumCulled=false;
-  markers.add(lines,dots);
-  const color=new THREE.Color(), attr=a=>new THREE.BufferAttribute(new Float32Array(a),3);
+  let paths=[], onDraw=null;   // onDraw：線と点が変わったとき（157 が木の上に描く）
   // 主根の、背が根元の高さより下へ隠れる手前の点と、その途中の点
   function ends(root){
     const R=live.tree.rad[0], away=root.pts.map(v=>Math.hypot(v.x,v.z)/R);
@@ -69,18 +62,14 @@ const rootEditor=(()=>{
     return { tip:on(tip), mid:on(mid), path:root.pts.slice(first,tip+1).map((_,i)=>on(i+first)) };
   }
   function draw(){
-    handles=[]; const line=[], tint=[];
+    handles=[]; paths=[];
     for(const root of now?.mains||[]){
       const {tip,mid,path}=ends(root), on=root.id===slot;
-      handles.push({id:root.id,kind:'tip',at:tip,color:on ? 0xff9a2e : 0xe9f4ff});
-      if(on) handles.push({id:root.id,kind:'mid',at:mid,color:0xffe08a});
-      color.set(on ? 0xff9a2e : 0xe9f4ff);
-      for(let i=1;i<path.length;i++){ line.push(...path[i-1].toArray(),...path[i].toArray()); tint.push(...color.toArray(),...color.toArray()); }
+      handles.push({id:root.id,kind:'tip',at:tip,on});
+      if(on) handles.push({id:root.id,kind:'mid',at:mid});
+      paths.push({pts:path.map(v=>v.toArray()),look:on ? 'on' : 'near'});
     }
-    for(const [m,p,c] of [[lines,line,tint],[dots,handles.flatMap(h=>h.at.toArray()),handles.flatMap(h=>color.set(h.color).toArray())]]){
-      m.geometry.dispose(); m.geometry.setAttribute('position',attr(p)); m.geometry.setAttribute('color',attr(c));
-    }
-    invalidate();
+    onDraw?.(); invalidate();
   }
   function text(){
     const list=now?.mains||[];
@@ -127,7 +116,7 @@ const rootEditor=(()=>{
   canvas.addEventListener('pointerdown',e=>{
     if(!view || !draft || drag || e.button!==0) return;
     const rect=canvas.getBoundingClientRect();
-    let near=matchMedia('(any-pointer:coarse)').matches ? 26 : 18, pick=null;
+    let near=e.pointerType==='touch' ? 27 : 18, pick=null;
     for(const h of handles){
       const v=h.at.clone().project(camera);
       const d=Math.hypot((v.x+1)*rect.width/2+rect.left-e.clientX,(1-v.y)*rect.height/2+rect.top-e.clientY);
@@ -184,10 +173,10 @@ const rootEditor=(()=>{
   function use(next){
     if(!view){ live=next; return; }
     const key=JSON.stringify({...P,rootEdits:0});
-    if(!next){ live=draft=now=null; made=''; markers.visible=false; text(); return; }
+    if(!next){ live=draft=now=null; made=''; draw(); text(); return; }
     live=next;
     if(!draft || key!==made){ draft=rootDraft(next.tree,derive(P)); made=key; }
-    markers.visible=true; show(); sync();
+    show(); sync();
   }
   function open(next){
     if(!P.roots){ close(); panel.hidden=true; return; }
@@ -202,7 +191,7 @@ const rootEditor=(()=>{
     if(!view) return;
     if(drag){ P.rootEdits=drag.from; stopDrag(); treePreview.end(false); }
     camera.position.copy(view.pos); controls.target.copy(view.target); controls.update();
-    view=null; draft=now=null; made=''; markers.visible=false;
+    view=null; draft=now=null; made=''; draw();
   }
-  return {open,close,use,sync:()=>{ if(view) show(); },get handles(){ return handles; },get dragging(){ return !!drag; }};
+  return {open,close,use,sync:()=>{ if(view) show(); },get handles(){ return handles; },get marks(){ return {paths,handles:handles.map(h=>({...h,at:h.at.toArray()}))}; },set onDraw(f){ onDraw=f; },get dragging(){ return !!drag; }};
 })();

@@ -1,0 +1,98 @@
+/* ---------- 木の上の線とつまみ ----------
+   造形（157）の枝の線、点、切る所、樹冠の輪、木全体を曲げる線（155）、主根（156-root-editor）と、選んだ点の太さ・角ばりのつまみを、キャンバスに重ねた SVG に描く。
+   ここは描くだけで、つかむ・動かすは 157 が座標で判断する。描いたつまみには、画面での位置 xy（#stage の中の画素）を入れておく。
+   つまみは枝を輪切りにする向きの輪で、水色の側を引くと太さ、反対側の黄色を引くと角ばりが変わる */
+const limbMarks = (() => {
+  const svg = $('marks'), DARK = '#10130f', LEAF = '#c5de78', THICK = '#5ccbff', SHARP = '#ffd23f', CUT = '#ff3b2f';
+  const TRACK = 40, ring = thick => .3 + .7 * thick;   // 角ばりのつまみが動く長さ（画素）と、太さに応じた輪の大きさ
+  // 線の見せ方：[縁の濃さ, 縁の太さ, 色, 濃さ, 太さ]
+  const LOOK = { on: [1, 8, LEAF, 1, 3.5], hot: [.8, 7, '#fff', 1, 3], near: [.5, 5, '#fff', 1, 2.4], far: [.18, 3, '#fff', .5, 1.2], ring: [.5, 4.5, '#fff', 1, 1.8], side: [.3, 3, '#fff', .7, 1.2], picked: [.6, 7, LEAF, 1, 3], cutline: [1, 7, CUT, 1, 3.5, '#fff'] };
+  const v = new THREE.Vector3();
+  let W = 1, H = 1;
+  function project(at){ v.set(at[0], at[1], at[2]).project(camera); return v.z > 1 ? null : { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H }; }
+  const f = n => n.toFixed(1);
+  // 点の並びを線にする。画面の後ろへ回った所と、hide が真の所では切る
+  function trace(pts, hide){
+    let d = '', pen = false;
+    for (let i = 0; i < pts.length; i++) { const p = hide && hide(i) ? null : project(pts[i]); if (p) d += (pen ? 'L' : 'M') + f(p.x) + ' ' + f(p.y); pen = !!p; }
+    return d;
+  }
+  function stroke(d, look, dim = 1){
+    if (!d) return '';
+    const [edge, wide, color, solid, thin, rim = DARK] = LOOK[look], line = (c, o, w) => `<path d="${d}" fill="none" stroke="${c}" stroke-opacity="${o * dim}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    return line(rim, edge, wide) + line(color, solid, thin);
+  }
+  const dot = (p, r, fill, edge = DARK) => `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${r}" fill="${fill}" stroke="${edge}" stroke-width="2.5"/>`;
+  function mark(h){
+    const p = h.xy;
+    switch (h.kind) {
+      case 'limb': { const z = h.on ? 8 : 5.5; return `<rect x="${-z}" y="${-z}" width="${2 * z}" height="${2 * z}" rx="${z * (1 - .85 * h.sharp)}" transform="translate(${f(p.x)} ${f(p.y)}) rotate(45)" fill="${h.on ? '#fff' : h.pin ? '#be88ff' : LEAF}" stroke="${h.on && h.pin ? '#7d3fd0' : DARK}" stroke-width="2.5"/>`; }
+      case 'seat': case 'base': return dot(p, h.on ? 8 : 6, h.on ? '#fff' : h.pin ? '#be88ff' : '#3fa9ff', h.on ? '#1d6fb8' : DARK);
+      case 'spot': return dot(p, 8, LEAF);
+      case 'cut': return dot(p, h.on ? 8 : 5.5, h.on ? '#fff' : '#ff5b47', h.on ? '#d03526' : '#fff');
+      case 'doom': return dot(p, 13, '#ff5b47', '#fff') + `<path d="M${f(p.x - 5)} ${f(p.y - 5)}l10 10m0 -10l-10 10" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>`;
+      case 'pole': return dot(p, 6, '#fff');
+      case 'rim': return dot(p, 7, h.on ? '#fff' : LEAF);
+      case 'tip': return dot(p, h.on ? 8 : 6, h.on ? LEAF : '#fff');
+      case 'mid': return dot(p, 7, SHARP);
+      case 'knot': return dot(p, h.back ? 4.5 : 6.5, h.back ? '#8fa257' : LEAF);
+    }
+    return '';
+  }
+
+  /* ---------- 太さと角ばりのつまみ ---------- */
+  let side = null;   // 前に描いた向き。視点を回しても、つまみが左右へ飛び移らないようにする
+  // 帯やボタンの下に隠れず、画面の中にある所か
+  function clear(){
+    const o = svg.getBoundingClientRect(), low = H - (isMobile() ? 12 : 0), over = ['display', 'tools', 'views', 'confirm'].map(id => $(id).getBoundingClientRect()).filter(r => r.width);
+    return p => p.x > 16 && p.x < W - 16 && p.y > 16 && p.y < low - 16 && !over.some(r => p.x > r.left - o.left - 15 && p.x < r.right - o.left + 15 && p.y > r.top - o.top - 15 && p.y < r.bottom - o.top + 15);
+  }
+  // g：{ key, at, along（枝の向き）, radius（点の太さを掛ける前の半径）, thick, sharp（null なら角ばりは出さない）, hold（つかんでいるつまみ） }
+  function gizmo(g){
+    const c = new THREE.Vector3(...g.at), p = project(g.at); if (!p) return null;
+    const look = c.clone().sub(camera.position), px = H / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / look.dot(camera.getWorldDirection(new THREE.Vector3())); look.normalize();
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1), a = g.along.clone().cross(look);
+    if (a.length() < .05) a.copy(right).addScaledVector(g.along, -right.dot(g.along)); a.normalize();
+    const free = clear(), base = Math.min(150, (isMobile() ? 42 : 32) + g.radius * px), R = base * ring(g.thick);
+    if (side?.key !== g.key) side = { key: g.key, a: right.clone().addScaledVector(up, -.35), turn: 0 };
+    if (a.dot(side.a) < 0) a.negate();
+    const flat = d => { const x = d.dot(right), y = -d.dot(up), m = Math.hypot(x, y) || 1; return { x: x / m, y: y / m }; }, at = (d, r) => ({ x: p.x + d.x * r, y: p.y + d.y * r });
+    const spin = (d, w) => { w *= Math.PI / 180; return { x: -d.x * Math.cos(w) + d.y * Math.sin(w), y: -d.x * Math.sin(w) - d.y * Math.cos(w) }; };
+    if (!g.hold && !free(at(flat(a), R)) && free(at(flat(a), -R))) a.negate();
+    side.a = a.clone(); const n = flat(a);
+    if (!g.hold) side.turn = [side.turn, 0, 30, -30, 60, -60, 90, -90].find(w => { const d = spin(n, w); return free(at(d, R + 14)) && free(at(d, R + 14 + TRACK)); }) ?? side.turn;
+    const m = spin(n, side.turn), b = g.along.clone().cross(a), half = [[], []];
+    for (let k = 0; k <= 32; k++) for (const s of [0, 1]) { const w = Math.PI * (k / 32 + s), q = project(c.clone().addScaledVector(a, Math.cos(w) * R / px).addScaledVector(b, Math.sin(w) * R / px).toArray()); if (q) half[s].push(q); }
+    const far = b.dot(look) > 0 ? 0 : 1, arc = (h, o) => { const d = 'M' + h.map(q => f(q.x) + ' ' + f(q.y)).join('L'); return `<path d="${d}" fill="none" stroke="${DARK}" stroke-opacity="${o}" stroke-width="6.5"/><path d="${d}" fill="none" stroke="${THICK}" stroke-opacity="${o}" stroke-width="3"/>`; };
+    const tag = (o, n, text) => { const w = 14 + [...text].reduce((s, c) => s + (c > '\u00ff' ? 13 : 7.6), 0), d = 20 + Math.abs(n.x) * w / 2 + Math.abs(n.y) * 11, x = o.x + n.x * d, y = o.y + n.y * d; return `<rect x="${f(x - w / 2)}" y="${f(y - 11)}" width="${f(w)}" height="22" rx="6" fill="${DARK}" fill-opacity=".86"/><text x="${f(x)}" y="${f(y + 4.5)}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">${text}</text>`; };
+    const knob = (o, color, glyph, turn) => `<g transform="translate(${f(o.x)} ${f(o.y)}) rotate(${f(turn)})"><circle r="12" fill="${color}" stroke="${DARK}" stroke-width="2.5"/><path d="${glyph}" fill="none" stroke="${DARK}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    const t = at(n, R), grips = [{ kind: 'thick', xy: t, way: n, reach: R, base }];
+    let tags = g.hold === 'limb' ? '' : tag(t, n, g.hold === 'thick' ? '太さ ' + Math.round(g.thick * 100) + '%' : '太さ'), knobs = knob(t, THICK, 'M-6.5 0H6.5M-3.5 -3L-6.5 0L-3.5 3M3.5 -3L6.5 0L3.5 3', Math.atan2(n.y, n.x) * 180 / Math.PI), rail = '';
+    if (g.sharp !== null) {
+      const s = g.sharp, h0 = at(m, R + 14), h1 = at(m, R + 14 + TRACK), h = at(m, R + 14 + TRACK * s), d = `M${f(h0.x)} ${f(h0.y)}L${f(h1.x)} ${f(h1.y)}`;
+      rail = `<path d="${d}" stroke="${DARK}" stroke-width="7" stroke-linecap="round"/><path d="${d}" stroke="${SHARP}" stroke-width="3" stroke-linecap="round"/>`;
+      if (g.hold !== 'limb') tags += tag(h, m, g.hold === 'sharp' ? '角ばり ' + Math.round(s * 100) + '%' : '角ばり');
+      knobs += knob(h, SHARP, `M-6 4L${-6 + 6 * s} ${4 - 9 * s}Q0 -5 ${6 - 6 * s} ${4 - 9 * s}L6 4`, 0);
+      grips.push({ kind: 'sharp', xy: h, way: m });
+    }
+    return { back: arc(half[far], .45), front: arc(half[1 - far], 1), top: rail + tags + knobs, grips };
+  }
+
+  /* paths：{ pts, look, face（樹冠の中心。裏側へ回った所を薄くする） }。handles：点。spot：つまみを出す点。line：引いている線（画素の並び）。
+     戻り値は、画面での位置を入れたつまみの並び */
+  function draw({ paths, handles, spot = null, line = null }, behind){
+    W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; camera.updateMatrixWorld();
+    const g = spot && gizmo(spot), over = [], under = [];
+    for (const p of paths) {
+      const to = p.look === 'on' ? over : under;
+      if (p.face) { under.unshift(stroke(trace(p.pts, i => !behind(p, p.pts[i])), p.look, .3)); to.push(stroke(trace(p.pts, i => behind(p, p.pts[i])), p.look)); }
+      else to.push(stroke(trace(p.pts), p.look));
+    }
+    const seen = handles.map(h => ({ ...h, xy: project(h.at) })).filter(h => h.xy);
+    let s = under.join('') + (g?.back ?? '') + over.join('') + (g?.front ?? '') + seen.sort((a, b) => !!a.on - !!b.on).map(mark).join('') + (g?.top ?? '');
+    if (line?.length > 1) s += stroke('M' + line.map(([x, y]) => f(x) + ' ' + f(y)).join('L'), 'cutline');
+    svg.innerHTML = s;
+    return [...seen, ...g?.grips ?? []];
+  }
+  return { draw, TRACK, ring, clear(){ svg.innerHTML = ''; } };
+})();
