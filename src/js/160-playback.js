@@ -167,7 +167,10 @@ const growthShow = (() => {
   let run = null;       // 再生中：{ grown, wood, age, grow, open, melt }（どれも 0〜1）
   let wanted = false;   // 骨格ができたら始める
   let grownNow = null, grownDone = null;   // 今の値の骨格（作っている途中を含む）と、完成している木の骨格
-  const label = () => { $('play').textContent = run || wanted ? '停止' : '成長を再生'; };
+  const label = () => {
+    const on = !!run || wanted, text = on ? '止める' : '成長を再生';
+    for (const b of playButtons) { b.innerHTML = UIKit.icon(on ? 'stop' : 'play'); b.title = text; b.setAttribute('aria-label', text); }
+  };
   const wooden = () => tree === run.grown.tree;                       // 本物の幹ができているか
   const leafy = () => wooden() || earlyTree === run.grown.tree;       // 本物の葉ができているか
   // 今の進み具合に合わせて、簡易の枝・本物の幹・葉のどれを見せるかを決める
@@ -190,7 +193,7 @@ const growthShow = (() => {
     for (const m of run.wood.userData.roots) m.scale.set(s, Math.min(1, 1.2 * s), s);
     if (++run.frame % 2 || run.grow >= 1) shadowDirty = true;   // 影は2コマに1回
     invalidate();
-    $('msg').textContent = '成長を再生中　' + Math.max(1, Math.round(y)) + ' 年';
+    showYear(Math.max(1, Math.round(y)));
   }
   async function start(grown){
     wanted = false;
@@ -222,7 +225,7 @@ const growthShow = (() => {
     scene.remove(old.wood);
     for (const m of old.wood.children) if (m.isInstancedMesh) m.dispose(); else m.geometry.dispose();
     U.uOpen.value = 1; G.uMelt.value = 0;
-    $('msg').textContent = '';
+    showYear(null);
     if (tree === old.grown.tree) treePreview.clear(); else treePreview.show(old.grown);   // 幹がまだなら簡易表示へ戻る
     invalidate();
   }
@@ -242,5 +245,3 @@ const growthShow = (() => {
   };
 })();
 const stopGrowth = () => growthShow.stop();
-$('play').disabled = false;
-$('play').onclick = () => growthShow.toggle();

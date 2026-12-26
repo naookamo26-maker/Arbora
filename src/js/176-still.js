@@ -1,6 +1,6 @@
 /* ---------- 高品質の静止画 ----------
    カメラが止まっている間、光の向きと画素の中の位置を少しずつ変えた絵を何枚も描き、平均して1枚に仕上げる。
-   ・描くのは、ふだんの画面に出ているモデル。LOD を選んでいれば、その段の木部・葉・インポスターをそのまま描く（136）
+   ・描くのは、ふだんの画面に出ているモデル。LOD を選んでいれば、その木部・葉・インポスターをそのまま描く（136）
    ・制作用モデルの葉と花は、距離に関係なく、いちばん細かい形（110 の0段目）で描く。スマホは GPU の上限があるので、ふだんの細かさのまま重ねる
    ・主光源は面の広い光として向きを散らし、空や部屋から来る光（radiance）も、明るい向きほど多く選んで1枚ごとに影付きで当てる。
      平均すると、柔らかい影と、花の奥や枝の内側の濃淡になる。
@@ -90,7 +90,7 @@ const still = (() => {
   }
   // 1枚のうちの1回分。最初に影と幹・地面を描き、葉は load 三角形ずつ描き足す
   function slice(){
-    const all = !isMobile() && !!leaves && P.leaves && lodView.chunks, lods = leaves?.geometry.userData.lods;
+    const all = !isMobile() && !!leaves && leavesShown() && lodView.chunks, lods = leaves?.geometry.userData.lods;
     if (part === 0) {
       if (n === 0) {   // 細かさをそろえる
         const w = S.size ? S.size : 0, buf = renderer.getDrawingBufferSize(new THREE.Vector2()), k = w ? Math.min(w, renderer.capabilities.maxTextureSize) / Math.max(buf.x, buf.y) : 1;
@@ -147,7 +147,7 @@ const still = (() => {
     if (cam || moving || performance.now() - movedAt < 180) { if (n === 0) draft(); lastStep = 0; return true; }
     if (n >= total) return true;
     if (lit < 2) {
-      if (!lit) { lit = 1; backdrop.follow(); bounce.update(tree, P.leaves ? leaves : null, backdrop.light, backdrop.gain).then(ok => { if (ok && on && lit === 1) lit = 2; }, e => { console.error(e); lit = 2; }); }
+      if (!lit) { lit = 1; backdrop.follow(); bounce.update(tree, leavesShown() ? leaves : null, backdrop.light, backdrop.gain).then(ok => { if (ok && on && lit === 1) lit = 2; }, e => { console.error(e); lit = 2; }); }
       return true;
     }
     // 画面の操作が重くならないよう、1コマに描く量を直前の間隔に合わせる
@@ -180,10 +180,10 @@ const still = (() => {
     if (on) return;
     if (!ready()) { $('msg').textContent = '木ができてから、もう一度押してください'; return; }
     modeler.close(); lodView.follow(1);
-    if (lodView.waiting) { if (UI.current === 'shape') modeler.open(); $('msg').textContent = 'LODモデルができてから、もう一度押してください'; return; }
+    if (lodView.waiting) { if (UI.shaping) modeler.resume(); $('msg').textContent = 'LODモデルができてから、もう一度押してください'; return; }
     askDownloads();
-    saved = { clump: U.uClump.value, trans: U.uTrans.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };
-    setLowRes(false); setFaceOffset(false);
+    saved = { clump: U.uClump.value, show: U.uShow.value, trans: U.uTrans.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };
+    setLowRes(false); setFaceOffset(false); U.uShow.value = 0;
     person.visible = false; sun.castShadow = true;
     dome.target.position.copy(sun.target.position); dome.shadow.camera.copy(sun.shadow.camera);
     scene.add(dome, dome.target);
@@ -196,7 +196,7 @@ const still = (() => {
     // 手元に寄っていたときは、見えていた範囲が隠れずに入るだけ離れる。どちらも閉じるときに戻す
     if (whole) { frameTree(tree, back.toArray()); dolly(Math.max(1, far / camera.position.distanceTo(controls.target))); } else dolly(Math.max(saved.aspect / camera.aspect, room()));
     saved.scale = camera.position.distanceTo(controls.target) / far; saved.placed = camera.position.clone();
-    $('stillscene').value = P.backdrop; $('stillturn').value = 0;
+    $('stillscene').value = P.backdrop; $('stillturn').value = backdrop.turn;
     lodView.follow(saved.scale); look();
   }
   function close(){
@@ -204,13 +204,13 @@ const still = (() => {
     on = false; bar.hidden = true; solidCut(false); petals.veil(false);
     scene.remove(dome, dome.target); freeTargets();
     grassColor(1); person.visible = saved.person; sun.castShadow = saved.shadow;
-    backdrop.turn = 0; backdrop.ambient.value = 1; backdrop.apply();
-    U.uClump.value = saved.clump; U.uFill.value = 1; U.uTrans.value = saved.trans; bounce.free(); setLeafShadow(LOD_SHADOW);
+    backdrop.ambient.value = 1; backdrop.apply();
+    U.uClump.value = saved.clump; U.uShow.value = saved.show; U.uFill.value = 1; U.uTrans.value = saved.trans; bounce.free(); setLeafShadow(LOD_SHADOW);
     document.body.classList.remove('still'); resize();
     if (saved.placed?.distanceTo(camera.position) < 1e-4) { camera.position.copy(saved.eye); controls.target.copy(saved.look); controls.update(); }
     else dolly(1 / saved.scale);   // 静止画の間に動かした向きは残す
     lodView.follow(1);
-    if (UI.current === 'shape') modeler.open();
+    if (UI.shaping) modeler.resume();
     shadowDirty = true; invalidate();
   }
   // 仕上げた大きさのまま PNG にする。画面のキャンバスを一時的にその大きさへ変えて写す
@@ -233,7 +233,7 @@ const still = (() => {
     present(true);
   }
   $('stillscene').onchange = e => { P.backdrop = e.target.value; UIKit.refreshAll(); syncBackdrop(); look(); };
-  $('stillturn').oninput = e => { backdrop.turn = +e.target.value; backdrop.apply(); restart(); };
+  $('stillturn').oninput = e => { backdrop.turn = +e.target.value; backdrop.apply(); UIKit.refreshAll(); restart(); };
   $('stillsize').onchange = e => { S.size = +e.target.value; restart(); };
   $('stillsave').onclick = save;
   $('stillclose').onclick = close;

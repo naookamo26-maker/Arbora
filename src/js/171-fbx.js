@@ -330,18 +330,18 @@ async function fbxTextures(mat,tint,rows){
 
 // 静止時の木だけを書き出す。地面・人型・風のリグは含めない。
 {
-  const button=$('fbx');   // PC以外では style.css の .pc-only で隠す
+  const button=$('fbx');
   // 書き出す前に、細かさを選んで三角形の数を確かめる
   const PRESETS={
-    'アップ（花びら・葉の形まで）':{lods:false,level:1,amount:1,far:false},
-    '近景（手前に置く木）':{lods:false,level:2,amount:1,far:false},
-    '標準（全身が見える木）':{lods:false,level:3,amount:1,far:false},
-    '遠景（並木や林の奥）':{lods:false,level:4,amount:1,far:true},
-    'ゲーム用（LODとインポスターをまとめて）':{lods:true,level:3,amount:1,far:false}};
-  const choice={preset:'標準（全身が見える木）',...PRESETS['標準（全身が見える木）'],depth:1};
+    'アップ：花びら・葉の形まで':{lods:false,level:1,amount:1,far:false},
+    '近景：手前に置く木':{lods:false,level:2,amount:1,far:false},
+    '標準：全身が見える木':{lods:false,level:3,amount:1,far:false},
+    '遠景：並木や林の奥':{lods:false,level:4,amount:1,far:true},
+    'ゲーム用：LODとインポスターをまとめて':{lods:true,level:3,amount:1,far:false}};
+  const choice={preset:'標準：全身が見える木',...PRESETS['標準：全身が見える木'],depth:1};
   let tooMany=false;
   async function choose(){
-    const body=K.el('div'), counts=K.el('p',{className:'hint'}), steps=K.el('table',{className:'lodsteps'}), bloom=P.species==='サクラ' && P.blossom;
+    const body=K.el('div',{className:'body'}), counts=K.el('p',{className:'sub'}), steps=K.el('table',{className:'lodsteps'}), bloom=P.species==='サクラ' && P.blossom;
     const n=x=>Math.round(x).toLocaleString('ja-JP');
     let turn=0;
     const count=async()=>{
@@ -358,32 +358,36 @@ async function fbxTextures(mat,tint,rows){
             K.el('tr',{},K.el('td',{textContent:l.name}),K.el('td',{textContent:n(l.triangles)}),K.el('td',{textContent:(l.from<10?+l.from.toFixed(1):Math.round(l.from))+' m'}))));
           steps.hidden=false;
           counts.textContent=tooMany?'LOD0が多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、ポリゴン数を減らしてください。':
-            '段の数、ポリゴン数、距離は「環境 → LOD」で変えられます。'+(lodSettings.value.card?'FBX と、インポスターの画像・シェーダー・使い方を、1つの ZIP に入れて保存します。インポスターは、エンジンの側で材質を1つ作る必要があります。':'FBX を ZIP に入れて保存します。');
+            'LODの数、ポリゴン数、距離は「LOD設定」で変えられます。'+(lodSettings.value.card?'FBX と、インポスターの画像・シェーダー・使い方を、1つの ZIP に入れて保存します。インポスターは、エンジンの側で材質を1つ作る必要があります。':'FBX を ZIP に入れて保存します。');
         }else{
           if(choice.far) counts.textContent='LODモデルを作っています…';
           const c=(await exportParts(choice)).counts; if(stale()) return;
           const all=c.wood+c.canopy+c.moss;
           tooMany=all>EXPORT_MAX;
-          counts.textContent='三角形 '+n(all)+'（幹・枝・根 '+n(c.wood)+'、葉・花 '+n(c.canopy)+(c.moss?'、苔 '+n(c.moss):'')+'）'+
+          counts.textContent='ポリゴン '+n(all)+'（幹・枝・根 '+n(c.wood)+'、葉・花 '+n(c.canopy)+(c.moss?'、苔 '+n(c.moss):'')+'）'+
             (tooMany?'。多すぎて書き出せません。'+n(EXPORT_MAX)+'以下になるよう、形を粗くするか量を減らしてください'
               :all>2e6?'。数が多いため、書き出しに時間がかかり、ファイルも大きくなります':'');
         }
         ready(!tooMany);
       }catch(e){ if(!stale()) counts.textContent='計算できませんでした。'+e.message; }
     };
-    // 用途を選ぶと下の項目がまとめて決まる。下を変えたら用途は「自分で選ぶ」になる（LOD の段の数・ポリゴン数・距離は、環境 → LOD で決めてある値を使う）
+    // 用途を選ぶと下の項目がまとめて決まる。下を変えたら用途は「自分で選ぶ」になる（LOD の数・ポリゴン数・距離は、「LOD設定」で決めてある値を使う）
     const own='自分で選ぶ', detail=()=>{
       if(!choice.lods) choice.preset=Object.keys(PRESETS).find(k=>Object.entries(PRESETS[k]).every(([f,v])=>choice[f]===v))||own;
-      presetCtl.update(); count();
+      uses.paint(); count();
     };
-    const presetCtl=K.select(body,choice,'preset',{label:'用途',options:Object.fromEntries([...Object.keys(PRESETS),own].map(k=>[k,k])),
-      onChange:()=>{Object.assign(choice,PRESETS[choice.preset]??{lods:false});for(const c of [levelCtl,amountCtl,farCtl]) c.update();count();}});
+    const uses=K.el('div',{className:'style',role:'group'}), useButtons=[...Object.keys(PRESETS),own].map(k=>{
+      const [name,note]=k.split('：'), b=K.el('button',{type:'button',onclick:()=>{ choice.preset=k; Object.assign(choice,PRESETS[k]??{lods:false}); for(const c of [levelCtl,amountCtl,farCtl]) c.update(); uses.paint(); count(); }},name,note && K.el('small',{textContent:note}));
+      uses.append(b); return [b,k];
+    });
+    uses.paint=()=>{ for(const [b,k] of useButtons) b.setAttribute('aria-pressed',String(k===choice.preset)); };
+    uses.setAttribute('aria-label','用途'); uses.paint(); body.append(uses);
     const levelCtl=K.select(body,choice,'level',{label:'葉の形',options:exportShapes(bloom),onChange:detail});
     const amountCtl=K.select(body,choice,'amount',{label:bloom?'花の量':'葉の量',options:EXPORT_AMOUNTS,onChange:detail});
     const farCtl=K.select(body,choice,'far',{label:'幹と枝',options:EXPORT_WOODS,onChange:detail});
     const depthCtl=K.select(body,choice,'depth',{label:'地中の根',options:ROOT_DEPTHS,onChange:count});
     body.append(steps,counts);
-    const answer=K.ask('FBXで書き出します。用途を選ぶか、形と量を細かく選んでください。',{ok:'書き出す',body});
+    const answer=K.ask('FBXで書き出す',{ok:'書き出す',body});
     count();
     const ok=await answer; turn++;
     return ok && !tooMany;

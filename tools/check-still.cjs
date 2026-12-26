@@ -89,7 +89,7 @@ const swap = (s, a, b) => { assert.equal(s.split(a).length, 2, '差し込む場�
     await p.setViewportSize({ width: 420, height: 800 });
     await p.waitForTimeout(500);
     for (const view of ['front', 'side', 'top', 'fit']) {
-      await p.click(`[data-view=${view}]`);
+      await p.evaluate(v => document.querySelector(`[data-view=${v}]`).click(), view);   // 狭い画面では「全体」だけを出している
       assert.ok(await p.evaluate(() => __still.fits()), view + ' で全体');
       const [left, right] = await p.evaluate(() => __still.sides());
       assert.ok(Math.abs(left + right) < 0.02, view + ' で左右の余白がそろう: ' + [left, right]);

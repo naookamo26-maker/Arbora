@@ -93,18 +93,18 @@ const editHistory = (() => {
     lastSeed = P.seed; noteSeed();
     // 前の版で保存した木は、成長に効く値を変えると今の処理で育て直しになる
     const was = kept, old = P.grown && grownStore.get(P.grown); kept = !!grownFor(P);
-    if (was && old && !kept && old.by !== GROWN_BY) note = '保存したときの枝ぶりを離れ、今の版で育て直しました。戻す（↶）で元の枝ぶりに戻ります';
+    if (was && old && !kept && old.by !== GROWN_BY) note = '保存したときの枝ぶりを離れ、今の版で育て直しました。「戻す」で元の枝ぶりに戻ります';
     if (s === cur) { paint(); return; }
     if (cur !== null) { undo.push(cur); if (undo.length > LIMIT) undo.shift(); redo.length = 0; touched = true; }
     cur = s;
     paint();
     if (touched) keep();
   }
-  // 幹・主根の編集パネルの「戻す」「やり直す」も同じ履歴を使う
-  function go(from, to, label){
+  // steps 手ぶん戻す・やり直す
+  function go(from, to, label, steps = 1){
     if (!from.length || modeler.dragging) return;
     const { species, seed } = P;
-    to.push(cur); cur = from.pop();
+    for (let k = 0; k < steps && from.length; k++) { to.push(cur); cur = from.pop(); }
     stopGrowth();
     treeProject.load(cur);
     // 同じ木の中で戻すあいだは編集パネルを開いたままにする
@@ -120,10 +120,37 @@ const editHistory = (() => {
   function amend(){ if (cur !== null) cur = treeProject.snapshot(); }
   const back = () => go(undo, redo, '1つ前に戻しました'), forward = () => go(redo, undo, 'やり直しました');
 
+  /* ---------- 履歴の一覧 ----------
+     1手ごとの名前は覚えておかず、前の状態との差から付ける */
+  const NAMES = { age: '樹齢', density: '枝の密度', heightScale: '樹高', widthScale: '樹冠の幅', crownDepth: '樹冠の厚み', branchDrop: '枝先の向き', trunkThick: '幹の太さ', trunkBend: '幹の曲がり', trunkLean: '幹の傾き', trunkLeanDir: '幹の傾く向き', knobby: '節・うねり', barkRelief: '樹皮の凹凸',
+    rootThick: '根張り', rootExpose: '根の露出', groundRelief: '地面の起伏', leafAmount: '葉・花の量', leafSize: '葉の大きさ', mossHeight: '苔の高さ', mossDensity: '苔の密度', autumn: '葉の色づき', breakage: '枝折れ', blossom: '満開', roots: '根の表示', leaves: '葉・花', mossEnabled: '苔' };
+  function nameOf(before, after){
+    const a = JSON.parse(before), b = JSON.parse(after), A = a.base, B = b.base;
+    if (A.species !== B.species) return B.species + 'に替えた';
+    if (A.seed !== B.seed) return 'シード ' + B.seed + ' にした';
+    if (A.age !== B.age) return '樹齢を' + B.age + '年にした';
+    const x = a.layers[B.species], y = b.layers[B.species], differ = k => JSON.stringify(x[k]) !== JSON.stringify(y[k]), cuts = l => l.branchCuts.reduce((n, e) => n + e.cuts.length, 0);
+    const keys = Object.keys(NAMES).filter(k => A[k] !== B[k]);
+    if (x.branchAdds.length !== y.branchAdds.length) return y.branchAdds.length > x.branchAdds.length ? '枝を足した' : '足した枝を消した';
+    if (differ('branchCuts')) return cuts(y) > cuts(x) ? '枝を切った' : cuts(y) < cuts(x) ? '切った枝を戻した' : '切り口を変えた';
+    if (differ('branchAdds')) return '枝ぶりを替えた';
+    if (differ('limbEdits')) return '枝を直した';
+    if (differ('crownEdits')) return '樹冠の形を変えた';
+    if (differ('rootEdits')) return '主根を直した';
+    if (['trunkCurve', 'trunkProfile', 'trunkPins', 'trunkCurveMode', 'useTrunkCurve'].some(differ)) return '木全体の曲げを変えた';
+    return keys.length === 1 ? NAMES[keys[0]] + 'を変えた' : keys.length ? '設定を変えた' : '編集';
+  }
+  function open(){
+    const list = [...undo, cur, ...redo.toReversed()], at = undo.length;
+    UIKit.sheet('編集の履歴', close => UIKit.el('div', { className: 'log' }, ...list.map((s, i) => {
+      const b = UIKit.button(null, i ? nameOf(list[i-1], s) : at < LIMIT ? 'はじめの木' : 'ここより前は残っていません', () => { close(); if (i < at) go(undo, redo, '選んだ所まで戻しました', at - i); else if (i > at) go(redo, undo, '選んだ所まで進めました', i - at); }, { cls: i > at ? 'later' : '' });
+      b.setAttribute('aria-current', String(i === at)); return b;
+    }).toReversed()));
+  }
+
   /* ---------- 画面 ---------- */
   function paint(){
-    for (const b of document.querySelectorAll('[data-hist=undo]')) b.disabled = !undo.length;
-    for (const b of document.querySelectorAll('[data-hist=redo]')) b.disabled = !redo.length;
+    $('undo').disabled = !undo.length; $('redo').disabled = !redo.length;
     // 最近のシード（今のシードは除く）
     const box = $('seedhist');
     if (!box) return;
@@ -135,7 +162,7 @@ const editHistory = (() => {
       return b;
     }));
   }
-  $('undo').onclick = back; $('redo').onclick = forward;
+  $('undo').onclick = back; $('redo').onclick = forward; $('log').onclick = open;
   addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const t = e.target;
@@ -153,14 +180,14 @@ const editHistory = (() => {
   // edits：候補の一覧（165）で、編集した木へ戻るときに渡す
   function changeSeed(x, edits = treeProject.NO_EDITS){
     if (x === lastSeed) return;
-    if (treeProject.edits() !== treeProject.NO_EDITS) note = '前の木の造形と幹の傾きは引き継いでいません。戻す（↶）でその木に戻ります';
+    if (treeProject.edits() !== treeProject.NO_EDITS) note = '前の木の造形と幹の傾きは引き継いでいません。「戻す」でその木に戻ります';
     P.seed = x; treeProject.putEdits(edits);
     applyTreeChange();
   }
   // 樹種を切り替えたあと。初期値のシードに戻るので、前に別のシードで編集していたら外す
   function speciesChanged(){
     if ((seeds[P.species]?.[0] ?? P.seed) !== P.seed) treeProject.clear();
-    applyTreeChange();
+    applyTreeChange(true);
   }
 
   /* ---------- 起動 ---------- */
@@ -176,7 +203,7 @@ const editHistory = (() => {
       Object.assign(seeds, d.seeds);
       cur = null;
       refresh();
-      note = '前回の作業の続きから開きました（' + how + '）';   // 木ができたら状態バーに出す（130 の schedule）
+      note = '前回の作業の続きから開きました（' + how + '）';   // 木ができたら知らせに出す（130 の schedule）
       return true;
     } catch (e) { console.warn('自動保存を読めません', e); return false; }
   }
@@ -203,6 +230,6 @@ const editHistory = (() => {
     applyTreeChange();
   }
   return { record, built, amend, start, reset, back, forward, changeSeed, speciesChanged, get storage(){ return store.kind; },
-    say(text){ note = text; },   // 木ができたあとに状態バーへ出す文
+    say(text){ note = text; },   // 木ができたあとの知らせに出す文
     takeNote(){ const n = note; note = ''; return n; } };
 })();

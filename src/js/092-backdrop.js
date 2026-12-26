@@ -57,10 +57,10 @@ const backdrop = (() => {
     return { d, E: radiance(d).map(x => x * k) };
   }
   /* ---------- 無地の背景 ----------
-     手前は影の落ちる明るい床で、奥へ行くほど、見上げる角度だけで決まる暗い壁の色へ溶ける */
-  const B = { uNearC: { value: color(0.5, 0.5, 0.5) }, uFarC: { value: color(0.029, 0.033, 0.036) }, uReach: { value: 10 }, uAmbient: { value: 1 } };   // uAmbient：床が受ける環境光。静止画では空の光を影付きで当てるので 0
+     手前は影の落ちる明るい床で、奥へ行くほど、見上げる角度だけで決まる石膏色の壁へ溶ける */
+  const B = { uNearC: { value: color(0.5, 0.5, 0.5) }, uFarC: { value: color(0.61, 0.58, 0.51) }, uReach: { value: 10 }, uAmbient: { value: 1 } };   // uAmbient：床が受ける環境光。静止画では空の光を影付きで当てるので 0
   const BACKDROP = `uniform vec3 uNearC; uniform vec3 uFarC; uniform float uReach;
-    // 木の少し奥の床から上を、暗い壁へ変える。離れて見ても、床と壁の境が線に見えない
+    // 木の少し奥の床から上を、石膏色の壁へ変える。離れて見ても、床と壁の境が線に見えない
     vec3 backdrop(vec3 d){ float low = clamp(-cameraPosition.y / (length(cameraPosition.xz) + 2.0 * uReach), -0.2, -0.02); float near = 1.0 - smoothstep(low, low + 0.24, d.y); return mix(uFarC, uNearC, near * near); }\n`;
   const wall = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 24), new THREE.ShaderMaterial({
     uniforms: B, side: THREE.BackSide, depthWrite: false,

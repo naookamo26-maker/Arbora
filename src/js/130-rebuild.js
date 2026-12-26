@@ -115,8 +115,8 @@ async function rebuild(){
   // 葉・花を隠したときも作り直さずに数字だけ書き直せるように、表示は関数にしておく（setLeavesShown）
   showTreeStats = () => {
     const shown = P.leaves, canopyTris = shown ? allCanopyTris : 0;
-    measures.textContent='樹高 '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m';
-    lodView.full = tris+canopyTris;
+    measures.textContent='シード '+P.seed+'　高さ '+top.toFixed(1)+' m　幅 '+crownWidth.toFixed(1)+' m';
+    lodView.full = tris+canopyTris; modeler.weights({ wood: woodTris, canopy: canopyTris, all: tris+canopyTris });
     const rows = [['樹種', P.species + '：' + SPECIES[P.species].note], ['樹齢', P.age + ' 年'], ['節点', tree.n], ['幹・枝・根の三角形', woodTris],['苔の三角形',mossTris],['葉・花の三角形',canopyTris],['葉・花の三角形（遠景）',shown ? canopyAt(4) : 0], [P.species==='サクラ' && P.blossom ? '花の小枝' : '葉の小枝', shown ? lc : 0], ['樹高', top.toFixed(1) + ' m'], ['幹の太さ（直径）', (tree.rad[0] * 200).toFixed(0) + ' cm'], ['生成時間', genTime], ['別スレッド', meshWorkerInfo.status]];
     if(tree.wounds){
       rows.push(['枯れ枝',tree.wounds.filter(w=>w.dry).length+witheredLimbs(tree)+' 本'],
@@ -163,20 +163,19 @@ async function prepareShaders(wood, mossGeometry, made){
    木は作り直さない（以前は切り替えのたびに骨格から作り直していた）。
    葉を作らずに生成した木（葉を切ったまま作り直した木）で表示をオンにしたときだけ、葉を作るために作り直す。
    幹の自己遮蔽は葉を作ったときの値（葉の陰を含む）のまま残す。 */
-// 造形で幹と枝を直す間だけ、葉を隠す（157）。表示だけの切り替えで、設定・履歴・書き出しには残さない
+// 木の上の帯の「葉を表示」（140）。表示だけの切り替えで、設定・履歴・書き出しには残さない
 let leafVeil = false;
-const leavesVeiled = () => leafVeil;
+const leavesVeiled = () => leafVeil, leavesShown = () => P.leaves && !leafVeil;
 function veilLeaves(on){
   leafVeil = on;
   syncLeavesShown();
-  treePreview.veil();
+  treePreview.veil(); petals.sync(); UIKit.refreshAll();
   shadowDirty = true; invalidate();
 }
 let leavesBuilt = false, showTreeStats = () => {};
 function setLeavesShown(){
   if (P.leaves && !leavesBuilt) { schedule(false); return; }
   editHistory.record();   // 表示の切り替えも履歴と自動保存に残す（schedule と同じ）
-  candidates.sync();   // 候補の絵も葉の有無に合わせる
   syncLeavesShown(); growthShow.sync();
   petals.sync();
   shadowDirty = true;
@@ -186,7 +185,7 @@ function setLeavesShown(){
 // 画面に重なる操作欄を除いた、木を置ける範囲（中央から上下の端まで。画面の半分を1とする）
 function openArea(){
   const c = canvas.getBoundingClientRect(), mid = c.top + c.height / 2; let top = 0, bottom = 0;
-  for (const id of ['views', 'stillopen', 'stillbar']) {
+  for (const id of ['display', 'views', 'stillbar']) {
     const r = $(id).getBoundingClientRect(); if (!r.height) continue;
     if (r.top < mid) top = Math.max(top, r.bottom - c.top); else bottom = Math.max(bottom, c.bottom - r.top);
   }
@@ -227,7 +226,7 @@ function treeInView(){
   for (let i = 0; i < tree.n; i++) { p.set(tree.px[i], Math.max(0, tree.py[i]), tree.pz[i]).project(camera); if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) return false; }
   return true;
 }
-// 状態バーの「生成中」の表示と中止ボタン
+// 「生成中」の知らせと中止ボタン
 function busy(on, text){
   $('busy').classList.toggle('on', on);
   if (text) $('busytext').textContent = text;
@@ -237,7 +236,6 @@ function schedule(frame){
   still.close();
   growthShow.changed();   // 成長の再生中に値を変えたら、再生をやめて作り直す
   editHistory.record();   // 戻す・やり直すの履歴と自動保存（145-history.js）
-  if (typeof candidates !== 'undefined') candidates.sync();   // 候補の一覧（165）
   clearTimeout(pending);
   wantFrame ||= frame;
   busy(true, '骨格を計算中…');

@@ -1,184 +1,275 @@
-/* ---------- モード・パラメータ欄・ツールバー・視点 ----------
-   画面の右端のモード（生成・幹・樹冠・根・造形・環境）を選ぶと、パラメータ欄がそのモードのページに切り替わる。
-   スマホではモードが下のタブ、パラメータ欄が下から引き出すシートになる（style.css）。 */
+/* ---------- 画面の骨組みと設定欄 ----------
+   上の帯、左の一覧（スマホは下のタブ）、木の上の表示の帯、樹齢の帯、右の設定欄（スマホは下の引き出し）を作る。
+   設定欄はページに分かれ、一覧かタブで選ぶ：木全体（tree）、幹と枝（branch）、樹冠（crown）、根（root）、材質（mat、142）、光と背景（scene）、LOD設定（lod、136）。
+   幹と枝・樹冠・根のページを開いている間は、木の上に点や線を出して直せる（157-modeler.js） */
 // 作り直してもカメラはそのまま（視点を合わせるのは起動直後と「全体」ボタンだけ）
 const re=()=>schedule(false);
-const measures=$('treeMetrics');
 const K=UIKit;
-const isMobile=()=>matchMedia('(max-width:760px)').matches;
-// モードのアイコン（24×24、線は文字色）
-const MODE_ICONS=Object.fromEntries(Object.entries({
-  generate:'<path d="M12 21v-9"/><path d="M12 12c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z"/>',
-  shape:'<path d="M5 20C5 12 9 9 12 9s6-2 7-5"/><circle cx="5" cy="20" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="4" r="2"/>',
-  trunk:'<path d="M10 3c0 6-1 11-4 17"/><path d="M14 3c0 6 1 11 4 17"/><path d="M4 21h16"/><path d="M12 9l3-3"/>',
-  crown:'<path d="M7 16a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 7.5a4.25 4.25 0 0 1 0 8.5z"/><path d="M12 16v5"/><path d="M12 18l-2-2"/>',
-  roots:'<path d="M2 9h20" stroke-dasharray="2 2.5"/><path d="M10.5 3v6M13.5 3v6"/><path d="M11 9c-1 3-4 5-8 6"/><path d="M13 9c1 3 4 5 8 6"/><path d="M11.5 9c0 4-1 8-3 11"/><path d="M12.5 9c0 4 1 8 3 11"/>',
-  scene:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-}).map(([k,d])=>[k,'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>']));
+const isMobile=()=>matchMedia('(max-width:820px)').matches;
+const MATERIALS={bark:'樹皮',moss:'苔',leaf:'葉'};
+const materialName=k=>k==='leaf' && P.species==='サクラ' && P.blossom ? '花' : MATERIALS[k];
 const UI=(()=>{
-  const modes=[], inspector=$('inspector');
-  let current=null, ready=false;
-  function mode(id,label,hint){
-    const page=K.el('section',{className:'page'});
-    if(hint) page.append(K.el('p',{className:'hint',textContent:hint}));
-    $('pages').append(page);
-    // PCはアイコンだけ（名前はツールチップと読み上げ）、スマホはアイコンの下に小さく名前を出す
-    const button=K.el('button',{type:'button',title:label});
-    button.innerHTML=MODE_ICONS[id]+'<span>'+label+'</span>';
-    button.setAttribute('aria-label',label);
-    button.setAttribute('aria-pressed','false');
-    button.onclick=()=>{
-      // 選択中のモードをもう一度押すと、パラメータ欄を畳む・開く
-      if(current?.id===id) return sheet(inspector.classList.contains('closed'));
-      setMode(id); sheet(true);
-    };
-    $('modes').append(button);
-    modes.push({id,label,page,button});
-    return page;
+  const SHAPES=['branch','crown','root'], pages={}, inspector=$('inspector');
+  let current='tree', material='bark', unfolded=true, ready=false;
+  function page(id,title){
+    const box=K.el('section',{className:'page'});
+    $('pages').append(box);
+    pages[id]={box,title};
+    return box;
   }
-  function setMode(id){
-    const m=modes.find(x=>x.id===id);
-    if(!m) return;
-    current=m;
-    for(const x of modes){
-      x.page.classList.toggle('on',x===m);
-      x.button.setAttribute('aria-pressed',String(x===m));
-    }
-    $('modetitle').textContent=m.label;
-    // 画面の中のつまみは「造形」の間だけ出す（start のあとだけ。modeler はこのファイルより後で定義する）
-    if(ready) if(id==='shape') modeler.open(); else modeler.close();
+  const shaping=()=>SHAPES.includes(current);
+  // ページを開く。part：幹と枝なら枝の番号（0 が幹、省くと何も選ばない）、材質なら bark・moss・leaf
+  function go(id,part){
+    current=id;
+    for(const [k,p] of Object.entries(pages)) p.box.classList.toggle('on',k===id);
+    title(id==='mat' ? materialName(material=part ?? material) : pages[id].title);
+    if(shaping()) pages[id].box.prepend(partPick);
+    $('pages').scrollTop=0;
+    if(ready){ materialPage.show(id==='mat' ? material : null); shaping() ? modeler.open(id,part) : modeler.close(); }
+    sheet(true); outline();
   }
+  const title=text=>{ $('modetitle').textContent=text; };
+
+  /* ---------- 左の一覧とタブ ---------- */
+  const partPick=K.el('div',{className:'pick phone'}), matPick=K.el('div',{className:'pick phone'});
+  // 押したボタンを作り直しても、キーボードの位置が外れないようにする
+  function fill(box,list){
+    const at=box.contains(document.activeElement) ? document.activeElement.dataset.at : null;
+    box.replaceChildren(...list);
+    if(at) [...box.querySelectorAll('button')].find(b=>b.dataset.at===at)?.focus();
+  }
+  function entry(at,text,pic,now,fn,{count,cls='',deep}={}){
+    const b=K.el('button',{type:'button',className:cls,onclick:fn,innerHTML:pic ? K.icon(pic) : ''});
+    b.dataset.at=at; b.append(text);
+    if(count) b.append(K.el('em',{textContent:count}));
+    if(deep!==undefined) b.style.setProperty('--deep',deep);
+    if(now!==null) b.setAttribute('aria-current',String(now));
+    return b;
+  }
+  function outline(){
+    if(!ready) return;
+    const head=text=>K.el('h3',{textContent:text}), to=(id,part)=>()=>go(id,part), names=modeler.names, chosen=current==='branch' ? modeler.chosen : null;
+    const list=[entry('tree','木全体','tree',current==='tree',to('tree')),head('形を直す'),
+      entry('trunk','幹','trunk',chosen===0,to('branch',0),{cls:names.get(0)?.edited ? 'edited' : ''})];
+    // 主枝の一覧。選んだ枝の先だけを開く
+    const open=new Set(); for(let id=chosen;id!==null && id!==undefined;id=names.get(id)?.up) open.add(id);
+    const mains=[...names.values()].filter(n=>n.up===0), fold=entry('limbs','主枝','limb',null,()=>{ unfolded=!unfolded; outline(); },{count:mains.length ? mains.length+'本' : '',cls:'turn'});
+    fold.setAttribute('aria-expanded',String(unfolded)); fold.insertAdjacentHTML('beforeend',K.icon('down')); list.push(fold);
+    const rows=(kids,deep)=>{ for(const n of kids){
+      list.push(entry('limb'+n.id,n.name,null,chosen===n.id,to('branch',n.id),{count:n.kids.length || '',deep:Math.min(deep,3),cls:'branch'+(n.edited ? ' edited' : '')+(n.gone ? ' gone' : '')}));
+      if(open.has(n.id)) rows(n.kids.map(id=>names.get(id)),deep+1);
+    } };
+    if(unfolded) rows(mains,0);
+    list.push(entry('crown','樹冠','crown',current==='crown',to('crown')),entry('root','根','root',current==='root',to('root')),head('材質'),
+      ...Object.keys(MATERIALS).map(k=>entry(k,materialName(k),k==='leaf' ? 'leaf' : 'mat',current==='mat' && material===k,to('mat',k))),
+      head('シーン'),entry('scene','光と背景','sun',current==='scene',to('scene')),entry('lod','LOD設定','lod',current==='lod',to('lod')));
+    fill($('outline'),list);
+    $('outline').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+    fill($('tabs'),[['tree','木全体','tree'],['shape','造形','shape'],['mat','材質','mat'],['scene','光と背景','sun'],['lod','LOD設定','lod']].map(([k,text,pic])=>
+      entry(k,text,pic,k==='shape' ? shaping() : current===k,()=>{ if(k!=='shape') go(k); else if(!shaping()) go('branch'); else sheet(true); })));
+    const pick=(box,list)=>fill(box,list.map(([k,text,on,fn])=>{ const b=entry(k,text,null,null,fn); b.setAttribute('aria-pressed',String(on)); return b; }));
+    pick(partPick,[['trunk','幹',chosen===0,to('branch',0)],['limb','枝',!!chosen,()=>{ if(!chosen && mains[0]) go('branch',mains[0].id); }],['crown','樹冠',current==='crown',to('crown')],['root','根',current==='root',to('root')]]);
+    pick(matPick,Object.keys(MATERIALS).map(k=>[k,materialName(k),material===k,to('mat',k)]));
+  }
+
+  /* ---------- スマホの引き出し ---------- */
+  const fold=$('sheetbtn'); fold.innerHTML=K.icon('down');
   function sheet(open){
+    if(inspector.classList.contains('closed')===!open) return;
+    const whole=ready && tree && treeInView(), back=camera.position.clone().sub(controls.target);
     inspector.classList.toggle('closed',!open);
-    const b=$('sheetbtn');
-    b.setAttribute('aria-expanded',String(open));
-    b.textContent=open?'▾':'▴';
-    b.title=open?'畳む':'開く';
-    // PCでは畳むと3Dビューを右端まで広げる（style.css の .panel-closed）
-    document.documentElement.classList.toggle('panel-closed',!open);
+    fold.setAttribute('aria-expanded',String(open));
+    fold.title=open ? '設定をたたむ' : '設定を開く'; fold.setAttribute('aria-label',fold.title);
+    // 木を置ける広さが変わるので、全体を見ていたときは収め直す
+    if(whole && isMobile()) requestAnimationFrame(()=>{ resize(); frameTree(tree,back.toArray()); });
   }
-  $('sheetbtn').onclick=()=>sheet(inspector.classList.contains('closed'));
-  // スマホでは、シートの高さだけ3Dビューを縮めて、木がシートに隠れないようにする
-  new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet',isMobile()?inspector.offsetHeight+'px':'0px')).observe(inspector);
-  return {mode,setMode,sheet,start(){ ready=true; },get current(){ return current?.id; }};
+  fold.onclick=()=>sheet(inspector.classList.contains('closed'));
+  return {page,go,title,outline,matPick,get current(){ return current; },get shaping(){ return shaping(); },
+    start(){ ready=true; go('tree'); }};
 })();
+
+/* ---------- 上の帯 ---------- */
+const measures=K.el('small',{id:'treeMetrics'});
+{
+  const bar=$('topbar'), line=()=>K.el('hr'), put=(id,text,pic,title,cls='')=>{
+    const b=K.button(bar,'',null,{icon:pic,title,cls}); b.id=id;
+    if(text){ b.classList.remove('icon'); b.append(K.el('span',{className:'t',textContent:text})); }
+    return b;
+  };
+  const kind=K.el('b'), age=K.el('span'), who=K.el('button',{type:'button',id:'who',title:'木全体の設定',onclick:()=>UI.go('tree')},K.el('span',{},kind,age),measures,K.el('small',{id:'modelNow'}));
+  bar.append(K.el('span',{className:'logo',innerHTML:K.icon('logo')+'<span>Arbora</span>'}),who,K.el('span',{className:'gap'}));
+  K.watch(()=>{ kind.textContent=P.species; age.textContent=P.age+'年'; });
+  put('undo','','undo','戻す（Ctrl+Z）'); put('redo','','redo','やり直す（Ctrl+Shift+Z）'); put('log','','log','編集の履歴','pc');
+  bar.append(line()); put('cands','候補','cands','シード違いの木を見比べる'); bar.append(line());
+  put('open','開く','open','保存した木を開く','pc'); put('save','保存','save','木をファイルに保存','pc'); put('fbx','書き出し','out','モデルをFBXで書き出す','main pc');
+  put('helpbtn','','help','使い方','pc');
+  put('menu','','menu','メニュー','phone').onclick=()=>K.sheet('メニュー',close=>K.el('div',{className:'log'},...['open','save','fbx','log','helpbtn'].map(id=>{
+    const from=$(id); return K.button(null,from.textContent || from.title,()=>{ close(); from.click(); },{icon:{fbx:'out',helpbtn:'help'}[id] ?? id,cls:''});
+  })));
+}
+
+/* ---------- 木の上の、表示の帯 ---------- */
+const lodBar=K.el('div',{className:'seg'});
+{
+  const bar=$('display'), now=K.el('output',{id:'lodnow',hidden:true});
+  bar.append(lodBar,now,K.el('hr'));
+  // 見えなくするだけで、木も保存も書き出しも変わらない
+  const leaf=K.button(bar,'葉を表示',()=>{
+    if(P.leaves){ veilLeaves(!leavesVeiled()); return; }
+    P.leaves=true; veilLeaves(false); syncOptions(); setLeavesShown(); K.refreshAll();
+  },{icon:'leaf',title:'葉を表示',cls:''});
+  leaf.lastChild.className='long';
+  K.watch(()=>leaf.setAttribute('aria-pressed',String(P.leaves && !leavesVeiled())));
+  K.button(bar,'高品質',null,{icon:'star',title:'いま見えているモデルを、高品質の静止画で描く',cls:''}).id='stillopen';
+}
+
+/* ---------- 樹齢 ---------- */
+// 骨格か葉の配置が変わる値は、ドラッグ中に簡易表示で追従する（132-tree-preview.js）。節・樹皮・根は対象外
+const SKELETON_KEYS=new Set(['density','heightScale','widthScale','trunkThick','trunkBend','trunkLean','trunkLeanDir','crownDepth','branchDrop','leafAmount','leafSize']);
+const AGE_MAX=150, playButtons=[];
+let addYears, showYear;   // 成長の再生（160）の間、育っている途中の年を見せる。null で今の樹齢へ戻す
+{
+  const bars=[], drag=treePreview.drag('age');
+  const place=a=>'calc(var(--knob) / 2 + (100% - var(--knob)) * '+(a-1)/(AGE_MAX-1)+')';
+  function bar(parent,small){
+    const play=K.button(parent,'',()=>growthShow.toggle(),{icon:'play',title:'成長を再生',cls:'play'}), num=K.el('b'), now=K.el('span',{className:'now'},num,K.el('small',{textContent:' 年'}));
+    const range=K.el('input',{type:'range',min:1,max:AGE_MAX,step:1}), scale=K.el('div',{className:'scale'},range,...[1,30,60,90,120,AGE_MAX].map(a=>{ const s=K.el('span',{textContent:a}); s.style.left=place(a); return s; }));
+    range.setAttribute('aria-label','樹齢（年）'); playButtons.push(play);
+    if(small) parent.append(K.el('div',{className:'row'},now,play)); else parent.append(play,now);
+    parent.append(scale);
+    const show=a=>{ range.value=a; num.textContent=a; range.style.setProperty('--v',100*(a-1)/(AGE_MAX-1)+'%'); };
+    range.oninput=()=>{ showYear(+range.value); drag(+range.value); };
+    range.onchange=()=>{ const next=+range.value, changed=next!==P.age; P.age=next; if(changed) applyTreeChange(); drag(null,changed); showYear(null); };
+    bars.push(show); show(P.age);
+  }
+  showYear=a=>bars.forEach(show=>show(a ?? P.age));
+  bar($('years'));
+  addYears=box=>bar(box,true);
+  K.watch(()=>showYear(null));
+}
 
 function refresh(){
   syncOptions();
   K.refreshAll();
 }
-function applyTreeChange(){
+function applyTreeChange(frame=false){   // frame：できあがったら木の全体を写す
   stopGrowth();
-  modeler.reset(); refresh(); re();
+  modeler.reset(); refresh(); schedule(frame);
 }
 // 標準値は樹種ごとの初期値（010-params.js の speciesDefaults）
 const def=key=>()=>speciesDefaults(P.species)[key];
-// 骨格か葉の配置が変わる値は、ドラッグ中に簡易表示で追従する（132-tree-preview.js）。節・樹皮・根は対象外
-const SKELETON_KEYS=new Set(['age','seed','density','heightScale','widthScale','trunkThick','trunkBend','trunkLean','trunkLeanDir','crownDepth','branchDrop','leafAmount','leafSize']);
-const slider=(page,key,min,max,label,onChange=re,step=0.01,useDefault=true)=>
-  K.slider(page,P,key,{min,max,step,label,onChange,onDrag:SKELETON_KEYS.has(key)?treePreview.drag(key):null,def:useDefault?def(key):null});
-function resetButton(page,keys){
-  K.button(page,'このページの形を標準に戻す',()=>{
-    const d=speciesDefaults(P.species);
-    for(const k of keys) if(k in d) P[k]=d[k];
-    refresh(); re();
-  });
-}
+const slider=(page,key,min,max,label,{onChange=re,step=0.01,unit=100}={})=>
+  K.slider(page,P,key,{min,max,step,label,unit,onChange,onDrag:SKELETON_KEYS.has(key) ? treePreview.drag(key) : null,def:def(key)});
+const press=(label,pic,fn,title)=>K.button(null,label,fn,{icon:pic,title,cls:'soft'});
 
-/* ---------- 生成 ---------- */
-const generateUI=UI.mode('generate','生成','樹種と樹齢を決め、「別のシード」で気に入る個体を探します。');
-K.select(generateUI,P,'species',{label:'樹種',options:Object.keys(SPECIES),onChange:v=>{
-  Object.assign(P,speciesDefaults(v));
-  editHistory.speciesChanged();
-}});
-slider(generateUI,'age',1,150,'樹齢（年）',()=>applyTreeChange(),1);
-slider(generateUI,'seed',1,9999,'シード',v=>editHistory.changeSeed(v),1,false);
-generateUI.append(K.el('div',{id:'seedhist',className:'chips',hidden:true}));
-slider(generateUI,'density',0.5,1.6,'枝の密度',re);
-K.toggle(generateUI,P,'breakage',{label:'成長中の枝折れ',onChange:re});
-const blossomCtl=K.toggle(generateUI,P,'blossom',{label:'満開にする（サクラ）',onChange:()=>{syncOptions();re();}});
+/* ---------- 木全体 ---------- */
+const treeUI=UI.page('tree','木全体');
+{
+  const box=K.el('div',{className:'species',role:'group'}), files={'モミジ':'momiji','サクラ':'sakura','ケヤキ':'keyaki','マツ':'matsu','スギ':'sugi'};
+  box.setAttribute('aria-label','樹種');
+  const list=Object.keys(SPECIES).map(name=>{
+    const b=K.el('button',{type:'button',onclick:()=>{ if(P.species===name) return; P.species=name; Object.assign(P,speciesDefaults(name)); editHistory.speciesChanged(); }},
+      K.el('img',{src:surfaceURL('species-'+files[name]+'.jpg'),alt:''}),name);
+    box.append(b); return [b,name];
+  });
+  K.watch(()=>{ for(const [b,name] of list) b.setAttribute('aria-pressed',String(name===P.species)); });
+  K.group(treeUI).append(box);
+}
+{ const box=K.group(treeUI); box.classList.add('phone'); addYears(box); }
+{
+  const box=K.group(treeUI), seed=K.el('input',{type:'text',inputMode:'numeric',className:'seed',id:'seed'});
+  seed.onchange=()=>{ const v=Math.round(+seed.value.normalize('NFKC')); if(v>=1 && v<=9999) editHistory.changeSeed(v); seed.value=P.seed; };
+  K.watch(()=>{ seed.value=P.seed; });
+  const other=press('別のシード','dice',()=>editHistory.changeSeed(1+Math.floor(Math.random()*9998)),'シードを変えて、別の枝ぶりにする'); other.id='regen';
+  box.append(K.el('div',{className:'row'},K.el('label',{htmlFor:'seed',textContent:'シード'}),seed),
+    K.el('div',{className:'two'},other,press('候補','cands',()=>candidates.show(),'シード違いの木を見比べる')),
+    K.el('div',{id:'seedhist',className:'chips',hidden:true}));
+}
+const foliage=K.group(treeUI,'葉'), bloomNow=()=>P.species==='サクラ' && P.blossom;
+K.watch(()=>{ foliage.firstChild.textContent=bloomNow() ? '花' : '葉'; });
+const blossomCtl=K.toggle(foliage,P,'blossom',{label:'満開にする',onChange:()=>{ syncOptions(); K.refreshAll(); re(); }});
 // 色を塗り直すだけで、木は作り直さない（113-autumn.js）
-const autumnCtl=K.slider(generateUI,P,'autumn',{min:0,max:1,label:'葉の色づき',def:def('autumn'),onChange:()=>{editHistory.record();candidates.sync();paintAutumn();}});
-const sizeUI=K.section(generateUI,'大きさ');
-slider(sizeUI,'heightScale',0.65,1.5,'樹高（倍）');
-slider(sizeUI,'widthScale',0.55,1.65,'樹冠の幅（倍）');
-resetButton(sizeUI,['heightScale','widthScale','density']);
-const dataUI=K.section(generateUI,'編集データ',{open:false});
-dataUI.append(K.el('p',{className:'hint',textContent:'造形の編集は、いまの木だけのものです。シードを変えると外れ、「戻す」で編集した木に戻ります。'+(isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。')+'別の環境へ持っていくときは、PCの「保存」でJSONに残してください。'}));
+const autumnCtl=K.slider(foliage,P,'autumn',{min:0,max:1,unit:100,label:'葉の色づき',cls:'autumn',def:def('autumn'),onChange:()=>{ editHistory.record(); paintAutumn(); }});
+const amountCtl=slider(foliage,'leafAmount',0,2.5,'葉の量');
+const sizeCtl=slider(foliage,'leafSize',.02,.6,'葉の大きさ（cm）',{step:.005});
+// 付けない木は、書き出しにも葉が入らない。作ってある葉は隠す・出すだけで、木は作り直さない（130-rebuild.js の setLeavesShown）
+K.toggle(foliage,P,'leaves',{label:'葉・花を付ける',onChange:()=>{ syncOptions(); K.refreshAll(); setLeavesShown(); }});
+const sizeUI=K.group(treeUI,'大きさ');
+slider(sizeUI,'heightScale',.65,1.5,'樹高');
+slider(sizeUI,'widthScale',.55,1.65,'樹冠の幅');
+const growUI=K.section(treeUI,'生成の詳しい設定');
+slider(growUI,'density',.5,1.6,'枝の密度');
+K.toggle(growUI,P,'breakage',{label:'成長中の枝折れ',onChange:re});
+const dataUI=K.section(treeUI,'編集データ');
+dataUI.append(K.el('p',{className:'sub',textContent:'造形の編集は、いまの木だけのものです。シードを変えると外れ、「戻す」で編集した木に戻ります。別の環境へ持っていくときは、「保存」でファイルに残してください。'}));
 const clearDrawing=K.button(dataUI,'造形の編集をすべて消す',async()=>{
-  if(!await K.ask('この木の幹・主枝・切った枝・樹冠・根の編集を、すべて消しますか？',{ok:'消す',danger:true})) return;
+  if(!await K.ask('この木の幹・枝・切った所・樹冠・根の編集を、すべて消しますか？',{ok:'消す',danger:true})) return;
   const grown=P.grown; treeProject.clear(); P.grown=grown;   // 枝ぶりは今のまま、編集だけを消す
   applyTreeChange();
 });
 const regrowTree=K.button(dataUI,'今の版の枝ぶりで育て直す',()=>{ P.grown=null; applyTreeChange(); });
 if(!isMobile()) K.button(dataUI,'最初からやり直す（自動保存を消す）',()=>editHistory.reset());
 
-/* ---------- 幹 ---------- */
-const trunkUI=UI.mode('trunk','幹','幹の太さ・傾き・曲がりを決めます。傾きと向き（度）は、自動ならシードで変わり、動かすと固定します。');
-slider(trunkUI,'trunkThick',0.3,3,'幹の太さ（倍）');
+/* ---------- 幹と枝（操作の中身は 157） ---------- */
+const branchUI=UI.page('branch','幹と枝');
+const trunkUI=K.el('div',{className:'set',hidden:true},K.el('h3',{textContent:'幹の形'}));   // 幹を選んでいる間だけ、157 が見せる
+slider(trunkUI,'trunkThick',.3,3,'幹の太さ');
 // 自動の間は、出来上がった木で測った値を見せる。動かすと固定し、シードを変えると自動に戻る（039-trunk-lean.js）
 const leanSlider=(key,max,label,part)=>K.slider(trunkUI,P,key,{min:0,max,step:1,label,onChange:re,onDrag:treePreview.drag(key),auto:()=>tree?.lean?.[part]??0});
-const leanCtls=[leanSlider('trunkLean',40,'幹の傾き','deg'),leanSlider('trunkLeanDir',360,'傾く向き','dir')];
-const bendCtl=slider(trunkUI,'trunkBend',0,3,'幹の曲がり');
-slider(trunkUI,'knobby',0,6,'幹と枝の節・うねり');
-slider(trunkUI,'barkRelief',0,2,'樹皮の凹凸（倍）');
-resetButton(trunkUI,['trunkThick','trunkBend','trunkLean','trunkLeanDir','knobby','barkRelief']);
-const tcCtl=K.toggle($('tcmore'),P,'useTrunkCurve',{label:'幹のパスを使う',onChange:()=>{tcShow();re();}});
-const tcModeCtl=K.select($('tcmore'),P,'trunkCurveMode',{label:'パスの反映',options:{'枝葉を保って曲げる':'bend','パスに沿って育て直す':'guide'},
-  onChange:()=>{tcShow();TC.redraw();re();}});
+const leanCtls=[leanSlider('trunkLean',40,'傾き','deg'),leanSlider('trunkLeanDir',360,'傾く向き','dir')];
+const bendCtl=slider(trunkUI,'trunkBend',0,3,'曲がり');
+slider(trunkUI,'knobby',0,6,'節・うねり（枝も）');
+slider(trunkUI,'barkRelief',0,2,'樹皮の凹凸');
+const tcCtl=K.toggle($('tcmore').lastElementChild,P,'useTrunkCurve',{label:'曲げた形を使う',onChange:()=>{ tcShow(); re(); }});
+const tcModeCtl=K.select($('tcmore').lastElementChild,P,'trunkCurveMode',{label:'曲げ方',options:{'枝葉を保って曲げる':'bend','線に沿って育て直す':'guide'},
+  onChange:()=>{ tcShow(); TC.redraw(); re(); }});
 
-/* ---------- 樹冠 ---------- */
-const crownUI=UI.mode('crown','樹冠','樹冠の厚みと枝先の向き、葉と花の量を調整します。');
-slider(crownUI,'crownDepth',0.6,1.4,'樹冠の厚み');
-slider(crownUI,'branchDrop',-1,1,'枝先（上げる ↔ 垂らす）');
-resetButton(crownUI,['crownDepth','branchDrop','leafAmount','leafSize']);
-const foliage=K.section(crownUI,'葉と花');
-// 作ってある葉は隠す・出すだけで、木は作り直さない（130-rebuild.js の setLeavesShown）
-K.toggle(foliage,P,'leaves',{label:'葉・花を表示',onChange:()=>{syncOptions();setLeavesShown();}});
-const amountCtl=slider(foliage,'leafAmount',0,2.5,'葉の量');
-const sizeCtl=slider(foliage,'leafSize',0.02,0.6,'葉の大きさ（m）',undefined,0.005);
+/* ---------- 樹冠（線の操作は 157） ---------- */
+const crownUI=UI.page('crown','樹冠'), crownEditUI=K.el('div');
+crownUI.append(crownEditUI);
+{
+  const box=K.group(crownUI,'枝ぶり');
+  slider(box,'crownDepth',.6,1.4,'樹冠の厚み');
+  slider(box,'branchDrop',-1,1,'枝先（上げる ↔ 垂らす）');
+}
 
-/* ---------- 根 ---------- */
-const rootsUI=UI.mode('roots','根','根張りと地表への露出を決めます。');
-K.toggle(rootsUI,P,'roots',{label:'根を表示',onChange:()=>{modeler.reset();syncOptions();re();}});
-const rootCtls=[slider(rootsUI,'rootThick',0.2,3,'根張り'),slider(rootsUI,'rootExpose',0,3,'根の露出')];
-const mossUI=K.section(rootsUI,'苔');
-K.toggle(mossUI,P,'mossEnabled',{label:'苔を生成',onChange:re});
-K.slider(mossUI,P,'mossHeight',{min:.2,max:4,step:.1,label:'苔が届く高さ（m）',def:()=>1.8,onChange:re});
-K.slider(mossUI,P,'mossDensity',{min:0,max:150,step:5,label:'苔の密度（%）',def:()=>100,onChange:re});
+/* ---------- 根（点の操作は 156） ---------- */
+const rootsUI=UI.page('root','根');
+const rootBasics=K.group(rootsUI);
+const rootCtls=[slider(rootBasics,'rootThick',.2,3,'根張り'),slider(rootBasics,'rootExpose',0,3,'根の露出')];
+K.toggle(rootBasics,P,'roots',{label:'根を表示',onChange:()=>{ modeler.reset(); syncOptions(); re(); }});
+const rootEditUI=K.group(rootsUI,'主根');
 
-/* ---------- 造形（中身は 157-modeler.js が作る） ---------- */
-const shapeUI=UI.mode('shape','造形');
-const rootEditUI=K.el('div',{className:'tool',hidden:true});
+/* ---------- 材質（中身は 142-material-page.js） ---------- */
+const matUI=UI.page('mat','材質');
 
-/* ---------- 環境 ---------- */
-const sceneUI=UI.mode('scene','環境','地面・風・光・表示を調整します。地面の起伏は見るためだけのもので、根の形は変わりません。');
-K.toggle(sceneUI,P,'person',{label:'人型（1.7m）',onChange:v=>{person.visible=v;shadowDirty=true;}});
-K.select(sceneUI,P,'backdrop',{label:'背景',options:{'スタジオ（無地）':'studio','空と地面':'sky'},onChange:()=>{syncBackdrop();backdrop.apply();}});   // 092-backdrop.js
-const skyCtls=[K.toggle(sceneUI,P,'hdriBg',{label:'空を表示',onChange:()=>setHDRI(P.hdri)}),
-  K.select(sceneUI,P,'hdri',{label:'環境光',options:Object.keys(HDRIS),onChange:setHDRI})];
+/* ---------- 光と背景 ---------- */
+const sceneUI=UI.page('scene','光と背景');
+{
+  const light=K.group(sceneUI,'光'), LIGHT=.85;   // 光の強さは、標準を 100 として見せる
+  const power={get value(){ return P.envLight/LIGHT*100; },set value(x){ P.envLight=x*LIGHT/100; }};
+  K.slider(light,power,'value',{min:0,max:235,step:1,label:'光の強さ',def:()=>100,onDrag:x=>{ if(x!==null){ power.value=x; backdrop.apply(); } },onChange:()=>backdrop.apply()});
+  K.slider(light,backdrop,'turn',{min:-180,max:180,step:5,label:'光の向き',def:()=>0,onDrag:x=>{ if(x!==null){ backdrop.turn=x; backdrop.apply(); } },onChange:()=>backdrop.apply()});
+  K.toggle(light,P,'shadows',{label:'影',onChange:applyShading});
+}
+const backUI=K.group(sceneUI,'背景');
+K.choice(backUI,P,'backdrop',{options:{'スタジオ':'studio','空と地面':'sky'},onChange:()=>{ syncBackdrop(); backdrop.apply(); }});   // 092-backdrop.js
+const skyCtls=[K.toggle(backUI,P,'hdriBg',{label:'空を表示',onChange:()=>setHDRI(P.hdri)}),
+  K.select(backUI,P,'hdri',{label:'環境光',options:Object.keys(HDRIS),onChange:setHDRI}),
+  // 地面の起伏は見るためだけのもの（091-ground.js）。木と根は作り直さない
+  slider(backUI,'groundRelief',0,1,'地面の起伏（見た目だけ）',{onChange:()=>{ syncGround(P); shadowDirty=true; editHistory.record(); }})];
 function syncBackdrop(){ for(const c of skyCtls) c.show(P.backdrop==='sky'); }
 syncBackdrop();
-K.slider(sceneUI,P,'envLight',{min:0,max:2,label:'光の強さ',onChange:()=>backdrop.apply()});
-// 表示：テクスチャの有無（なしは質感も色も外した無彩色）と、ワイヤーフレーム（面の上に辺の線を重ねる）を別々に切り替える。
-// どちらもマテリアルと描き方だけを変える（木は作り直さない）
-const displayUI=K.section(sceneUI,'表示');
-K.toggle(displayUI,P,'textures',{label:'テクスチャ',onChange:()=>{ applyTextures(); treePreview.recolor(); petals.recolor(); }});
-K.select(displayUI,uvChecker,'cells',{label:'UVチェッカー',options:{
-  'オフ':0,'矢印 3×3':3,'矢印 6×6':6,'矢印 12×12':12
-},onChange:updateChecker});
-K.toggle(displayUI,P,'wire',{label:'ワイヤーフレーム',onChange:applyShading});
-K.toggle(displayUI,P,'shadows',{label:'影',onChange:applyShading});
+K.toggle(backUI,P,'person',{label:'人型（1.7 m）',onChange:v=>{ person.visible=v; shadowDirty=true; }});
+const windUI=K.group(sceneUI,'風');
+K.toggle(windUI,P,'windOn',{label:'風揺れ',onChange:v=>{ U.uWind.value=v ? P.wind : 0; shadowDirty=true; }});
+K.slider(windUI,P,'wind',{min:0,max:2,unit:100,label:'強さ',def:()=>.5,onChange:v=>{ U.uWind.value=P.windOn ? v : 0; shadowDirty=true; }});
+K.slider(windUI,P,'windDir',{min:0,max:360,step:1,label:'風向き',def:()=>30,onChange:setDir});
 // 満開のサクラのときだけ出す。木は作り直さない（175-petals.js）
-const petalCtl=K.toggle(displayUI,P,'petals',{label:'花びらを舞わせる',onChange:()=>petals.sync()});
-lodView.mount(K.section(sceneUI,'LOD'));
-// 地面の起伏は見るためだけのもの（091-ground.js）。木と根は作り直さない
-const groundUI=K.section(sceneUI,'地面');
-slider(groundUI,'groundRelief',0,1,'地面の起伏',()=>{syncGround(P);shadowDirty=true;editHistory.record();});
-const windUI=K.section(sceneUI,'風');
-K.toggle(windUI,P,'windOn',{label:'風揺れ',onChange:v=>{U.uWind.value=v?P.wind:0;shadowDirty=true;}});
-K.slider(windUI,P,'wind',{min:0,max:2,label:'強さ',onChange:v=>{U.uWind.value=P.windOn?v:0;shadowDirty=true;}});
-K.slider(windUI,P,'windDir',{min:0,max:360,step:1,label:'風向き（°）',onChange:setDir});
+const petalCtl=K.toggle(windUI,P,'petals',{label:'花びらを舞わせる',onChange:()=>petals.sync()});
+
+/* ---------- LOD設定（中身は 136-lod-view.js） ---------- */
+lodView.mount(UI.page('lod','LOD設定'),lodBar);
 
 function tcShow(){
   clearDrawing.show(treeProject.edited());
@@ -188,7 +279,7 @@ function tcShow(){
   tcModeCtl.show(active);
   const guided=active && P.trunkCurveMode==='guide';
   bendCtl.show(!guided);
-  // 道しるべのパスは、幹の向きを自分で決める
+  // 道しるべの線は、幹の向きを自分で決める
   for(const c of leanCtls) c.show(!guided);
 }
 function syncOptions(){
@@ -197,13 +288,13 @@ function syncOptions(){
   blossomCtl.show(cherry);
   autumnCtl.show(SPECIES[P.species].autumn!==undefined && P.leaves);
   petalCtl.show(bloom && P.leaves);
-  amountCtl.name(bloom?'花の量':'葉の量').show(P.leaves);
-  sizeCtl.name(conifer?'小枝の長さ（m）':P.species==='マツ'?'針葉の長さ（m）':'葉の大きさ（m）').show(P.leaves && !bloom);
+  amountCtl.name(bloom ? '花の量' : '葉の量').show(P.leaves);
+  sizeCtl.name(conifer ? '小枝の長さ（cm）' : P.species==='マツ' ? '針葉の長さ（cm）' : '葉の大きさ（cm）').show(P.leaves && !bloom);
   for(const c of rootCtls) c.show(P.roots);
-  tcShow();
+  tcShow(); UI.outline();
 }
 
-/* ---------- ファイル（PCのみ） ---------- */
+/* ---------- ファイル ---------- */
 const projectFile=K.el('input',{type:'file',accept:'.json,application/json'});
 projectFile.onchange=async()=>{
   const file=projectFile.files[0];
@@ -221,16 +312,21 @@ projectFile.onchange=async()=>{
 // いまの木の骨組みの控え。値を変えて作り直している間は null
 const grownNow=()=>grownFor(P) || (tree?.grown?.key===grownKey(P) ? tree.grown : null);
 $('open').onclick=()=>projectFile.click();
-$('save').onclick=()=>{
-  const a=document.createElement('a');
-  const blob=new Blob([treeProject.save(grownNow() || generate(derive(P)).grown)],{type:'application/json'});
-  a.href=URL.createObjectURL(blob);
-  a.download='Arbora-'+P.species+'-'+P.seed+'.json';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-  $('msg').textContent=a.download+' を保存しました';
+// Artifact の中ではふつうのダウンロードが止められるので、用意されている保存の仕組みを使う。保存したら true
+async function saveFile(name,blob){
+  const downloads=await window.claude?.use?.('downloads').catch(()=>null) ?? null;
+  if(downloads){
+    try { await downloads.save({filename:name,data:blob}); return true; }
+    catch(e){ if(e?.code!=='declined') K.tell('保存できませんでした。'+(e?.message ?? '')); return false; }
+  }
+  const a=K.el('a',{href:URL.createObjectURL(blob),download:name});
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  return true;
+}
+$('save').onclick=async()=>{
+  const name='Arbora-'+P.species+'-'+P.seed+'.json';
+  if(await saveFile(name,new Blob([treeProject.save(grownNow() || generate(derive(P)).grown)],{type:'application/json'}))) $('msg').textContent=name+' を保存しました';
 };
 
 /* ---------- 視点 ---------- */
@@ -238,7 +334,7 @@ const treeTop=()=>{ let t=0; if(tree) for(const y of tree.py) t=Math.max(t,y); r
 // 木の全体をその向きから見る。造形で手元に寄っているときは、寄ったまま向きだけを変える
 function viewFrom(axis){
   if(!tree) return;
-  if(UI.current!=='shape') { frameTree(tree,axis); return; }
+  if(!UI.shaping) { frameTree(tree,axis); return; }
   const distance=camera.position.distanceTo(controls.target);
   camera.position.set(...axis).setLength(distance).add(controls.target);
   controls.update();
@@ -258,16 +354,18 @@ const views={
 };
 for(const b of $('views').querySelectorAll('button')) b.onclick=()=>views[b.dataset.view]();
 
-/* ---------- 状態バーの詳細・使い方 ---------- */
-$('detailbtn').onclick=()=>{
-  const d=$('details'); d.hidden=!d.hidden;
-  $('detailbtn').setAttribute('aria-expanded',String(!d.hidden));
-};
+/* ---------- 使い方と、木の上の知らせ ---------- */
 $('helpbtn').onclick=()=>$('help').showModal();
 $('cancelbuild').onclick=()=>cancelBuild();
-
-$('autosavehelp').textContent=isMobile()?'スマホでは自動保存しないので、開き直すと最初からです。':'作業は自動で保存され、開き直すと続きから始まります。';
+$('autosavehelp').textContent=isMobile() ? 'スマホでは自動保存しないので、開き直すと最初からです。' : '作業は自動で保存され、開き直すと続きから始まります。';
+// 知らせ（#msg）は、読み終える頃に消す。「…」で終わる途中経過は、次の知らせまで残す
+{
+  const msg=$('msg'); let timer=0;
+  new MutationObserver(()=>{
+    clearTimeout(timer); msg.classList.remove('old');
+    const text=msg.textContent; if(!text || text.endsWith('…')) return;
+    timer=setTimeout(()=>msg.classList.add('old'),4000+60*text.length);
+  }).observe(msg,{childList:true,characterData:true,subtree:true});
+}
 
 syncOptions();
-UI.setMode('generate');
-UI.sheet(!isMobile());
