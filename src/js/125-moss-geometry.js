@@ -1,5 +1,5 @@
 /* Opaque moss mesh generation. The source timber geometry is read-only.
-   Distribution is computed once in wood space; no material blend at runtime. */
+   Distribution is computed once in wood space; thin edges are alpha-tested, never blended. */
 function buildOpaqueMoss(sourceWood, hh, age, seed, spread=4, options={}){
  const R=Math.sqrt(hh.length/4),maxHeight=options.height??4.5,density=options.density??1,dryRidge=options.dryRidge??0;
  if(!sourceWood.index || !sourceWood.attributes.uv || !Number.isInteger(R)) throw Error('Invalid moss source');
@@ -53,8 +53,8 @@ function sv(i){let v=vCache.get(i);if(v)return v;let p=new THREE.Vector3().fromB
  function shade(p,n,dent){const {x,y,z}=p,patch=.6*sn(x*3.7+11,y*3.7+5,z*3.7+2)+.4*sn(x*11+3,y*11,z*11+8);
   const tone=.42+1.15*(patch-.5)+.24*sm(n.y,-.1,.8)+.14*sm(-n.x*shadeX-n.z*shadeZ,-.3,.8)-.34*dent;
   return {tone:Math.min(1,Math.max(0,tone)),dry:sm(sn(x*5.3+21,y*5.3+17,z*5.3+4),.62,.86)}}
- // 苔の濃さを4段階に分け、樹皮の面に沿って切り出す。UVは樹皮と同じ。段階の境目は同じ頂点を通るので隙間が出ない
- const COVER=options.cover??[.20,.36,.52,.68];
+ // 苔を、アルファ抜きにする縁と、不透明な濃い所の2つに分け、樹皮の面に沿って切り出す。UVは樹皮と同じ。境目は同じ頂点を通るので隙間が出ない
+ const COVER=options.cover??[.26,.56];
  // 濃い所ほど厚く、こんもりと盛る。縁は樹皮の面に戻る
  const lift=(w,p)=>.0006+sm(w,.38,.85)*(.0022+.0062*sm(.65*sn(p.x*8,p.y*8,p.z*8)+.35*sn(p.x*19,p.y*19,p.z*19),.28,.72));
 function addShell(th,end){

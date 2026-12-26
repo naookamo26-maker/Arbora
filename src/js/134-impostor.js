@@ -191,6 +191,7 @@ const impostor = (() => {
 
     const sphere = new THREE.Vector4(center.x, center.y, center.z, radius), mats = new Map(), swap = m => Array.isArray(m) ? m.map(swap) : mats.get(m) ?? mats.set(m, bakeMaterial(m, sphere)).get(m);
     const stage = new THREE.Scene(), wood = new THREE.Mesh(geo, swap(LOD_WOOD_MATS)); wood.frustumCulled = false; stage.add(wood);
+    if (geo.userData.moss) { const moss = new THREE.Mesh(geo.userData.moss, swap(MOSS_MATS)); moss.frustumCulled = false; stage.add(moss); }
     const crown = canopy && sprigMesh(canopy, sprigsFor(canopy, { canopy: SPECIES[P.species].needle ? LOD_BAKE.needles : LOD_BAKE.canopy }), swap(leafMat)); if (crown) stage.add(crown);
     // 1行ずつ、横に並べて描く
     const { grid, cell, size } = mine.look, N = grid * cell, over = Math.max(1, Math.min(cell > 128 ? 2 : CARD.over, Math.floor(renderer.capabilities.maxTextureSize / N))), big = cell * over, W = grid * big, maps = [0, 1, 2].map(() => new Uint8Array(N * N * 4));

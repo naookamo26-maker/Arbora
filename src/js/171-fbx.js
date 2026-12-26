@@ -7,9 +7,9 @@
 // LodGroup の下に並べる（Unity は名前の末尾で、Unreal Engine は LodGroup と1段1メッシュの決まりで、段を見分ける）。
 // options.textures = {Bark:{BaseColor,Normal,Roughness,AO}, Leaves:{…}} の PNG（Uint8Array）は
 // （cutout:true があれば、BaseColor の A で切り抜く）一般的な PBR の1枚ずつの構成で Video の Content に埋め込み、Texture をマテリアルのプロパティへつなぐ。
-const FBX_BARKS=['Bark','BarkMature','BarkSmooth','BarkYoung'], FBX_MOSS=['MossTrace','MossLight','MossMid','MossFull','MossBlades'];
+const FBX_BARKS=['Bark','BarkMature','BarkSmooth','BarkYoung'], FBX_MOSS=['MossEdge','MossFull','MossBlades'];
 // 木部の面の材質。並びは 133 の LOD_WOOD_MATS と同じ
-const FBX_WOODS=[...FBX_BARKS,...FBX_MOSS.slice(0,4),'CutWood','DeadBark'];
+const FBX_WOODS=[...FBX_BARKS,'MossFull','CutWood','DeadBark'];
 async function treeFBX(wood,canopy,options,progress=()=>{}){
   const encoder=new TextEncoder(), bytes=s=>encoder.encode(s);
   const u32=n=>new Uint8Array(new Uint32Array([n]).buffer);
@@ -91,7 +91,7 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   // PBR の各マップをつなぐ FBX のプロパティ。粗さは Blender などと同じく ShininessExponent に置く。
   // FBX の標準マテリアルに AO の欄は無いので、同名のプロパティを足してつなぐ。
   const SLOTS={BaseColor:'DiffuseColor',Normal:'NormalMap',Roughness:'ShininessExponent',AO:'AmbientOcclusion'};
-  // 材質は、樹皮の4段階、苔の濃さの4段階と毛、葉・花、インポスター。使う分だけ作る。
+  // 材質は、樹皮の4段階、苔の縁・濃い所・毛、葉・花、インポスター。使う分だけ作る。
   const slots=g=>g.groups?.length ? [...new Set(g.groups.map(x=>x.materialIndex))].sort() : [0];
   const foliage=options.bloom?'Blossoms':'Leaves', textures=options.textures||{}, moss=options.moss;
   const models=options.lods ? options.lods.map(({parts},i)=>({name:'Arbora_LOD'+i,parts})) : [
@@ -102,12 +102,19 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
   const imagesOf=name=>textures[name===foliage ? 'Leaves' : name]||{};
   const colorOf=name=>FBX_BARKS.includes(name) ? options.barkColor : name==='Leaves' ? options.leafColor : name==='Blossoms' ? '#ffe0ea' : '#ffffff';
   const sets=models.length, grouped=options.lods ? 1 : 0;
-  const maps=used.reduce((n,name)=>n+Object.entries(imagesOf(name)).filter(([k,png])=>png && SLOTS[k]).length,0);
+  // 中身が同じ画像は1枚だけ埋め込み、材質の間で共有する（苔の縁と濃い所、枯れ枝と老木の樹皮）
+  const pictures=[], same=(a,b)=>a.length===b.length && a.every((x,i)=>x===b[i]);
+  const pictureOf=(name,slot,png)=>{
+    let p=pictures.find(p=>p.slot===slot && (p.png===png || same(p.png,png)));
+    if(!p) pictures.push(p={slot,png,name:(name==='MossEdge' || name==='MossFull' ? 'Moss' : name)+'_'+slot,id:0});
+    return p;
+  };
+  const maps=used.reduce((n,name)=>n+Object.entries(imagesOf(name)).filter(([k,png])=>png && SLOTS[k] && pictureOf(name,k,png)).length,0);
   close=begin('Definitions');node('Version',100);
   const mats=used.length;
-  node('Count',1+sets*2+grouped*2+mats+maps*2);
+  node('Count',1+sets*2+grouped*2+mats+maps+pictures.length);
   for(const [type,count] of [['GlobalSettings',1],['NodeAttribute',grouped],['Model',sets+grouped],['Geometry',sets],['Material',mats],
-    ['Texture',maps],['Video',maps]].filter(([,count])=>count)){
+    ['Texture',maps],['Video',pictures.length]].filter(([,count])=>count)){
     group=begin('ObjectType',type);node('Count',count);group();
   }
   close();
@@ -211,23 +218,27 @@ async function treeFBX(wood,canopy,options,progress=()=>{}){
     property('Shininess','double',double(2));
     property('ShininessExponent','double',double(2));
     property('AmbientOcclusion','double',double(1));p();done();
-    for(const [map,png] of Object.entries(imagesOf(name))) if(png && SLOTS[map]) texture(name+'_'+map,png,key,SLOTS[map],map==='BaseColor' && imagesOf(name).cutout);
+    for(const [map,png] of Object.entries(imagesOf(name))) if(png && SLOTS[map]) texture(name+'_'+map,pictureOf(name,map,png),key,SLOTS[map],map==='BaseColor' && imagesOf(name).cutout);
     return key;
   }
   // 埋め込み画像（Video）と、それをマテリアルに貼る Texture。Maya は FBX と同じ場所の .fbm フォルダへ取り出す。
-  function texture(name,png,parent,slot,cutout){
-    const file='Arbora_'+name+'.png', video=++serial, key=++serial;
-    let done=begin('Video',id(video),label(name,'Video'),'Clip');
-    node('Type','Clip');
-    let p=begin('Properties70');property('Path','url',file);p();
-    node('UseMipMap',0);node('Filename',file);node('RelativeFilename',file);node('Content',png);done();
+  function texture(name,picture,parent,slot,cutout){
+    const file='Arbora_'+picture.name+'.png', key=++serial;
+    let done, p;
+    if(!picture.id){
+      picture.id=++serial;
+      done=begin('Video',id(picture.id),label(picture.name,'Video'),'Clip');
+      node('Type','Clip');
+      p=begin('Properties70');property('Path','url',file);p();
+      node('UseMipMap',0);node('Filename',file);node('RelativeFilename',file);node('Content',picture.png);done();
+    }
     done=begin('Texture',id(key),label(name,'Texture'),'');
     node('Type','TextureVideoClip');node('Version',202);node('TextureName',label(name,'Texture'));
     p=begin('Properties70');property('UseMaterial','bool',1);p();
-    node('Media',label(name,'Video'));node('FileName',file);node('RelativeFilename',file);
+    node('Media',label(picture.name,'Video'));node('FileName',file);node('RelativeFilename',file);
     node('ModelUVTranslation',double(0),double(0));node('ModelUVScaling',double(1),double(1));
     node('Texture_Alpha_Source',cutout?'Alpha_Black':'None');node('Cropping',0,0,0,0);done();
-    links.push([video,key]);ties.push([key,parent,slot]);
+    links.push([picture.id,key]);ties.push([key,parent,slot]);
     if(cutout) ties.push([key,parent,'TransparentColor']);   // Blender は、これで A を不透明度につなぐ
   }
   let root=0;
@@ -314,7 +325,7 @@ async function fbxTextures(mat,tint,rows){
   const d=color.data, k=[tint.r,tint.g,tint.b];
   for(let i=0;i<d.length;i+=4){
     for(let c=0;c<3;c++) d[i+c]=255*srgb(Math.min(1,toLinear[d[i+c]]*k[c]));
-    d[i+3]=255;
+    if(!MOSS_MATS.includes(mat)) d[i+3]=255;   // 苔の A は抜き模様
   }
   const gray=(t,channel,scale=1)=>{
     const r=stack(pixels(t)), e=r.data;
@@ -327,6 +338,9 @@ async function fbxTextures(mat,tint,rows){
   if(mat.aoMap?.image?.width) out.AO=await gray(mat.aoMap,0);
   return out;
 }
+
+// 苔の画像。縁の材質だけ、色の画像の A で切り抜く
+const mossFiles=async mat=>{ const files=await fbxTextures(mat,mat.color); return files && {...files,cutout:mat.alphaTest>0}; };
 
 // 静止時の木だけを書き出す。地面・人型・風のリグは含めない。
 {
@@ -408,7 +422,7 @@ async function fbxTextures(mat,tint,rows){
         const key=m==='Blossoms' ? 'Leaves' : m;
         if(key in textures) continue;
         const bark=FBX_BARKS.indexOf(m), moss=FBX_MOSS.indexOf(m);
-        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await fbxTextures(MOSS_MATS[moss],MOSS_MATS[moss].color) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(leafTint,source.toneColors),cutout:true}
+        textures[key]=bark>=0 ? await fbxTextures(BARK_MATS[bark],barkTint()) : moss>=0 ? await mossFiles(MOSS_MATS[moss]) : m==='CutWood' ? await fbxTextures(cutMat,cutMat.color) : m==='DeadBark' ? await fbxTextures(deadMat,barkTint()) : m==='Impostor' ? null : source.cards ? {...await leafCards.files(leafTint,source.toneColors),cutout:true}
           : await fbxTextures(leafMat,source.toneColors ? white : leafTint,source.toneColors);
       }
       let data=await treeFBX(parts?.wood,parts?.canopy,{

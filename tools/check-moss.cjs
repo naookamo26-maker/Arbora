@@ -22,20 +22,20 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
  for(const v of [[9,1,0],[0,0,1]]){const g=source.clone();g.setAttribute('aUV2',new THREE.Float32BufferAttribute(Array.from({length:count*3},(_,i)=>v[i%3]),3));assert.equal(build(g,hh,60,7).index.count,0,'苔を付けない部分 '+v);}low.dispose();off.dispose();
  assert.deepEqual(a.index.array,b.index.array);assert.equal(before,Buffer.from(source.attributes.position.array.buffer).toString('base64'));
  for(const i of a.index.array)assert.ok(i<a.attributes.position.count);
- // 濃さの4段階と毛。段階は面を1回ずつ覆い、薄い苔ほど上まで届き、UVは樹皮と同じ範囲に収まる
- let next=0;assert.deepEqual(a.groups.map(g=>g.materialIndex),[0,1,2,3,4]);
+ // 縁・濃い所・毛。縁と濃い所は面を1回ずつ覆い、薄い苔ほど上まで届き、UVは樹皮と同じ範囲に収まる
+ let next=0;assert.deepEqual(a.groups.map(g=>g.materialIndex),[0,1,2]);
  for(const g of a.groups){assert.equal(g.start,next);next+=g.count;}assert.equal(next,a.index.count);
  const top=g=>{let y=0;for(let i=g.start;i<g.start+g.count;i++)y=Math.max(y,a.attributes.position.getY(a.index.array[i]));return y};
- assert.ok(top(a.groups[0])>top(a.groups[3]),'薄い苔が濃い苔の外側まで続く');
+ assert.ok(top(a.groups[0])>top(a.groups[1]),'薄い苔が濃い苔の外側まで続く');
  for(const v of a.index.array)assert.ok(a.attributes.uv.getX(v)>=-1e-6&&a.attributes.uv.getX(v)<=1+1e-6);
- // 隣り合う段階の境目は同じ位置を共有し、段差や隙間を作らない
+ // 縁と濃い所の境目は同じ位置を共有し、段差や隙間を作らない
  const spots=g=>new Set(Array.from(a.index.array.subarray(g.start,g.start+g.count),v=>[0,1,2].map(k=>a.attributes.position.array[3*v+k].toFixed(6)).join()));
- for(let k=1;k<4;k++){const l=spots(a.groups[k-1]);let same=0;for(const p of spots(a.groups[k]))same+=l.has(p);assert.ok(same>50,'段階の境目 '+same);}
+ {const l=spots(a.groups[0]);let same=0;for(const p of spots(a.groups[1]))same+=l.has(p);assert.ok(same>50,'縁と濃い所の境目 '+same);}
  // 表面から浮いた塊にしない（毛先まで含めて2cm以内）
  let far=0;for(let i=0;i<a.attributes.position.count;i++){const p=a.attributes.position,y=p.getY(i);far=Math.max(far,Math.hypot(p.getX(i),p.getZ(i))-(.50-.13*y/3))}
  assert.ok(far<.02,'苔の厚み '+far);
  // 毛は樹皮の割れの底から先に生え、高い板には少ない。色は場所ごとに変わる
- {const blades=a.groups[4],shell=a.groups[0].count+a.groups[1].count+a.groups[2].count+a.groups[3].count,mid=y=>y>.9&&y<1.8;let deep=0,high=0;
+ {const blades=a.groups[2],shell=a.groups[0].count+a.groups[1].count,mid=y=>y>.9&&y<1.8;let deep=0,high=0;
   const P=a.attributes.position;
   for(let i=blades.start;i<blades.start+blades.count;i+=3){const v=a.index.array[i],y=P.getY(v);if(!mid(y))continue;
    const u=(Math.atan2(P.getX(v),P.getZ(v))/(2*Math.PI)+1)%1,w=((-y/3)%1+1)%1,h=hh[(Math.floor(w*1024)*1024+Math.floor(u*1024)%1024)*4];if(h<90)deep++;if(h>155)high++}

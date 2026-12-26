@@ -212,34 +212,29 @@ function paintLichen(map, orm){
   g.putImageData(px, 0, 0);
   if (rough) G.putImageData(rough, 0, 0);
 }
-// 樹皮の画像に苔を重ねた4段階の画像。覆う順番はどの段階も同じ（暗い割れの底から）なので、段階の境目が線にならない
-const MOSS_COVER = [.2,.45,.7,.96], MOSS_REPEAT = 8;
-function paintMoss(species, { map, normal, moss: mossImage, mossNormal }){
- const size=map.width,n=size*size;
- const read=draw=>{const g=paintOn(newCanvas(size));draw(g);return g.getImageData(0,0,size,size).data};
+// 苔だけの画像。色の A が抜き模様で、苔の縁は A が半分より小さい所を抜いて樹皮を見せ、濃い所は A を使わずに全面へ貼る。
+// 模様は樹皮の暗い割れの底から順に残す。樹皮の絵は入れないので、樹皮と苔の画像は別々に差し替えられる。
+// MOSS_COVER は縁で苔を残す割合、MOSS_THIN はそこを湿った土の茶緑へ寄せる度合い。苔がまばらな白っぽい樹皮では、緑が浮かないよう強くする
+const MOSS_REPEAT = 8, MOSS_COVER = { 'サクラ': .34, 'マツ': .34, 'スギ': .34, 'ケヤキ': .34, 'モミジ': .38 }, MOSS_THIN = { 'ケヤキ': .85, 'モミジ': .85 };
+const MOSS_CLEAR = 40;   // 抜く所の A。0 にすると canvas で色が失われ、縮めた画像の縁が黒ずむ。大きくすると、遠くで抜く所が埋まる
+function paintMoss(species, { map, moss: mossImage, mossNormal }){
+ const size=map.width,n=size*size,S=THREE.MathUtils.smoothstep;
+ const read=draw=>{const g=paintOn(newCanvas(size));draw(g);return g.getImageData(0,0,size,size)};
  const tile=src=>read(g=>{const w=size/MOSS_REPEAT;for(let y=0;y<MOSS_REPEAT;y++)for(let x=0;x<MOSS_REPEAT;x++)g.drawImage(src,x*w,y*w,w,w)});
- const moss=tile(mossImage),bark=read(g=>g.drawImage(map,0,0)),lum=new Float32Array(n);
- const mossN=tile(mossNormal),barkN=normal&&read(g=>g.drawImage(normal,0,0,size,size));
+ const color=tile(mossImage),d=color.data,bark=read(g=>g.drawImage(map,0,0)).data,lum=new Float32Array(n);
  for(let i=0;i<n;i++)lum[i]=.2126*bark[4*i]+.7152*bark[4*i+1]+.0722*bark[4*i+2];
- const near=tileBlur(lum,size,2,2),wide=tileBlur(lum,size,30,30),field=near.map((v,i)=>wide[i]-v+.35*(moss[4*i+1]-90));
- const sorted=Float32Array.from({length:4096},(_,i)=>field[Math.floor(i*n/4096)]).sort(),soft=(sorted[3480]-sorted[615])*.3;
- const canvas=data=>{const c=newCanvas(size);paintOn(c).putImageData(new ImageData(data,size,size),0,0);return c};
- // 松は割れが深いので、一番厚い所でも板の背を残し、緑を暗めにして割れの陰になじませる
- const cherry=species==='サクラ', pine=species==='マツ', tone=pine||species==='スギ'?[.68,.76,.74]:[.80,.91,.90];
- // 桜は、苔の縁が樹皮の割れ目から少しずつ始まるよう、薄い段ほど少なくし、下地の染みも弱める
- return (cherry?[.13,.4,.68,.96]:MOSS_COVER).map(thick=>{
-  const cover=pine?thick*.76:species==='スギ'?thick*.72:thick;
-  const d=new Uint8ClampedArray(4*n),N=new Uint8ClampedArray(4*n),edge=cover<1?sorted[Math.floor((1-cover)*4095)]:-Infinity;
-  for(let i=0;i<n;i++){
-   const t=THREE.MathUtils.smoothstep(field[i],edge-soft,edge+soft),stain=cherry?.42*cover+.03:.34*cover+.14;   // 苔の手前は、湿った土っぽい茶緑の樹皮
-   for(let k=0;k<3;k++){
-    const damp=bark[4*i+k]+(lum[i]*[.66,.60,.34][k]-bark[4*i+k])*stain;
-    const green=(moss[4*i+k]*.86+moss[4*i+1]*.06)*tone[k];
-    d[4*i+k]=damp+(green-damp)*t;
-    N[4*i+k]=(barkN?barkN[4*i+k]:[128,128,255][k])*(1-.7*t)+mossN[4*i+k]*.7*t;
-   }
-   d[4*i+3]=N[4*i+3]=255;
-  }
-  return {map:canvas(d),normal:canvas(N)};
- });
+ const near=tileBlur(lum,size,2,2),wide=tileBlur(lum,size,30,30),field=near.map((v,i)=>wide[i]-v+.35*(d[4*i+1]-90));
+ const sorted=Float32Array.from({length:4096},(_,i)=>field[Math.floor(i*n/4096)]).sort(),spread=sorted[3480]-sorted[615],edge=sorted[Math.floor((1-MOSS_COVER[species])*4095)];
+ // 松と杉は割れの陰になじむよう、緑を暗めにする
+ const tone=species==='マツ'||species==='スギ'?[.68,.76,.74]:[.80,.91,.90];
+ const weak=MOSS_THIN[species]??.5;
+ for(let i=0;i<n;i++){
+  // 縁に近いほど薄い苔なので、湿った土の茶緑へ寄せる（weak）。抜いた所は、濃い所に貼ると見えるので、
+  // 毛の生えた苔と同じ深い緑にする（毛を付けない LOD でも色がそろう）
+  const thin=weak*S(field[i],edge-.5*spread,edge-.1*spread)*(1-S(field[i],edge-.1*spread,edge+(.45+.5*(weak-.5))*spread)),deep=1-S(field[i],edge-.3*spread,edge),green=d[4*i+1],l=(.8+.6*(weak-.5))*green;
+  for(let k=0;k<3;k++){const c=(d[4*i+k]*.86+green*.06)*tone[k];d[4*i+k]=(c+(l*[.98,.92,.52][k]-c)*thin)*(1-[.32,.16,.3][k]*deep)}
+  d[4*i+3]=MOSS_CLEAR+(255-MOSS_CLEAR)*S(field[i],edge-.1*spread,edge+.13*spread);
+ }
+ const canvas=px=>{const c=newCanvas(size);paintOn(c).putImageData(px,0,0);return c};
+ return [{map:canvas(color),normal:canvas(tile(mossNormal))}];
 }
