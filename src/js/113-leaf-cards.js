@@ -1,11 +1,11 @@
 /* ---------- 葉のカード ----------
-   LOD で使う、軽い葉。カード用の細かい小枝（111）を正面から写した画像を、輪郭に沿って切った2〜12面の板に貼り、画像の透明な所を切り抜く。
+   LOD で使う、軽い葉。カード用の細かい小枝（111）を正面から写した画像を、輪郭に沿って切り、左右と先へ曲げた4〜16面の板に貼り、画像の透明な所を切り抜く。
    面の数は大きく減るが、切り抜く所も GPU が計算するので、板の中の透明な所はなるべく形の側で落とす。
    画像は木の小枝から自動で写すので、葉の形や画像を変えれば一緒に変わる。色は画面の葉と同じく、あとから掛ける。
    面の数の決め方（LEAF_STYLES）は 132 にある */
 // 画像の1辺、写すときの倍率、切り抜きのしきい値、縮めた画像を選ぶときのずらし（標準の縮め方では葉のすき間が埋まり、小枝が1枚の大きな葉に見えるので、細かいほうを使う。花は細かすぎると、がくや枝が点になってちらつくので弱く、針葉は細いので強くする）。
-// shade は重なりの暗さ、round と sun は針葉の板の丸みと日光の強さ
-const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, needleBias: -2, shade: .45, round: 1.8, sun: .7 };
+// shade は重なりの暗さ、sun は針葉の板に当てる日光の強さ。bend は板の曲げ（左右の端の下がり。半分の幅に対する割合）、puff は面の向きに足す丸み。花は四方を向くので、曲げを弱くする
+const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, needleBias: -2, shade: .45, bend: .5, bloomBend: .2, puff: 1, sun: .7 };
 const leafCards = (() => {
   const kind = () => P.species + (P.species === 'サクラ' && P.blossom ? 'の花' : leafLook().drawn ? P.leafColor : '');
   const made = new Map(), jobs = new Map();
@@ -102,9 +102,9 @@ const leafCards = (() => {
     const t = new THREE.DataTexture(px, size, size); t.mipmaps = list; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
   }
-  /* 葉の写っている所を、rows 段の帯で囲む（1段が三角形2枚）。角は、近くの葉の奥行きの平均に合わせ、小枝の垂れに沿わせる。
+  /* 葉の写っている所を、rows 段・cols 列の帯で囲む（1区画が三角形2枚）。角は近くの葉の奥行きの平均に合わせ、さらに左右と先へ垂らす。
      share：帯の中で葉が占める割合 */
-  function cutOut({ color, depth, left, low, side, z0, z1 }, rows, round){
+  function cutOut({ color, depth, left, low, side, z0, z1 }, [rows, cols], bloom){
     const n = LEAF_CARD.size, L = new Float32Array(n).fill(n), R = new Float32Array(n).fill(-1); let y0 = n, y1 = 0, solid = 0;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (color[4*(y*n+x)+3] > 40) { L[y] = Math.min(L[y], x - 1); R[y] = x + 2; y0 = Math.min(y0, y); y1 = y + 1; solid += color[4*(y*n+x)+3] > 127; }
     // 段の境目の高さを少しずつ動かし、いちばん狭く囲める所を選ぶ
@@ -125,20 +125,31 @@ const leafCards = (() => {
       const next = fit(Y); if (next.area < best.area) best = next;
     }
     const height = (x, y) => {
-      let s = 0, w = 0; const wide = n / 5;
+      let s = 0, w = 0; const wide = n / 6;
       for (let v = Math.max(0, Math.floor(y - wide)); v < Math.min(n, y + wide); v += 8) for (let u = Math.max(0, Math.floor(x - wide)); u < Math.min(n, x + wide); u += 8) {
         const o = 4 * (v * n + u); if (color[o+3] < 128) continue;
         const k = Math.exp(-3 * ((u - x) ** 2 + (v - y) ** 2) / wide ** 2); s += k * depth[o]; w += k;
       }
       return z0 + (z1 - z0) * (w ? s / w / 255 : .5);
     };
-    const { Y, l, r, area } = best, pos = [], nor = [], uv = [], index = [];
-    Y.forEach((y, i) => { for (const x of [l[i], r[i]]) { pos.push(left + x / n * side, low + y / n * side, height(x, y)); nor.push(0, 0, 1); uv.push(x / n, y / n); } if (i < rows) index.push(2*i, 2*i+1, 2*i+2, 2*i+2, 2*i+1, 2*i+3); });
+    const { Y, l, r, area } = best, bend = bloom ? LEAF_CARD.bloomBend : LEAF_CARD.bend, pos = [], nor = [], uv = [], index = [], across = cols + 1, half = (Math.max(...r) - Math.min(...l)) / 2 / n * side, long = (y1 - y0) / n * side;
+    Y.forEach((y, i) => {
+      const t = i / rows, mid = (l[i] + r[i]) / 2;
+      for (let c = 0; c <= cols; c++) {
+        const x = l[i] + (r[i] - l[i]) * c / cols, u = (x - mid) / n * side / half, sag = bend * (half * u * u + .5 * long * t * t);
+        pos.push(left + x / n * side, low + y / n * side, height(x, y) - sag); uv.push(x / n, y / n);
+        const v = V3(2 * bend * u, bend * t, 1).normalize(); nor.push(v.x, v.y, v.z);
+      }
+      if (i < rows) for (let c = 0; c < cols; c++) { const a = i * across + c, b = a + across; index.push(a, a + 1, b, b, a + 1, b + 1); }
+    });
+    // 小枝の付け根（原点）が板の上に乗るよう、奥行きをずらす。近くで、画像の小枝が枝から離れて見えるのを防ぐ
+    const y = THREE.MathUtils.clamp(-low / side * n, Y[0], Y[rows]), i = Math.min(rows - 1, Y.findLastIndex(v => v <= y)), t = (y - Y[i]) / (Y[i+1] - Y[i]);
+    const at = j => { const q = 3 * j * across, x = THREE.MathUtils.clamp(-(pos[q] / (pos[q+3*cols] - pos[q])) * cols, 0, cols), c = Math.min(cols - 1, Math.floor(x)); return pos[q+3*c+2] + (pos[q+3*c+5] - pos[q+3*c+2]) * (x - c); }, base = at(i) * (1 - t) + at(i + 1) * t;
+    for (let k = 2; k < pos.length; k += 3) pos[k] -= base;
     const flat = new THREE.BufferGeometry(); flat.setIndex(index);
-    for (const [k, a, s] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]]) flat.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
-    flat.computeVertexNormals();
-    // round：向きを左右へ開き、枝を包む針葉の丸みを付ける。平らなままだと、日の当たる小枝が1枚の明るい板に見える
-    if (round) { const a = flat.attributes.normal, v = V3(); for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); v.x += (i % 2 ? 1 : -1) * round; v.y += (Y[i >> 1] - y0) / (y1 - y0) * round * .8; v.normalize(); a.setXYZ(i, v.x, v.y, v.z); } }
+    for (const [k, a, s] of [['position', pos, 3], ['uv', uv, 2]]) flat.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
+    // 面の向きに、曲げの向きを足して丸みを出す
+    flat.computeVertexNormals(); { const a = flat.attributes.normal, v = V3(); for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); v.x += LEAF_CARD.puff * nor[3*i]; v.y += LEAF_CARD.puff * nor[3*i+1]; v.normalize(); a.setXYZ(i, v.x, v.y, v.z); } }
     const g = flat.toNonIndexed(); g.userData = { share: solid / area }; return g;   // 書き出し（171）は小枝を番号なしの形で受け取る
   }
   async function build(species){
@@ -163,7 +174,7 @@ const leafCards = (() => {
     const shadow = windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, map: look.map, alphaTest: LEAF_CARD.cut }), true), shapes = new Map(), sway = shadow.onBeforeCompile;
     shadow.onBeforeCompile = (sh, r) => { sway(sh, r); sh.uniforms.shadowBias = shadowBias; sh.fragmentShader = 'uniform float shadowBias;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, shadowBias);'); };
     shadow.customProgramCacheKey = () => 'wind-leaf-card-shadow';
-    return { pictures, plain, material, shadow, gloss, shape(rows){ if (!shapes.has(rows)) shapes.set(rows, cutOut(pictures, rows, needles ? LEAF_CARD.round : 0)); return shapes.get(rows); } };
+    return { pictures, plain, material, shadow, gloss, shape(cut){ const key = cut.join(); if (!shapes.has(key)) shapes.set(key, cutOut(pictures, cut, bloom)); return shapes.get(key); } };
   }
   /* 葉が写る所を、平均で何回描くか。pick は 133 で選んだ小枝。切り抜いて捨てる画素も数える。向きは正面で、木の全体が入る大きさ */
   function overlap(leaves, pick){
@@ -171,10 +182,10 @@ const leafCards = (() => {
     const paint = extra => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1 / 255, 1 / 255, 1 / 255), side: THREE.DoubleSide, toneMapped: false, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, ...extra });
     mesh.instanceColor = null; mesh.computeBoundingSphere(); const { center: c, radius: r } = mesh.boundingSphere;
     Object.assign(camera_, { left: -r, right: r, top: r, bottom: -r, near: .1, far: 2 * r + 2 }); camera_.position.set(c.x, c.y, c.z + r + 1); camera_.updateProjectionMatrix(); camera_.updateMatrixWorld();
-    const all = paint(), seen = paint(pick.rows ? { map: old.map, alphaTest: LEAF_CARD.cut } : {});
-    if (pick.rows) seen.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor = vec4(1.0);'); };
+    const all = paint(), seen = paint(pick.cut ? { map: old.map, alphaTest: LEAF_CARD.cut } : {});
+    if (pick.cut) seen.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor = vec4(1.0);'); };
     const count = m => { mesh.material = m; renderer.clear(); renderer.render(stage, camera_); renderer.readRenderTargetPixels(target, 0, 0, n, n, px); let sum = 0, on = 0; for (let i = 0; i < px.length; i += 4) { sum += px[i]; on += px[i] > 0; } return [sum, on]; };
-    const value = quietly(target, () => { const [sum, on] = count(all), kept = pick.rows ? count(seen)[1] : on; return kept ? sum / kept : 0; });
+    const value = quietly(target, () => { const [sum, on] = count(all), kept = pick.cut ? count(seen)[1] : on; return kept ? sum / kept : 0; });
     all.dispose(); seen.dispose(); target.dispose(); mesh.geometry.dispose(); mesh.dispose(); return value;
   }
   // 描いた針葉の画像には葉の色が入り、色を変えるたびに写し直す。前の色の画像は捨てる

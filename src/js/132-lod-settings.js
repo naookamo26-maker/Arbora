@@ -8,15 +8,15 @@ const LOD_STANDARD = [
   { tris: null, screen: .55 }, { tris: 280000, screen: .28 }, { tris: 76000, screen: .12 },
   { tris: 20000, screen: .06 }, { tris: 8000, screen: .035 }, { tris: 3000, screen: .02 }];
 /* 葉・花の描き方。カード（113）は、輪郭に沿って切った板に葉の画像を貼ったもの。
-   tris：段ごとの木全体の三角形、rows：カード1枚を囲む帯の段数（1段が三角形2枚）。近い段から順に試し、小枝が少なくなりすぎるときは面の少ないものへ移る。
+   tris：段ごとの木全体の三角形、cuts：カード1枚の [段, 列]（1区画が三角形2枚。2列なら軸で左右に折れる）。近い段から順に試し、小枝が少なくなりすぎるときは面の少ないものへ移る。
    drop：葉の込んだ所から外す小枝の割合（輪郭を変えずに、葉の重なりを減らせる） */
 const LEAF_STYLES = {
-  balance: { label: 'バランス重視', note: 'ポリゴン数を大きく減らし、葉の透過描画は少し増える', tris: [200000, 100000, 45000, 14000, 6000, 2500], rows: [4, 2], drop: 0 },
-  clear: { label: '透過処理の軽量化重視', note: '葉の透過描画を抑えるが、ポリゴン数はやや多くなる', tris: [400000, 200000, 76000, 20000, 7500, 3000], rows: [6, 4, 2], drop: .3 },
-  few: { label: 'ポリゴン数の少なさ重視', note: 'ポリゴン数は最も少ないが、葉の透過描画は多くなる', tris: [120000, 60000, 24000, 9000, 4000, 1500], rows: [2], drop: .06 },
+  balance: { label: 'バランス重視', note: 'ポリゴン数を大きく減らし、葉の透過描画は少し増える', tris: [300000, 120000, 45000, 14000, 6000, 2500], cuts: [[3, 2], [2, 2], [2, 1]], drop: 0 },
+  clear: { label: '透過処理の軽量化重視', note: '葉の透過描画を抑えるが、ポリゴン数はやや多くなる', tris: [500000, 200000, 76000, 20000, 7500, 3000], cuts: [[4, 2], [3, 2], [2, 2], [2, 1]], drop: .35 },
+  few: { label: 'ポリゴン数の少なさ重視', note: 'ポリゴン数は最も少ないが、葉の透過描画は多くなる', tris: [150000, 60000, 24000, 9000, 4000, 1500], cuts: [[2, 2], [2, 1]], drop: .1 },
   look: { label: '見た目重視', note: '葉の透過描画が無くなるが、ポリゴン数は最も多くなる' } };
-// カードにする前に外す小枝の割合。針葉は1枚の画像に密に写るので、少ない枚数で同じ濃さになる。板の中の透明な所が広く、全部の小枝を使うと重なりが増えすぎる
-const CARD_SPARE = { 'マツ': .55, 'スギ': .35 };
+// カードにする前に外す小枝の割合。曲げたカードは斜めからも葉がよく見え、針葉は1枚の画像に密に写るので、少ない枚数で同じ濃さになる。全部の小枝を使うと、葉の重なりが増えすぎる
+const cardSpare = () => P.species === 'サクラ' && P.blossom ? 0 : { 'ケヤキ': .25, 'サクラ': .35, 'マツ': .55, 'スギ': .4 }[P.species] ?? 0;
 // インポスターで選べる、1辺に並べる向きの数と、色の画像の1辺
 const CARD_GRIDS = [8, 12, 16, 32], CARD_SIZES = [1024, 2048, 4096];
 // 3枚の画像（法線と mask は1辺が半分）が GPU で使うメモリ。1画素1バイトの圧縮で、ミップマップを含む
@@ -24,7 +24,7 @@ const cardMemory = size => (size * size * 1.5 * 4 / 3 / 1e6).toFixed(1) + 'MB';
 const lodSettings = (() => {
   const KEY = 'arbora.lod.v2', standard = count => LOD_STANDARD.slice(0, count).map(() => ({ tris: 'auto', from: null })), basic = () => ({ steps: standard(4), leaf: 'balance', card: true, cardFrom: null, cardGrid: 16, cardSize: 2048, shape: 2 });
   // steps：段ごとの { tris, from }。tris は 'auto' なら leaf（葉・花の描き方）から決める。from は使い始める距離（m）で、null なら木の高さから決める。card：インポスターを使うか。cardGrid・cardSize：インポスターに焼く向きの数（1辺）と、色の画像の1辺の画素数。shape：LOD0 の葉・花の形（110 の段の番号）
-  const value = basic(), style = () => P.leaves && LEAF_STYLES[value.leaf].rows ? LEAF_STYLES[value.leaf] : null;
+  const value = basic(), style = () => P.leaves && LEAF_STYLES[value.leaf].cuts ? LEAF_STYLES[value.leaf] : null;
   const trisOf = i => value.steps[i].tris === 'auto' ? style()?.tris[i] ?? LOD_STANDARD[i].tris : value.steps[i].tris;
   let ls = null, doc = null, timer = 0, changed = () => {}, touched = false;
   let tall = 10, about = null;
@@ -46,7 +46,7 @@ const lodSettings = (() => {
   }
   // 今の木での全部の段。screen：次の段へ替える大きさ（最後は 0）
   function steps(){
-    const from = starts(), leaf = style(), list = value.steps.map((_, i) => { const tris = trisOf(i); return { name: 'LOD' + i, tris, leaf, ...tris && share(tris) }; });
+    const from = starts(), leaf = style(), list = value.steps.map((_, i) => { const tris = trisOf(i); return { name: 'LOD' + i, tris, leaf, near: !i, ...tris && share(tris) }; });
     if (value.card) list.push({ name: 'インポスター', card: true });
     return list.map((s, i) => ({ ...s, from: from[i], screen: i < list.length - 1 ? screenAt(from[i+1]) : 0 }));
   }
