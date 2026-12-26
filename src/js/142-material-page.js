@@ -79,8 +79,8 @@ const materialPage = (() => {
     if (at === 'card') {}   // 葉・花の画像から自動で作るので、差し替えは元の画像で行う
     else if (swapped) swap = K.button(null, '', () => mapSwap.clear(at, kind), { icon: 'back', title: name + 'を元の画像に戻す', cls: '' });
     else {
-      const file = K.el('input', { type: 'file', accept: 'image/*' }); file.setAttribute('aria-label', name + 'の画像を差し替える');
-      file.onchange = () => file.files[0] && mapSwap.set(at, kind, file.files[0]).catch(e => { console.warn(e); K.tell('画像を読み込めませんでした。PNG か JPEG を選んでください。'); });
+      const file = K.el('input', { type: 'file', accept: PICTURE_TYPES }); file.setAttribute('aria-label', name + 'の画像を差し替える');
+      file.onchange = () => file.files[0] && mapSwap.set(at, kind, file.files[0]).catch(e => { console.warn(e); K.tell('画像を読み込めませんでした。PNG・JPEG・TGA を選んでください。'); });
       swap = K.el('label', { title: name + 'の画像を差し替える', innerHTML: K.icon('swap') }, file);
     }
     return K.el('div', { className: 'map' }, see, K.el('p', {}, name, K.el('small', { textContent: sizeOf(t, at, kind) }), K.el('small', { textContent: swapped ? '差し替え中' : space })), mapOf(kind) !== kind ? null : K.el('div', { className: 'two' }, eye, swap));
@@ -96,7 +96,7 @@ const materialPage = (() => {
   }
   const twin = c => { const t = K.el('canvas', { width: c.width, height: c.height }); t.getContext('2d').drawImage(c, 0, 0); return t; };
   async function readForm(file){
-    const picture = await createImageBitmap(file), n = BARK2.formSize, wide = 8 * n, c = K.el('canvas', { width: wide, height: wide }), g = c.getContext('2d', { willReadFrequently: true });
+    const picture = await openPicture(file), n = BARK2.formSize, wide = 8 * n, c = K.el('canvas', { width: wide, height: wide }), g = c.getContext('2d', { willReadFrequently: true });
     g.imageSmoothingQuality = 'high'; g.drawImage(picture, 0, 0, wide, wide); picture.close();
     const { data } = g.getImageData(0, 0, wide, wide), gray = new Float32Array(n * n);
     for (let y = 0; y < wide; y++) for (let x = 0; x < wide; x++) { const i = 4 * (y * wide + x); gray[(y >> 3) * n + (x >> 3)] += (.2126 * data[i] + .7152 * data[i+1] + .0722 * data[i+2]) / 64; }
@@ -105,8 +105,8 @@ const materialPage = (() => {
   function drawForm(){
     const c = formPicture(), own = !!P.barkForm;
     const see = K.el('button', { type: 'button', className: 'see', title: 'Height を大きく見る', innerHTML: K.icon('grow'), onclick: () => { zoomed = 'height'; enlarge(); } }); see.setAttribute('aria-label', see.title); see.prepend(twin(c));
-    const file = K.el('input', { type: 'file', accept: 'image/*' }); file.setAttribute('aria-label', '凹凸の形の画像を差し替える');
-    file.onchange = () => file.files[0] && readForm(file.files[0]).catch(e => { console.warn(e); K.tell('画像を読み込めませんでした。白黒の濃淡がある PNG か JPEG を選んでください。'); });
+    const file = K.el('input', { type: 'file', accept: PICTURE_TYPES }); file.setAttribute('aria-label', '凹凸の形の画像を差し替える');
+    file.onchange = () => file.files[0] && readForm(file.files[0]).catch(e => { console.warn(e); K.tell('画像を読み込めませんでした。白黒の濃淡がある PNG・JPEG・TGA を選んでください。'); });
     const two = K.el('div', { className: 'two' }, K.el('label', { title: '凹凸の形の画像を差し替える', innerHTML: K.icon('swap') }, file), own && K.button(null, '', () => { P.barkForm = null; paint(); re(); }, { icon: 'back', title: '樹種の標準の形に戻す', cls: '' }));
     formRow.replaceChildren(K.el('div', { className: 'map' }, see, K.el('p', {}, 'Height', K.el('small', { textContent: c.width + '×' + c.height }), K.el('small', { textContent: own ? '差し替え中' : 'リニア' })), two));
   }

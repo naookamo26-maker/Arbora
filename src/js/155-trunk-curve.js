@@ -108,7 +108,8 @@ const TC = (() => {
     $('tcangle').textContent=!values.size?'—':values.size>1?'混在':[...values][0]+'°';
     action.disabled=!!drag;
     $('tcflatten').disabled=!P.trunkLocal || !!drag || !!P.trunkPins.length;
-    for(const id of ['tcadd','tcdel','tcstraight','tcnow']) $(id).disabled=!!drag || (id!=='tcadd' && !!P.trunkPins.length);
+    for(const id of ['tcadd','tcstraight','tcnow']) $(id).disabled=!!drag || (id!=='tcadd' && !!P.trunkPins.length);
+    $('tcdel').disabled=!P.trunkCurve || !droppable();
     const a = P.trunkCurve; if (!a) return;
     const editable=[...selected].some(i=>i>0 && i<a.length-1 && !P.trunkPins.includes(i));
     $('tcsoften').disabled=$('tcsharpen').disabled=!!drag || !editable;
@@ -118,6 +119,7 @@ const TC = (() => {
   }
   // 木の上に描く線と点（156-limb-marks の形）
   const marks = () => !open_ || !P.trunkCurve ? { paths: [], handles: [] } : {
+    drop: P.trunkCurve[droppable() || -1],
     paths: [{ pts: curve.map(q => q.toArray()), look: 'on' }],
     handles: P.trunkCurve.map((at, i) => ({ kind: i ? 'limb' : 'base', at, on: selected.has(i), pin: P.trunkPins.includes(i), sharp: (P.trunkProfile?.[i]?.[2] ?? 0) / 100 })) };
   // 編集したら、カーブに沿って育て直す（カメラはそのまま）
@@ -139,13 +141,17 @@ const TC = (() => {
     if (drag || !open_ || !P.trunkCurve || e.button !== 0) return;
     const i = pick(e); if (i < 0) return;
     e.stopImmediatePropagation(); e.preventDefault();
+    grab(e, i);
+  }, true);
+  // 点 i をつかむ。動かせるときは真
+  function grab(e, i){
     if(!i){   // 根元は動かせない。選んで太さだけを変える
       if(action.value==='move'){ selected.clear(); selected.add(0); msg('根元は動かせません。太さを変えられます'); redraw(); }
       return;
     }
     if(action.value==='pin'){
       P.trunkPins=P.trunkPins.includes(i)?P.trunkPins.filter(k=>k!==i):[...P.trunkPins,i];
-      msg(P.trunkPins.length?'紫の点は固定中。全体のリセットや点の削除は固定解除後に行えます。':'固定を解除しました');
+      msg(P.trunkPins.length?'紫の点は固定中。全体のリセットは固定解除後に行えます。':'固定を解除しました');
       editHistory.record();   // 木は作り直さないが、固定も1手として残す
       redraw(); return;
     }
@@ -158,8 +164,8 @@ const TC = (() => {
     if(!onRay(e,drag.plane)){drag=null;return;}
     Object.assign(drag,{id:e.pointerId,start:hit.clone(),points:P.trunkCurve,
       local:P.trunkLocal,detail:layer.value==='local',weights:groupWeights(i)});
-    controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; redraw();
-  }, true);
+    controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; redraw(); return true;
+  }
   canvas.addEventListener('pointermove', e => {
     if (!open_ || !P.trunkCurve) return;
     if (!drag) { const h = pick(e); if (h !== hover) { hover = h; canvas.style.cursor = h > 0 ? 'grab' : ''; } return; }
@@ -178,43 +184,72 @@ const TC = (() => {
     if (!drag || e.pointerId!==drag.id) return;
     if(e.type==='pointercancel'){
       P.trunkCurve=drag.points; P.trunkLocal=drag.local; drag.moved=false; treePreview.end(false);
+      if(drag.fresh){ for(const [k,v] of drag.fresh) P[k]=v; selected.clear(); }
     }
     if(drag.multi && !drag.moved){
       if(e.type==='pointercancel'?!drag.already:drag.already) selected.delete(drag.i);
       msg(selected.size+'点を選択中。白い点をドラッグして移動します');
     }
-    const moved = drag.moved; drag = null; controls.enabled = true; canvas.style.cursor = hover > 0 ? 'grab' : ''; redraw();
+    v3.set(...P.trunkCurve[drag.i]).project(camera); const box = canvas.getBoundingClientRect();
+    const off = e.type === 'pointerup' && e.pointerType === 'touch' && !drag.moved ? Math.hypot((v3.x + 1) / 2 * box.width + box.left - e.clientX, (1 - v3.y) / 2 * box.height + box.top - e.clientY) : 0;
+    const moved = drag.moved, fresh = drag.fresh && e.type !== 'pointercancel'; drag = null; controls.enabled = true; canvas.style.cursor = hover > 0 ? 'grab' : ''; redraw();
     if (moved) { regrow(); msg(P.trunkCurveMode==='guide' ? 'カーブに沿って育て直しました' : '枝葉を保って幹を曲げました'); }
+    else if (fresh) added();
+    else if (off > modeler.POINT_TAP) modeler.bendTap(e);   // 点と点の間を指で押した
   };
   canvas.addEventListener('pointerup', end, true); canvas.addEventListener('pointercancel', end, true);
 
+  /* 点を足す・消す。木全体を曲げるときは点を結ぶ折れ線の上に足すので、形は変わらない（040 の elbowPoints が、まっすぐに並ぶ点を数えない） */
+  const MOST = 10, NEAR = .15;   // 点の数の上限、隣の点との間隔の下限（m）
+  // 線の上の位置 at の、[点の番号, その次の点までの割合]
+  function place(at){
+    const a = P.trunkCurve, q = new THREE.Vector3(...at);
+    if (P.trunkCurveMode === 'guide') { const c = curveOf(a), n = 40 * (a.length - 1); let best = 0, near = Infinity; for (let k = 0; k <= n; k++) { const d = c.getPoint(k / n).distanceTo(q); if (d < near) { near = d; best = k; } } const i = Math.min(a.length - 2, Math.floor(best / 40)); return [i, best / 40 - i]; }
+    let out = [0, 0], near = Infinity; const line = new THREE.Line3(), on = new THREE.Vector3();
+    for (let i = 0; i < a.length - 1; i++) { line.set(new THREE.Vector3(...a[i]), new THREE.Vector3(...a[i + 1])); const u = line.closestPointToPointParameter(q, true) || 0, d = line.at(u, on).distanceTo(q); if (d < near) { near = d; out = [i, u]; } }
+    return out;
+  }
+  const roomy = ([i, u]) => { const a = P.trunkCurve, l = Math.hypot(...a[i].map((v, k) => a[i + 1][k] - v)); return a.length < MOST && Math.min(u, 1 - u) * l >= NEAR; };
+  const canAdd = at => !drag && action.value === 'move' && !!P.trunkCurve && roomy(place(at));
+  function insert([bi, u]){
+    const mix = a => a && a.toSpliced(bi + 1, 0, a[bi].map((v, k) => +(v + (a[bi + 1][k] - v) * u).toFixed(6)));
+    const on = a => a && (P.trunkCurveMode === 'guide' ? a.toSpliced(bi + 1, 0, curveOf(a).getPoint((bi + u) / (a.length - 1)).toArray().map(v => +v.toFixed(6))) : mix(a));
+    const pr = P.trunkProfile, s = u * u * (3 - 2 * u);   // 太さとねじれは、点の間をつなぐ値（041）。角ばりは付けない
+    P.trunkProfile = pr && pr.toSpliced(bi + 1, 0, [0, 1, 2].map(k => k === 2 ? 0 : pr[bi][k] + (pr[bi + 1][k] - pr[bi][k]) * s));
+    P.trunkCurve = on(P.trunkCurve); P.trunkCurveRest = on(P.trunkCurveRest); P.trunkLocal = mix(P.trunkLocal);
+    P.trunkPins = P.trunkPins.map(k => k > bi ? k + 1 : k);
+    selected.clear(); selected.add(bi + 1);
+  }
+  // 点を足しただけで木の形が変わるのは、太さやねじれを付けたときと、線に沿って育て直すときだけ
+  function added(){
+    redraw();
+    if (P.trunkCurveMode === 'guide' || P.trunkProfile) regrow(); else editHistory.record();
+    msg('点を足しました（' + P.trunkCurve.length + '個）');
+  }
+  // 線の上の位置 at に足す。e を渡すと、そのまま引いて動かせる
+  function add(at, e){
+    if (drag || !P.trunkCurve || action.value !== 'move') return;
+    const to = place(at); if (!roomy(to)) return msg(P.trunkCurve.length >= MOST ? '点は' + MOST + '個までです' : '点の間が狭いので、ここには足せません');
+    const undo = ['trunkCurve', 'trunkCurveRest', 'trunkProfile', 'trunkLocal', 'trunkPins'].map(k => [k, P[k]]);
+    insert(to);
+    if (e && grab(e, to[0] + 1)) drag.fresh = undo; else added();
+  }
+  // 選んでいる点。根元と先端は消せない
+  const droppable = () => { const [i] = selected; return open_ && !drag && action.value === 'move' && selected.size === 1 && i > 0 && i < P.trunkCurve.length - 1 && !P.trunkPins.includes(i) ? i : 0; };
+  function drop(){
+    const i = droppable(); if (!i) return;
+    for (const k of ['trunkCurve', 'trunkCurveRest', 'trunkProfile', 'trunkLocal']) P[k] = P[k] && P[k].toSpliced(i, 1);
+    P.trunkPins = P.trunkPins.map(k => k > i ? k - 1 : k);
+    selected.clear(); redraw(); regrow(); msg('点を消しました（' + P.trunkCurve.length + '個）');
+  }
+  // いちばん長い区間の真ん中に足す
   $('tcadd').onclick = () => {
-    const a = P.trunkCurve; if (a.length >= 10) { msg('点は10個までです'); return; }
-    const c = curveOf(a); let bi = 0, bl = -1;
-    for (let i = 0; i < a.length - 1; i++) { const l = Math.hypot(a[i+1][0] - a[i][0], a[i+1][1] - a[i][1], a[i+1][2] - a[i][2]); if (l > bl) { bl = l; bi = i; } }
-    if(P.trunkProfile){
-      const pr=P.trunkProfile;
-      pr.splice(bi+1,0,pr[bi].map((v,k)=>(v+pr[bi+1][k])/2));
-    }
-    selected.clear(); P.trunkPins=P.trunkPins.map(k=>k>bi?k+1:k);
-    const u = (bi + 0.5) / (a.length - 1), m = P.trunkCurveMode !== 'guide' ? new THREE.Vector3(...a[bi]).lerp(new THREE.Vector3(...a[bi + 1]), 0.5) : c.getPoint(u); a.splice(bi + 1, 0, [+m.x.toFixed(3), +m.y.toFixed(3), +m.z.toFixed(3)]);
-    // 基準の形（木全体を曲げるときの元の形）にも、同じ位置に点を足す
-    if (P.trunkCurveRest) { const R0 = P.trunkCurveRest, r = P.trunkCurveMode !== 'guide' ? new THREE.Vector3(...R0[bi]).lerp(new THREE.Vector3(...R0[bi + 1]), 0.5) : curveOf(R0).getPoint(u); P.trunkCurveRest.splice(bi + 1, 0, [+r.x.toFixed(3), +r.y.toFixed(3), +r.z.toFixed(3)]); }
-    if(P.trunkLocal){
-      const l=P.trunkLocal;
-      l.splice(bi+1,0,l[bi].map((v,k)=>(v+l[bi+1][k])/2));
-    }
-    redraw(); regrow(); msg('点を増やしました（' + a.length + '個）');
+    const a = P.trunkCurve, long = i => Math.hypot(...a[i].map((v, k) => a[i + 1][k] - v)); let bi = 0;
+    for (let i = 1; i < a.length - 1; i++) if (long(i) > long(bi)) bi = i;
+    if (!roomy([bi, .5])) return msg(a.length >= MOST ? '点は' + MOST + '個までです' : '点の間が狭いので、足せません');
+    insert([bi, .5]); added();
   };
-  $('tcdel').onclick = () => {
-    const a = P.trunkCurve; if (a.length <= 2) { msg('これ以上は減らせません'); return; }
-    // 先端の点を残し、両隣を結ぶ線からのずれがいちばん小さい途中の点を消す
-    let bi = a.length - 1, bd = Infinity;
-    for (let i = 1; i < a.length - 1; i++) { const p0 = a[i-1], p1 = a[i+1], q = a[i], m = [0, 1, 2].map(k => (p0[k] + p1[k]) / 2), d = Math.hypot(q[0] - m[0], q[1] - m[1], q[2] - m[2]); if (d < bd) { bd = d; bi = i; } }
-    selected.clear(); if(P.trunkLocal) P.trunkLocal.splice(bi,1);
-    P.trunkProfile?.splice(bi,1);
-    a.splice(bi, 1); if (P.trunkCurveRest) P.trunkCurveRest.splice(bi, 1); redraw(); regrow(); msg('点を減らして育て直しました（' + a.length + '個）');
-  };
+  $('tcdel').onclick = drop;
   $('tcstraight').onclick = () => { P.trunkLocal=null; const a = P.trunkCurve, h = a.reduce((m, q) => Math.max(m, q[1]), 0); P.trunkCurve = straight(Math.max(1, h), a.length); redraw(); regrow(); msg('まっすぐな幹に戻して育て直しました'); };
   $('tcnow').onclick = () => { if (!P.trunkCurveRest) return; P.trunkLocal=null; P.trunkProfile=null; P.trunkCurve = P.trunkCurveRest.map(q => q.slice()); redraw(); regrow(); msg('幹を元の形に戻しました'); };
 
@@ -270,5 +305,5 @@ const TC = (() => {
     P.trunkProfile=P.trunkCurve.map((_,i)=>{ const q=P.trunkProfile?.[i] || [0,0,0]; return list.includes(i) ? q.with(k,k ? value : value-100) : q; });
     redraw();
   }
-  return { open, close, spot, setSpot, regrow, get marks(){ return marks(); }, set onDraw(f){ onDraw=f; }, redraw, contacts, synced, get dragging(){ return !!drag; } };
+  return { open, close, add, canAdd, drop, spot, setSpot, regrow, get marks(){ return marks(); }, set onDraw(f){ onDraw=f; }, redraw, contacts, synced, get dragging(){ return !!drag; } };
 })();
