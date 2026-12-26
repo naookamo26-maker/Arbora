@@ -24,7 +24,7 @@ function canopyTones(leaves){
 // 選んだ小枝（133 の pickSprigs）を、1つのメッシュとして書き出せる形にする
 function exportCanopy(leaves, pick, tones){
   if (!pick.ids.length) return null;
-  return { isInstancedMesh: true, count: pick.ids.length, geometry: pickShape(leaves, pick), cards: !!pick.rows, getMatrixAt: (i, m) => sprigMatrix(leaves, pick, i, m),
+  return { isInstancedMesh: true, count: pick.ids.length, geometry: pickShape(leaves, pick), cards: !!pick.cut, getMatrixAt: (i, m) => sprigMatrix(leaves, pick, i, m),
     ...(tones && { tones: Uint8Array.from(pick.ids, i => tones.of[i]), toneColors: tones.colors }) };
 }
 const exportWood = (geo, depth) => depth < Infinity ? pickWood(geo, woodAbove(geo, depth)) : geo;

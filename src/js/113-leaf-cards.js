@@ -1,12 +1,14 @@
 /* ---------- 葉のカード ----------
-   LOD で使う、軽い葉。カード用の細かい小枝（111）を正面から写した画像を、輪郭に沿って切った2〜12面の板に貼り、画像の透明な所を切り抜く。
+   LOD で使う、軽い葉。カード用の細かい小枝（111）を正面から写した画像を、輪郭に沿って切り、左右と先へ曲げた4〜16面の板に貼り、画像の透明な所を切り抜く。
    面の数は大きく減るが、切り抜く所も GPU が計算するので、板の中の透明な所はなるべく形の側で落とす。
    画像は木の小枝から自動で写すので、葉の形や画像を変えれば一緒に変わる。色は画面の葉と同じく、あとから掛ける。
-   どの樹種で使うか（leafCardsFit）と、面の数の決め方（LEAF_STYLES）は 132 にある */
-// 画像の1辺、写すときの倍率、切り抜きのしきい値、縮めた画像を選ぶときのずらし（標準の縮め方では葉のすき間が埋まり、小枝が1枚の大きな葉に見えるので、細かいほうを使う。花は細かすぎると、がくや枝が点になってちらつくので、弱くする）
-const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, shade: .45 };
+   面の数の決め方（LEAF_STYLES）は 132 にある */
+// 画像の1辺、写すときの倍率、切り抜きのしきい値、縮めた画像を選ぶときのずらし（標準の縮め方では葉のすき間が埋まり、小枝が1枚の大きな葉に見えるので、細かいほうを使う。花は細かすぎると、がくや枝が点になってちらつくので弱く、針葉は細いので強くする）。
+// shade は重なりの暗さ、sun は針葉の板に当てる日光の強さ。bend は板の曲げ（左右の端の下がり。半分の幅に対する割合）、puff は面の向きに足す丸み。花は四方を向くので、曲げを弱くする。
+// pine はマツだけの曲げで、cup は左右の端の上がり、lift は先の段を起こす角度（ラジアン）
+const LEAF_CARD = { size: 1024, over: 2, cut: .5, bias: -1.5, bloomBias: -.7, needleBias: -2, shade: .45, bend: .5, bloomBend: .2, puff: 1, sun: .7, pine: { cup: .4, lift: .8 } };
 const leafCards = (() => {
-  const kind = () => P.species + (P.species === 'サクラ' && P.blossom ? 'の花' : '');
+  const kind = () => P.species + (P.species === 'サクラ' && P.blossom ? 'の花' : leafLook().drawn ? P.leafColor : '');
   const made = new Map(), jobs = new Map();
   // 影を描くときの、縮めた画像のずらし。ふだんは 0（ちらつかないよう、ならした画像）。高品質の静止画（176）は光の向きを散らして平均するので、
   // 縮めない画像で葉のすき間まで光を通す。ならした画像ではすき間が埋まり、すべての光に影が付く静止画では葉が暗く沈む
@@ -101,9 +103,9 @@ const leafCards = (() => {
     const t = new THREE.DataTexture(px, size, size); t.mipmaps = list; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
   }
-  /* 葉の写っている所を、rows 段の帯で囲む（1段が三角形2枚）。角は、近くの葉の奥行きの平均に合わせ、小枝の垂れに沿わせる。
+  /* 葉の写っている所を、rows 段・cols 列の帯で囲む（1区画が三角形2枚）。角は近くの葉の奥行きの平均に合わせ、さらに左右と先へ垂らす。
      share：帯の中で葉が占める割合 */
-  function cutOut({ color, depth, left, low, side, z0, z1 }, rows){
+  function cutOut({ color, depth, left, low, side, z0, z1 }, [rows, cols], bloom){
     const n = LEAF_CARD.size, L = new Float32Array(n).fill(n), R = new Float32Array(n).fill(-1); let y0 = n, y1 = 0, solid = 0;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (color[4*(y*n+x)+3] > 40) { L[y] = Math.min(L[y], x - 1); R[y] = x + 2; y0 = Math.min(y0, y); y1 = y + 1; solid += color[4*(y*n+x)+3] > 127; }
     // 段の境目の高さを少しずつ動かし、いちばん狭く囲める所を選ぶ
@@ -124,41 +126,59 @@ const leafCards = (() => {
       const next = fit(Y); if (next.area < best.area) best = next;
     }
     const height = (x, y) => {
-      let s = 0, w = 0; const wide = n / 5;
+      let s = 0, w = 0; const wide = n / 6;
       for (let v = Math.max(0, Math.floor(y - wide)); v < Math.min(n, y + wide); v += 8) for (let u = Math.max(0, Math.floor(x - wide)); u < Math.min(n, x + wide); u += 8) {
         const o = 4 * (v * n + u); if (color[o+3] < 128) continue;
         const k = Math.exp(-3 * ((u - x) ** 2 + (v - y) ** 2) / wide ** 2); s += k * depth[o]; w += k;
       }
       return z0 + (z1 - z0) * (w ? s / w / 255 : .5);
     };
-    const { Y, l, r, area } = best, pos = [], nor = [], uv = [], index = [];
-    Y.forEach((y, i) => { for (const x of [l[i], r[i]]) { pos.push(left + x / n * side, low + y / n * side, height(x, y)); nor.push(0, 0, 1); uv.push(x / n, y / n); } if (i < rows) index.push(2*i, 2*i+1, 2*i+2, 2*i+2, 2*i+1, 2*i+3); });
+    const { Y, l, r, area } = best, bend = bloom ? LEAF_CARD.bloomBend : LEAF_CARD.bend, pos = [], nor = [], uv = [], index = [], across = cols + 1, half = (Math.max(...r) - Math.min(...l)) / 2 / n * side, long = (y1 - y0) / n * side;
+    // マツは新梢が上へ立つので、逆に起こす。上下で折り、付け根側を寝かせたまま、先の段ほど立てる
+    const pine = P.species === 'マツ' && LEAF_CARD.pine; let py = low + Y[0] / n * side, rise = 0;
+    Y.forEach((y, i) => {
+      const t = i / rows, mid = (l[i] + r[i]) / 2;
+      if (pine && i) { const a = pine.lift * (i - 1) / (rows - 1), d = (y - Y[i-1]) / n * side; py += d * Math.cos(a); rise += d * Math.sin(a); }
+      for (let c = 0; c <= cols; c++) {
+        const x = l[i] + (r[i] - l[i]) * c / cols, u = (x - mid) / n * side / half, sag = pine ? -pine.cup * half * u * u - rise : bend * (half * u * u + .5 * long * t * t);
+        pos.push(left + x / n * side, pine ? py : low + y / n * side, height(x, y) - sag); uv.push(x / n, y / n);
+        const v = (pine ? V3(u, t - .5, 1) : V3(2 * bend * u, bend * t, 1)).normalize(); nor.push(v.x, v.y, v.z);
+      }
+      if (i < rows) for (let c = 0; c < cols; c++) { const a = i * across + c, b = a + across; index.push(a, a + 1, b, b, a + 1, b + 1); }
+    });
+    // 小枝の付け根（原点）が板の上に乗るよう、奥行きをずらす。近くで、画像の小枝が枝から離れて見えるのを防ぐ
+    const y = THREE.MathUtils.clamp(-low / side * n, Y[0], Y[rows]), i = Math.min(rows - 1, Y.findLastIndex(v => v <= y)), t = (y - Y[i]) / (Y[i+1] - Y[i]);
+    const at = j => { const q = 3 * j * across, x = THREE.MathUtils.clamp(-(pos[q] / (pos[q+3*cols] - pos[q])) * cols, 0, cols), c = Math.min(cols - 1, Math.floor(x)); return pos[q+3*c+2] + (pos[q+3*c+5] - pos[q+3*c+2]) * (x - c); }, base = at(i) * (1 - t) + at(i + 1) * t;
+    for (let k = 2; k < pos.length; k += 3) pos[k] -= base;
     const flat = new THREE.BufferGeometry(); flat.setIndex(index);
-    for (const [k, a, s] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]]) flat.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
-    flat.computeVertexNormals();
+    for (const [k, a, s] of [['position', pos, 3], ['uv', uv, 2]]) flat.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
+    // 面の向きに、曲げの向きを足して丸みを出す
+    flat.computeVertexNormals(); { const a = flat.attributes.normal, v = V3(); for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); v.x += LEAF_CARD.puff * nor[3*i]; v.y += LEAF_CARD.puff * nor[3*i+1]; v.normalize(); a.setXYZ(i, v.x, v.y, v.z); } }
     const g = flat.toNonIndexed(); g.userData = { share: solid / area }; return g;   // 書き出し（171）は小枝を番号なしの形で受け取る
   }
   async function build(species){
-    // 花は、色の画像だけを使う（100 の applyTextures と同じ）。向きと粗さは、何も描いていない画像にする
-    const bloom = species.endsWith('の花'), leaf = BARK2_OF[P.species] + '-leaf', gloss = bloom ? .7 : species === 'サクラ' ? .8 : 1;
+    // 花と針葉は、色の画像だけを使う（100 の applyTextures と同じ）。向きと粗さは、何も描いていない画像にする
+    const bloom = species.endsWith('の花'), needles = leafLook().drawn, leaf = BARK2_OF[P.species] + '-leaf', gloss = bloom || needles ? .7 : species === 'サクラ' ? .8 : 1;
     const flat = (...c) => { const t = new THREE.DataTexture(Uint8Array.of(...c, 255), 1, 1); t.needsUpdate = true; return t; };
-    const [map, normalMap, roughnessMap] = bloom ? [surfaceTexture('cherry-blossom.jpg', true), flat(128, 128, 255), flat(255, 255, 255)] : [surfaceTexture(leaf + '.jpg', true), surfaceTexture(leaf + (leaf === 'momiji-leaf' ? '-normal.jpg' : '-normal.png'), false), surfaceTexture(leaf + '-rough.jpg', false)];
-    if ((await Promise.all([map, normalMap, roughnessMap].map(t => t.userData.ready))).includes(false)) throw Error('葉の画像を読み込めませんでした');
+    const plain = bloom || needles, [map, normalMap, roughnessMap] = plain ? [needles ? needles() : surfaceTexture('cherry-blossom.jpg', true), flat(128, 128, 255), flat(255, 255, 255)] : [surfaceTexture(leaf + '.jpg', true), surfaceTexture(leaf + (leaf === 'momiji-leaf' ? '-normal.jpg' : '-normal.png'), false), surfaceTexture(leaf + '-rough.jpg', false)];
+    if ((await Promise.all([map, normalMap, roughnessMap].map(t => t.userData.ready ?? true))).includes(false)) throw Error('葉の画像を読み込めませんでした');
     if (kind() !== species) return null;
     const pictures = shoot({ map, normalMap, roughnessMap, bump: 1.2, bloom }); await breathe();
-    if (bloom) { normalMap.dispose(); roughnessMap.dispose(); }
+    if (plain) { normalMap.dispose(); roughnessMap.dispose(); }
     const look = { map: texture(pictures.color, { srgb: true, cut: true }), normalMap: texture(pictures.normal), roughnessMap: texture(pictures.rough), alphaTest: LEAF_CARD.cut };
     // 縁は、画素の中の写る割合（alphaToCoverage）でなめらかにする（134 のインポスターと同じ）
     const material = windPatch(new THREE.MeshStandardMaterial({ ...look, roughness: gloss, side: THREE.DoubleSide, alphaToCoverage: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), true, true);
     const wind = material.onBeforeCompile, key = material.customProgramCacheKey;
-    material.onBeforeCompile = (sh, r) => { wind(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, ' + (bloom ? LEAF_CARD.bloomBias : LEAF_CARD.bias).toFixed(2) + ');'); };
-    material.customProgramCacheKey = () => key() + '-card' + (bloom ? '-bloom' : '');
+    material.onBeforeCompile = (sh, r) => { wind(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, ' + (bloom ? LEAF_CARD.bloomBias : needles ? LEAF_CARD.needleBias : LEAF_CARD.bias).toFixed(2) + ');');
+      // 平らな板には、針葉どうしの影が落ちない。その分だけ日光を弱める
+      if (needles) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= ' + LEAF_CARD.sun.toFixed(2) + '; reflectedLight.directSpecular *= ' + LEAF_CARD.sun.toFixed(2) + ';'); };
+    material.customProgramCacheKey = () => key() + '-card' + (bloom ? '-bloom' : needles ? '-needles' : '');
     material.color = leafMat.color;   // 「テクスチャ」の切り替えと葉の色を、画面の葉と同じにする
     const shadow = windPatch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, map: look.map, alphaTest: LEAF_CARD.cut }), true), shapes = new Map(), sway = shadow.onBeforeCompile;
     shadow.onBeforeCompile = (sh, r) => { sway(sh, r); sh.uniforms.shadowBias = shadowBias; sh.fragmentShader = 'uniform float shadowBias;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, shadowBias);'); };
     shadow.customProgramCacheKey = () => 'wind-leaf-card-shadow';
-    return { pictures, bloom, material, shadow, gloss, shape(rows){ if (!shapes.has(rows)) shapes.set(rows, cutOut(pictures, rows)); return shapes.get(rows); } };
+    return { pictures, plain, material, shadow, gloss, shape(cut){ const key = cut.join(); if (!shapes.has(key)) shapes.set(key, cutOut(pictures, cut, bloom)); return shapes.get(key); } };
   }
   /* 葉が写る所を、平均で何回描くか。pick は 133 で選んだ小枝。切り抜いて捨てる画素も数える。向きは正面で、木の全体が入る大きさ */
   function overlap(leaves, pick){
@@ -166,11 +186,15 @@ const leafCards = (() => {
     const paint = extra => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1 / 255, 1 / 255, 1 / 255), side: THREE.DoubleSide, toneMapped: false, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, ...extra });
     mesh.instanceColor = null; mesh.computeBoundingSphere(); const { center: c, radius: r } = mesh.boundingSphere;
     Object.assign(camera_, { left: -r, right: r, top: r, bottom: -r, near: .1, far: 2 * r + 2 }); camera_.position.set(c.x, c.y, c.z + r + 1); camera_.updateProjectionMatrix(); camera_.updateMatrixWorld();
-    const all = paint(), seen = paint(pick.rows ? { map: old.map, alphaTest: LEAF_CARD.cut } : {});
-    if (pick.rows) seen.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor = vec4(1.0);'); };
+    const all = paint(), seen = paint(pick.cut ? { map: old.map, alphaTest: LEAF_CARD.cut } : {});
+    if (pick.cut) seen.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor = vec4(1.0);'); };
     const count = m => { mesh.material = m; renderer.clear(); renderer.render(stage, camera_); renderer.readRenderTargetPixels(target, 0, 0, n, n, px); let sum = 0, on = 0; for (let i = 0; i < px.length; i += 4) { sum += px[i]; on += px[i] > 0; } return [sum, on]; };
-    const value = quietly(target, () => { const [sum, on] = count(all), kept = pick.rows ? count(seen)[1] : on; return kept ? sum / kept : 0; });
+    const value = quietly(target, () => { const [sum, on] = count(all), kept = pick.cut ? count(seen)[1] : on; return kept ? sum / kept : 0; });
     all.dispose(); seen.dispose(); target.dispose(); mesh.geometry.dispose(); mesh.dispose(); return value;
+  }
+  // 描いた針葉の画像には葉の色が入り、色を変えるたびに写し直す。前の色の画像は捨てる
+  function retire(){
+    if (leafLook().drawn) for (const [k, v] of made) if (k.startsWith(P.species)) { for (const t of ['map', 'normalMap', 'roughnessMap']) v.material[t].dispose(); v.material.dispose(); v.shadow.dispose(); made.delete(k); }
   }
   return {
     set fineShadow(on){ shadowBias.value = on ? -12 : 0; },
@@ -178,17 +202,17 @@ const leafCards = (() => {
     get(){
       const species = kind();
       if (made.has(species)) return Promise.resolve(made.get(species));
-      if (!jobs.has(species)) jobs.set(species, build(species).then(v => { if (v) made.set(species, v); return v; }).finally(() => jobs.delete(species)));
+      if (!jobs.has(species)) jobs.set(species, build(species).then(v => { if (v) { retire(); made.set(species, v); } return v; }).finally(() => jobs.delete(species)));
       return jobs.get(species);
     },
     overlap,
-    // FBX に入れる画像。tint は葉の色。tones（170 の色の段）があれば、色を掛けた画像を下から順に縦へ並べる（UV は 171 が合わせる）。花の粗さは一様なので、画像にしない
+    // FBX に入れる画像。tint は葉の色。tones（170 の色の段）があれば、色を掛けた画像を下から順に縦へ並べる（UV は 171 が合わせる）。花と針葉の粗さは一様なので、画像にしない
     async files(tint, tones){
       tones ??= [tint];
-      const { pictures: { color, normal, rough }, gloss, bloom } = await this.get(), size = LEAF_CARD.size, strength = bloom ? 0 : leafTintStrength(), shape = [size, size * tones.length], one = 4 * size * size, c = new THREE.Color();
+      const { pictures: { color, normal, rough }, gloss, plain } = await this.get(), size = LEAF_CARD.size, strength = plain ? 0 : leafTintStrength(), shape = [size, size * tones.length], one = 4 * size * size, c = new THREE.Color();
       const px = new Uint8Array(one * tones.length); tones.forEach((t, r) => px.set(color, r * one));
       for (let i = 0; i < px.length; i += 4) { c.setRGB(px[i] / 255, px[i+1] / 255, px[i+2] / 255, THREE.SRGBColorSpace).multiply(tones[Math.floor(i / one)]); if (strength) c.fromArray(leafTint(c.toArray(), tones[Math.floor(i / one)].toArray(), [0, 1, 2].map(k => rough[i%one+k] / 255), strength)); c.convertLinearToSRGB(); px[i] = 255 * Math.min(1, c.r); px[i+1] = 255 * Math.min(1, c.g); px[i+2] = 255 * Math.min(1, c.b); }
-      return { BaseColor: await encodePNG(shape, 4, (o, k) => px[o+k]), Normal: await encodePNG(shape, 3, (o, k) => normal[o%one+k]), ...!bloom && { Roughness: await encodePNG(shape, 1, o => rough[o%one+1] * gloss) } };
+      return { BaseColor: await encodePNG(shape, 4, (o, k) => px[o+k]), Normal: await encodePNG(shape, 3, (o, k) => normal[o%one+k]), ...!plain && { Roughness: await encodePNG(shape, 1, o => rough[o%one+1] * gloss) } };
     },
   };
 })();

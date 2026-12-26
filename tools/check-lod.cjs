@@ -48,15 +48,15 @@ for(const item of list){
     assert.ok(from.every((d,i)=>!i||d>from[i-1]),'距離の順 '+from);assert.ok(tris.every((n,i)=>!i||n<tris[i-1]),'面の順 '+tris);
     assert.ok(list.every((x,i)=>i===list.length-1?x.screen===0:x.screen>0&&(!i||x.screen<list[i-1].screen)),'切り替える大きさの順');
   };
-  assert.ok(s.standard);ordered();
-  assert.deepEqual(s.steps().slice(1,4).map(x=>[x.wood,x.canopy]),[[80000,200000],[16000,60000],[4000,16000]],'標準の配分');
-  // カードを使える樹種：描き方ごとの標準の面。描き方を変えると、手で決めた面は標準に戻る
+  assert.ok(s.standard);ordered();s.setLeaf('look');
+  assert.deepEqual(s.steps().slice(1,4).map(x=>[x.wood,x.canopy]),[[80000,200000],[16000,60000],[4000,16000]],'ポリゴンの葉での標準の配分');s.reset();
+  // 描き方ごとの標準の面。描き方を変えると、手で決めた面は標準に戻る
   const c=make('ケヤキ'), tris=leaf=>{c.setLeaf(leaf);const list=c.steps();assert.ok(list.every((x,i)=>!i||x.from>list[i-1].from));return c.value.steps.map((_,i)=>c.trisOf(i)??Infinity);};
   c.setTris(1,99999);
   const [balance,clear,few,look]=['balance','clear','few','look'].map(tris);
   for(const list of [balance,clear,few,look])assert.ok(list.every((n,i)=>!i||n<list[i-1]),'面の順 '+list);
   balance.forEach((n,i)=>assert.ok(few[i]<n&&n<clear[i]&&clear[i]<=look[i],'描き方の順 '+[few[i],n,clear[i],look[i]]));
-  c.setLeaf('few');assert.ok(c.style());assert.ok(make('モミジ').style());assert.deepEqual(make('ケヤキ').value,c.value);assert.equal(make('スギ').style(),null,'カードのない樹種はポリゴン');c.reset();
+  c.setLeaf('few');assert.ok(c.style());for(const n of ['モミジ','スギ','マツ'])assert.ok(make(n).style(),n);assert.deepEqual(make('ケヤキ').value,c.value);c.setLeaf('look');assert.equal(c.style(),null,'見た目重視はポリゴン');c.reset();
   s.setTris(0,50000);ordered();s.setTris(2,300000);ordered();assert.equal(s.value.steps[2].tris,300000);s.setTris(0,null);ordered();
   s.setFrom(1,79);ordered();assert.equal(s.starts()[1],79);s.setFrom(3,5);ordered();assert.equal(s.starts()[3],5);
   for(const n of [6,1,3]){s.setCount(n);ordered();assert.equal(s.value.steps.length,n);}
