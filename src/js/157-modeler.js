@@ -1,6 +1,6 @@
 /* ---------- 造形：木の上でつかんで形を直す ----------
    「幹と枝」「樹冠」「根」のページ（140）を開いている間、木の上に線と点を出す。描くのは 156-limb-marks、ここは選ぶ・動かす・切ると、設定欄の中身。
-   幹と枝では、道具（#tools）を切り替える。動かす：枝を押して選び、点をつかむ。全体を曲げる：155 の線。切る：押した所か、引いた線で切る。
+   幹と枝では、道具（#tools）を切り替える。全体調整（bend）：155 の線。詳細調整（move）：枝を押して選び、点をつかむ。剪定（cut）：押した所か、引いた線で切る。
    枝は、幹、主枝、その先の枝の順に、選んだ枝のまわりだけを出す。何もない所を短く押すと、選択を外す。
    主根は 156-root-editor が受け持ち、ここでは開く・閉じるだけを決める。形の計算は 042。
    ドラッグ中は、編集前の骨格（shapeBase）に編集を掛け直した枝と、同じだけ動かした葉を簡易表示で見せる。
@@ -9,7 +9,7 @@ const modeler=(()=>{
   const DOOM=0xff3b2f, SEAT=0x3fa9ff;   // 木に重ねる色：落ちる枝、付け根を移せる所
   const reachOf=e=>e.pointerType==='touch' ? {grip:27,line:30} : {grip:17,line:14};   // つまみと線をつかめる距離（画素）
   let open_=false, page='branch', tool='move', live=null, drag=null, stroke=null, tap=null, hover=null;
-  let limb=null, point=0, growing=false, loop=null, sprout=null;   // point：選んでいる操作点（-1 は付け根）、growing：枝を足す所を待っている、sprout：その候補
+  let limb=null, point=0, growing=false, loop=null, shell=0, sprout=null;   // point：選んでいる操作点（-1 は付け根）、growing：枝を足す所を待っている、sprout：その候補、shell：直している樹冠
   const look={saw:false};
   /* ---------- 今の骨格 ---------- */
   // 生成の途中でも、骨格ができた時点で新しい木を編集できるようにする（130 の rebuild から呼ぶ）
@@ -77,7 +77,12 @@ const modeler=(()=>{
     const rest=P.crownEdits.filter(x=>!(x.seed===P.seed && x.key===e.key));
     P.crownEdits=crownPlain(e) ? rest : [...rest,e];
   }
-  const shellOn=()=>shells().find(s=>s.key===loop?.key) || shells()[0];
+  const shellOn=()=>{ if(loop) shell=loop.key; const list=shells(); return list.find(s=>s.key===shell) || list[0]; };
+  // 樹冠の一覧。葉が離れてまとまっている枝は、1つずつ別の樹冠になる
+  function crowns(){
+    const list=shells(), all=list.length>1 ? names() : null; let k=0;
+    return list.map(s=>({key:s.key,name:!s.key ? '本体の樹冠' : all.has(s.key) ? all.get(s.key).name+' の葉' : '離れた枝の葉'+(list.length>2 ? ' '+(++k) : ''),edited:!!crownEdit(s.key)}));
+  }
   const tell=text=>{ $('msg').textContent=text; };   // 木を作り直さない操作の返事。作り直すときは commit に渡す
   function commit(text){ editHistory.say(text || ''); schedule(false); sync(); }
 
@@ -672,7 +677,7 @@ const modeler=(()=>{
   }
 
   /* ---------- 道具 ---------- */
-  const TOOLS={move:['動かす','move','点をつかんで枝を動かす'],bend:['全体を曲げる','shape','木全体を曲げる線を出す'],cut:['切る','cut','枝を切る']}, toolBtn={};
+  const TOOLS={bend:['全体調整','shape','木全体を曲げる線を出す'],move:['詳細調整','move','点をつかんで、幹や枝を1本ずつ直す'],cut:['剪定','cut','枝を切る']}, toolBtn={};
   for(const [id,[text,icon,title]] of Object.entries(TOOLS)) toolBtn[id]=K.button($('tools'),text,()=>use(id),{icon,title,cls:id==='cut' ? 'cutter' : ''});
   const lineBtn=K.button($('tools'),'線で切る',()=>{ lining=!lining; doomed=[]; falling=[]; sync(); if(lining) tell('木の上に線を引くと、重なった太い枝をまとめて切ります'); },{icon:'line',title:'引いた線に重なる枝をまとめて切る',cls:'cutter'});
   function use(id){
@@ -699,7 +704,7 @@ const modeler=(()=>{
   // 同じ中身のときは作り直さない（押したボタンが消えて、キーボードの位置が外れないように）
   const made=new WeakMap(), refill=(box,key,build)=>{ key=JSON.stringify(key); if(made.get(box)!==key){ made.set(box,key); box.replaceChildren(...build()); } };
 
-  // 枝を動かす
+  // 詳細調整
   const tip=K.el('p'), tipBox=K.el('div',{className:'set'},tip);
   const goneBox=K.el('div',{className:'set'},K.el('p',{textContent:'この枝は、切ってなくなっています。'})); K.button(goneBox,'切った枝を戻す',restoreLimb,{icon:'undo'});
   const stepRow=K.el('div',{className:'row'}), stepBox=K.el('div',{className:'set phone'},stepRow);   // スマホには左の一覧がないので、となりの枝へ移るボタンを置く
@@ -734,7 +739,7 @@ const modeler=(()=>{
   const growBtn=K.button(lastBox,'枝を足す',()=>{ growing=!growing; sprout=null; sync(); if(growing) tell('枝を足したい所を、幹か枝の上で押してください'); },{icon:'plus'});
   const limbReset=K.button(lastBox,'元の形に戻す',()=>{ P.limbEdits=P.limbEdits.filter(e=>!(e.seed===P.seed && e.id===limb)); point=nearPoint(limb,.5); commit('枝を元の形に戻しました'); },{icon:'back'});
 
-  // 全体を曲げる（線と点は 155）
+  // 全体調整（線と点は 155）
   const bendBox=K.group(branchUI);
   bendBox.append(K.el('p',{className:'sub',textContent:'木の真ん中の線の点を引くと、枝葉ごと木全体が曲がります。点を押すと、その点の太さと角ばりを変えられます。'}));
   const bendSpot=K.el('div',{className:'set'},K.el('h3',{textContent:'この点'}));
@@ -750,7 +755,7 @@ const modeler=(()=>{
   TC.onDraw=rootEditor.onDraw=()=>{ if(open_){ redraw(); panel(); } };
   branchUI.append(trunkUI);
 
-  // 切る
+  // 剪定
   const cutBox=K.el('div'); branchUI.append(cutBox);
   const cutTip=K.el('p'); K.group(cutBox).append(cutTip);
   const weighBox=K.group(cutBox,'ポリゴン数'), weighTable=K.el('table'); weighBox.append(weighTable);
@@ -784,7 +789,7 @@ const modeler=(()=>{
   }
 
   // 樹冠
-  const RING_NAME=['下端','下','中ほど','上','上端'], crownBox=K.group(crownEditUI), crownTip=K.el('p',{className:'sub'}); crownBox.append(crownTip);
+  const RING_NAME=['下端','下','中ほど','上','上端'], crownPick=K.el('div',{className:'chips phone'}), crownBox=K.group(crownEditUI), crownTip=K.el('p',{className:'sub'}); crownBox.append(crownPick,crownTip);
   const inLoop=(j,m)=>loop.kind==='ring' ? j===loop.at : m===loop.at, average=a=>a.reduce((s,x)=>s+x,0)/a.length;
   const meanSwell=e=>average(e.swell.flatMap((r,j)=>r.filter((_,m)=>inLoop(j,m)))), swellOf={...rate,min:SWELL[0],max:SWELL[1]};
   for(let j=RINGS-1;j>=0;j--) live_(crownBox,'ring'+j,RING_NAME[j]+'の幅',x=>{ const e=crownOf(shellOn().key); putCrown(swell(e,x/average(e.swell[j]),nearLoop({kind:'ring',at:j}))); },swellOf);
@@ -799,9 +804,12 @@ const modeler=(()=>{
   const crownLast=K.group(crownEditUI);
   const leafCtl=live_(crownLast,'leaf','葉の量',x=>{ const s=shellOn(); if(s) putCrown({...crownOf(s.key),leaf:x}); },{...rate,max:2});
   const crownReset=K.button(crownLast,'樹冠の形を元に戻す',()=>{ P.crownEdits=P.crownEdits.filter(e=>e.seed!==P.seed); commit('樹冠の形を元に戻しました'); },{icon:'back'});
+  function pickShell(key){ shell=key; loop=null; sync(); }
   function crownPanel(){
     const list=shells(), s=shellOn(), e=crownEdit(s.key) || crownBlank(P.seed,s.key);
-    crownTip.textContent='木を囲む線の丸を左右へ引くと、その高さの幅が変わります。線を押すと、ほかの向きの点も出ます。'+(list.length>1 ? '離れた枝の葉は、その線を押すと直せます。いまは'+(s.key ? '離れた枝の葉' : '本体の樹冠')+'です。' : '');
+    crownTip.textContent='木を囲む線の丸を左右へ引くと、その高さの幅が変わります。線を押すと、ほかの向きの点も出ます。'+(list.length>1 ? '離れた枝の葉は、その線を押しても選べます。' : '');
+    crownPick.hidden=list.length<2;
+    refill(crownPick,[crowns(),s.key],()=>crowns().map(c=>{ const b=K.button(null,c.name,()=>pickShell(c.key),{cls:''}); b.setAttribute('aria-pressed',String(c.key===s.key)); return b; }));
     e.swell.forEach((r,j)=>{ state['ring'+j]=average(r); }); state.leaf=e.leaf;
     leafCtl.name(P.species==='サクラ' && P.blossom ? '花の量' : '葉の量');
     loopBox.hidden=!loop;
@@ -868,15 +876,16 @@ const modeler=(()=>{
     if(page==='root') rootEditor.open(live); else rootEditor.close();
     group.visible=page!=='root';
     redraw(live && cutView()); panel();
-    if(page==='branch') UI.title(tool==='cut' ? '枝を切る' : tool==='bend' ? '木全体を曲げる' : growing ? '枝を足す' : limb===null ? '枝を選ぶ' : live ? names().get(limb)?.name ?? '枝' : '枝');
+    if(page==='branch') UI.title(tool==='cut' ? '剪定' : tool==='bend' ? '全体調整' : growing ? '枝を足す' : limb===null ? '枝を選ぶ' : live ? names().get(limb)?.name ?? '枝' : '枝');
+    if(page==='crown') UI.title(live && shells().length>1 ? crowns().find(c=>c.key===shellOn().key).name : '樹冠');
     UI.outline();
   }
-  // part：枝の番号（0 が幹）。省くと、選択を外す
+  // part：枝の番号（0 が幹）。省くと、選択を外す。樹冠では、直す樹冠の番号
   function open(next,part){
     stopGrowth(); stopDrag(false);
     open_=true; hover=null; tap=null; doomed=[]; lining=growing=false;
     if(next!==page || part!==undefined && tool==='bend') tool='move';
-    page=next;
+    page=next; if(page==='crown' && part!==undefined){ shell=part; loop=null; }
     if(page==='branch'){ if(part!==undefined && part!==limb && live && limbs().some(l=>l.id===part)) point=nearPoint(part,.5); limb=part ?? null; }
     sync();
   }
@@ -889,7 +898,7 @@ const modeler=(()=>{
   // 樹種・樹齢・シードが変わるとき。選択を外し、新しい骨格ができるまで表示を消す
   function reset(){
     stopDrag(false); canvas.style.cursor='';
-    limb=null; loop=null; live=null; hover=null; growing=lining=false; sprout=null; doomed=[]; picked=null;
+    limb=null; loop=null; shell=0; live=null; hover=null; growing=lining=false; sprout=null; doomed=[]; picked=null;
     TC.close();
     if(open_) sync(); else { rootEditor.close(); UI.outline(); }
   }
@@ -906,6 +915,6 @@ const modeler=(()=>{
   return { grown, open, resume, close, use, reset, synced, leave, weights,
     // 試作版や検査から、見せたい枝・線を選んだ状態にする
     select(id){ choose(id); },
-    get names(){ return names(); }, get chosen(){ return tool==='bend' ? 0 : limb; }, get limbs(){ return limbs(); }, get shown(){ return limbsShown(); }, get shells(){ return shells(); }, get handles(){ return handles; }, get grips(){ return grips; }, get paths(){ return paths; },
+    get names(){ return names(); }, get chosen(){ return tool==='bend' ? 0 : limb; }, get crowns(){ return live ? crowns() : []; }, get crown(){ return live ? shellOn()?.key : 0; }, get limbs(){ return limbs(); }, get shown(){ return limbsShown(); }, get shells(){ return shells(); }, get handles(){ return handles; }, get grips(){ return grips; }, get paths(){ return paths; },
     get base(){ return live?.B; }, get dragging(){ return !!drag || !!stroke || TC.dragging || rootEditor.dragging; } };
 })();

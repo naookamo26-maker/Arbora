@@ -179,7 +179,7 @@ const still = (() => {
   function open(){
     if (on) return;
     if (!ready()) { $('msg').textContent = '木ができてから、もう一度押してください'; return; }
-    modeler.close(); lodView.follow(1);
+    modeler.close(); materialPage.rest(); lodView.follow(1);
     if (lodView.waiting) { if (UI.shaping) modeler.resume(); $('msg').textContent = 'LODモデルができてから、もう一度押してください'; return; }
     askDownloads();
     saved = { clump: U.uClump.value, show: U.uShow.value, trans: U.uTrans.value, person: person.visible, shadow: sun.castShadow, aspect: camera.aspect, scale: 1 };

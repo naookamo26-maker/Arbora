@@ -1,7 +1,7 @@
 /* ---------- 風（頂点シェーダー） ----------
    幹と主枝の大きくゆっくりした揺れは骨（085-wind-bones.js）が受け持つ。
    ここでは、その上に細い枝と葉を細かく速くそよがせる。葉は InstancedMesh なので、骨の行列もここで読む（aSk.x が骨の番号） */
-const U = { uShow: { value: 0 }, uOpen: { value: 1 }, uTop: { value: 10 }, uBloom: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uSky: { value: new THREE.Vector3(0.75, 0.95, 0.55) }, uTint: { value: 0 }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 }, uFill: { value: 1 }, uBounce: { value: 0 }, uEven: { value: 0 }, uBarkLift: { value: 1 }, uBounceMap: { value: null }, uBounceFrom: { value: new THREE.Vector3() }, uBounceSize: { value: new THREE.Vector3(1, 1, 1) } };
+const U = { uShow: { value: 0 }, uWhere: { value: 0 }, uOpen: { value: 1 }, uTop: { value: 10 }, uBloom: { value: 0 }, uGlow: { value: new THREE.Vector3(1.15, 1.3, 0.75) }, uSky: { value: new THREE.Vector3(0.75, 0.95, 0.55) }, uTint: { value: 0 }, uTime: { value: 0 }, uWind: { value: P.windOn ? P.wind : 0 }, uLeaf: { value: P.leafFlutter }, uDir: { value: new THREE.Vector3() }, uTrans: { value: P.translucency }, uAOs: { value: P.selfAO }, uClump: { value: P.clump }, uBones: { value: null }, uGust: { value: P.gust }, uPlain: { value: 0 }, uEye: { value: new THREE.Vector3() }, uNear: { value: 0 }, uFill: { value: 1 }, uBounce: { value: 0 }, uEven: { value: 0 }, uBarkLift: { value: 1 }, uBounceMap: { value: null }, uBounceFrom: { value: new THREE.Vector3() }, uBounceSize: { value: new THREE.Vector3(1, 1, 1) } };
 const setDir = d => { const a = THREE.MathUtils.degToRad(d); U.uDir.value.set(Math.cos(a), 0, Math.sin(a)); }; setDir(P.windDir);
 // 突風の強弱（0.4〜1）。uGust が大きいほど強弱の差が大きい。CPU 側（windGustJS）と同じ式
 const WIND_GUST_GLSL = `float windGust(float t){ float g = 0.5 + 0.5 * sin(t * 0.31) * sin(t * 0.17 + 1.0) + 0.25 * sin(t * 0.53 + 2.0); return 1.0 - uGust * 0.6 * clamp(1.0 - g, 0.0, 1.0); }
@@ -15,7 +15,7 @@ const WIND_BONE_GLSL = `mat4 windBone(float i){
 `;
 function windPatch(mat, leaf, trans){
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U);
+    Object.assign(sh.uniforms, U); sh.uniforms.uMine = mat.userData.mine ??= { value: 0 };
     sh.vertexShader = 'uniform float uTime; uniform float uWind; uniform float uLeaf; uniform vec3 uDir;\nattribute vec3 aA; attribute vec3 aB;\n' + (trans ? 'attribute vec4 aAO; varying vec4 vAC;\n' : 'attribute float aAO; varying float vAO;\n') + (leaf ? 'uniform float uOpen; uniform float uTop; attribute vec2 aSk; uniform vec3 uEye; uniform float uNear; uniform highp sampler2D uBones;\n' + WIND_BONE_GLSL : '') + 'uniform float uGust;\n' + WIND_GUST_GLSL + sh.vertexShader.replace('#include <project_vertex>', `
       ${trans ? '// 葉：自己遮蔽(x)と房の法線(yzw)を1つの属性・1つのvaryingにまとめて渡す（GPUごとの上限に余裕を残す）\n      vec3 cnW = aAO.yzw; vAC = vec4(aAO.x, dot(cnW, cnW) > 1e-6 ? normalize(normalMatrix * cnW) : vec3(0.0));' : 'vAO = aAO;'}
       ${leaf ? `// 成長の再生の終わり（160）：葉・花を付け根から開く。小枝ごとに時間をずらし、下のほうを少し早くする。ふだんは uOpen = 1
@@ -80,9 +80,16 @@ function windPatch(mat, leaf, trans){
       if (uBounce > 0.0) reflectedLight.indirectDiffuse += uBounce * material.diffuseColor * texture(uBounceMap, (cameraPosition - vViewPosition * mat3(viewMatrix) - uBounceFrom) / uBounceSize).rgb;`)
       .replace('#include <lights_physical_fragment>', (trans ? '#ifdef USE_INSTANCING_COLOR\n  diffuseColor.rgb *= pow(max(vColor, vec3(0.01)), vec3(-uEven));\n#endif' : 'diffuseColor.rgb *= uBarkLift;') + '\n#include <lights_physical_fragment>');
     // 「材質」のページで、画像を1枚だけ見せる（142）。画像を持たない材質は灰色にする
-    if (!mat.isMeshDepthMaterial && !mat.isMeshBasicMaterial) sh.fragmentShader = 'uniform int uShow;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (uShow > 0) { vec3 one = vec3(0.35);\n' +
+    if (!mat.isMeshDepthMaterial && !mat.isMeshBasicMaterial) sh.fragmentShader = 'uniform int uShow; uniform int uWhere; uniform int uMine;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (uShow > 0) { vec3 one = vec3(0.35);\n' +
       [['USE_MAP', 'sRGBTransferOETF(vec4(texture2D(map, vMapUv).rgb, 1.0)).rgb'], ['USE_NORMALMAP', 'texture2D(normalMap, vNormalMapUv).rgb'], ['USE_ROUGHNESSMAP', 'vec3(texture2D(roughnessMap, vRoughnessMapUv).g)'], ['USE_AOMAP', 'vec3(texture2D(aoMap, vAoMapUv).r)']]
-        .map(([has, color], i) => `#ifdef ${has}\n if (uShow == ${i + 1}) one = ${color};\n#endif\n`).join('') + ' gl_FragColor.rgb = one; }');
+        .map(([has, color], i) => `#ifdef ${has}\n if (uShow == ${i + 1}) one = ${color};\n#endif\n`).join('') + ` gl_FragColor.rgb = one; }
+  // 使われている場所を示す（142）。uWhere は 1 が木部か苔、2 が葉。その材質（uMine）だけを青くし、ほかは色を抜く。木部を見る間は、葉を描かない
+  if (uWhere > 0) {
+    ${leaf ? 'if (uWhere == 1) discard;' : ''}
+    float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.6, 0.1));
+    if (${leaf ? 'false' : 'uMine == 0'}) gl_FragColor.rgb = mix(vec3(lum), vec3(0.78, 0.77, 0.73), 0.45);
+    else if (uShow == 0) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.6, 1.0) * (0.45 + 1.1 * lum), 0.75);
+  }`);
     if (sh.fragmentShader.includes('uAOs') || trans) sh.fragmentShader = 'uniform float uAOs;\n' + (trans ? 'varying vec4 vAC;\n#define vAO vAC.x\n' : 'varying float vAO;\n') + sh.fragmentShader;
   };
   mat.customProgramCacheKey = () => (leaf ? 'wind-leaf' : 'wind') + (trans ? '-trans' : '');

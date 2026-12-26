@@ -1,5 +1,5 @@
 /* ---------- 画面の骨組みと設定欄 ----------
-   上の帯、左の一覧（スマホは下のタブ）、木の上の表示の帯、樹齢の帯、右の設定欄（スマホは下の引き出し）を作る。
+   上の帯、左の一覧（スマホは下のタブ）、木の上の表示の帯、木の下の細い帯（樹齢と視点）、右の設定欄（スマホは下の引き出し）を作る。
    設定欄はページに分かれ、一覧かタブで選ぶ：木全体（tree）、幹と枝（branch）、樹冠（crown）、根（root）、材質（mat、142）、光と背景（scene）、LOD設定（lod、136）。
    幹と枝・樹冠・根のページを開いている間は、木の上に点や線を出して直せる（157-modeler.js） */
 // 作り直してもカメラはそのまま（視点を合わせるのは起動直後と「全体」ボタンだけ）
@@ -10,7 +10,7 @@ const MATERIALS={bark:'樹皮',moss:'苔',leaf:'葉'};
 const materialName=k=>k==='leaf' && P.species==='サクラ' && P.blossom ? '花' : MATERIALS[k];
 const UI=(()=>{
   const SHAPES=['branch','crown','root'], pages={}, inspector=$('inspector');
-  let current='tree', material='bark', unfolded=true, ready=false;
+  let current='tree', material='bark', ready=false;
   function page(id,title){
     const box=K.el('section',{className:'page'});
     $('pages').append(box);
@@ -18,14 +18,14 @@ const UI=(()=>{
     return box;
   }
   const shaping=()=>SHAPES.includes(current);
-  // ページを開く。part：幹と枝なら枝の番号（0 が幹、省くと何も選ばない）、材質なら bark・moss・leaf
-  function go(id,part){
+  // ページを開く。part：幹と枝なら枝の番号（0 が幹、省くと何も選ばない）、樹冠ならその番号、材質なら bark・moss・leaf。slot：材質の中の場所（省くと全部を並べる）
+  function go(id,part,slot){
     current=id;
     for(const [k,p] of Object.entries(pages)) p.box.classList.toggle('on',k===id);
     title(id==='mat' ? materialName(material=part ?? material) : pages[id].title);
     if(shaping()) pages[id].box.prepend(partPick);
     $('pages').scrollTop=0;
-    if(ready){ materialPage.show(id==='mat' ? material : null); shaping() ? modeler.open(id,part) : modeler.close(); }
+    if(ready){ materialPage.show(id==='mat' ? material : null,slot); shaping() ? modeler.open(id,part) : modeler.close(); }
     sheet(true); outline();
   }
   const title=text=>{ $('modetitle').textContent=text; };
@@ -38,37 +38,59 @@ const UI=(()=>{
     box.replaceChildren(...list);
     if(at) [...box.querySelectorAll('button')].find(b=>b.dataset.at===at)?.focus();
   }
-  function entry(at,text,pic,now,fn,{count,cls='',deep}={}){
+  function entry(at,text,pic,now,fn,{count,cls=''}={}){
     const b=K.el('button',{type:'button',className:cls,onclick:fn,innerHTML:pic ? K.icon(pic) : ''});
-    b.dataset.at=at; b.append(text);
+    b.dataset.at=at; b.append(K.el('span',{textContent:text}));
     if(count) b.append(K.el('em',{textContent:count}));
-    if(deep!==undefined) b.style.setProperty('--deep',deep);
     if(now!==null) b.setAttribute('aria-current',String(now));
     return b;
   }
+  /* 一覧はツリーにする。開閉は、三角を押したときだけ変える（枝を選んでも、勝手に開いたり閉じたりしない）。
+     選んだものが閉じた中にあるときは、見えている親の行に、その名前を出す */
+  const closed=new Set(), opened=new Set();   // 枝は閉じた状態、それ以外は開いた状態から始める
+  const isOpen=n=>n.shut ? opened.has(n.at) : !closed.has(n.at);
+  function turn(n){ const set=n.shut ? opened : closed; if(!set.delete(n.at)) set.add(n.at); outline(); }
+  // n：{ at, text, pic, on, go, kids, shut, count, edited, gone }
+  function branchOf(n,deep,rows){
+    const kids=n.kids ?? [], open=kids.length>0 && isOpen(n), within=x=>(x.kids ?? []).reduce((hit,k)=>hit ?? (k.on ? k : within(k)),null), hidden=kids.length && !open ? within(n) : null;
+    const row=K.el('div',{className:'node'}), line=entry(n.at,n.text,n.pic,!!n.on,n.go,{count:hidden ? hidden.text : n.count,cls:(n.edited ? 'edited' : '')+(n.gone ? ' gone' : '')+(hidden ? ' inside' : '')});
+    row.style.setProperty('--deep',Math.min(deep,5));
+    if(kids.length){
+      const t=K.el('button',{type:'button',className:'turn',onclick:()=>turn(n),innerHTML:K.icon('next'),title:open ? 'たたむ' : '開く'});
+      t.dataset.at='turn-'+n.at; t.setAttribute('aria-expanded',String(open)); t.setAttribute('aria-label',n.text+'の中を'+t.title); row.append(t);
+      line.onkeydown=e=>{ if(e.key===(open ? 'ArrowLeft' : 'ArrowRight')){ e.preventDefault(); turn(n); } };
+    }
+    row.append(line); rows.push(row);
+    if(open) for(const k of kids) branchOf(k,deep+1,rows);
+  }
+  let shownAt='';
   function outline(){
     if(!ready) return;
-    const head=text=>K.el('h3',{textContent:text}), to=(id,part)=>()=>go(id,part), names=modeler.names, chosen=current==='branch' ? modeler.chosen : null;
-    const list=[entry('tree','木全体','tree',current==='tree',to('tree')),head('形を直す'),
-      entry('trunk','幹','trunk',chosen===0,to('branch',0),{cls:names.get(0)?.edited ? 'edited' : ''})];
-    // 主枝の一覧。選んだ枝の先だけを開く
-    const open=new Set(); for(let id=chosen;id!==null && id!==undefined;id=names.get(id)?.up) open.add(id);
-    const mains=[...names.values()].filter(n=>n.up===0), fold=entry('limbs','主枝','limb',null,()=>{ unfolded=!unfolded; outline(); },{count:mains.length ? mains.length+'本' : '',cls:'turn'});
-    fold.setAttribute('aria-expanded',String(unfolded)); fold.insertAdjacentHTML('beforeend',K.icon('down')); list.push(fold);
-    const rows=(kids,deep)=>{ for(const n of kids){
-      list.push(entry('limb'+n.id,n.name,null,chosen===n.id,to('branch',n.id),{count:n.kids.length || '',deep:Math.min(deep,3),cls:'branch'+(n.edited ? ' edited' : '')+(n.gone ? ' gone' : '')}));
-      if(open.has(n.id)) rows(n.kids.map(id=>names.get(id)),deep+1);
-    } };
-    if(unfolded) rows(mains,0);
-    list.push(entry('crown','樹冠','crown',current==='crown',to('crown')),entry('root','根','root',current==='root',to('root')),head('材質'),
-      ...Object.keys(MATERIALS).map(k=>entry(k,materialName(k),k==='leaf' ? 'leaf' : 'mat',current==='mat' && material===k,to('mat',k))),
-      head('シーン'),entry('scene','光と背景','sun',current==='scene',to('scene')),entry('lod','LOD設定','lod',current==='lod',to('lod')));
-    fill($('outline'),list);
-    $('outline').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+    const head=text=>K.el('h3',{textContent:text}), to=(...a)=>()=>go(...a), names=modeler.names, chosen=current==='branch' ? modeler.chosen : null;
+    const limb=id=>{ const n=names.get(id); return {at:id ? 'limb'+id : 'trunk',text:n.name,pic:id ? null : 'trunk',on:chosen===id,go:to('branch',id),kids:n.kids.map(limb),shut:!!id,count:id && n.kids.length || '',edited:n.edited,gone:n.gone}; };
+    const mains=names.get(0)?.kids ?? [], crowns=modeler.crowns, crown=current==='crown' ? modeler.crown : null;
+    const list=[], put=n=>branchOf(n,0,list);
+    put({at:'tree',text:'木全体',pic:'tree',on:current==='tree',go:to('tree')});
+    list.push(head('形を直す'));
+    put(names.has(0) ? limb(0) : {at:'trunk',text:'幹',pic:'trunk',on:chosen===0,go:to('branch',0)});
+    put(crowns.length>1 ? {at:'crown',text:'樹冠',pic:'crown',go:to('crown'),kids:crowns.map(c=>({at:'crown'+c.key,text:c.name,on:crown===c.key,go:to('crown',c.key),edited:c.edited}))}
+      : {at:'crown',text:'樹冠',pic:'crown',on:current==='crown',go:to('crown'),edited:crowns[0]?.edited});
+    put({at:'root',text:'根',pic:'root',on:current==='root',go:to('root')});
+    list.push(head('材質'));
+    for(const k of Object.keys(MATERIALS)){
+      const mine=current==='mat' && material===k, places=materialPage.places(k), slot=mine ? materialPage.slot : null;
+      put({at:k,text:materialName(k),pic:k==='leaf' ? 'leaf' : 'mat',on:mine && !(slot && places.length>1),go:to('mat',k),
+        kids:places.length>1 ? places.map(p=>({at:'mat-'+p.slot,text:p.name,count:p.share,on:slot===p.slot,go:to('mat',k,p.slot)})) : []});
+    }
+    list.push(head('シーン'));
+    put({at:'scene',text:'光と背景',pic:'sun',on:current==='scene',go:to('scene')}); put({at:'lod',text:'LOD設定',pic:'lod',on:current==='lod',go:to('lod')});
+    const box=$('outline'), top=box.scrollTop; fill(box,list); box.scrollTop=top;
+    // 選んだものが変わったときだけ、見える所へ送る
+    const now=box.querySelector('[aria-current=true],.inside'); if(now && shownAt!==now.dataset.at){ shownAt=now.dataset.at; now.scrollIntoView({block:'nearest'}); }
     fill($('tabs'),[['tree','木全体','tree'],['shape','造形','shape'],['mat','材質','mat'],['scene','光と背景','sun'],['lod','LOD設定','lod']].map(([k,text,pic])=>
       entry(k,text,pic,k==='shape' ? shaping() : current===k,()=>{ if(k!=='shape') go(k); else if(!shaping()) go('branch'); else sheet(true); })));
     const pick=(box,list)=>fill(box,list.map(([k,text,on,fn])=>{ const b=entry(k,text,null,null,fn); b.setAttribute('aria-pressed',String(on)); return b; }));
-    pick(partPick,[['trunk','幹',chosen===0,to('branch',0)],['limb','枝',!!chosen,()=>{ if(!chosen && mains[0]) go('branch',mains[0].id); }],['crown','樹冠',current==='crown',to('crown')],['root','根',current==='root',to('root')]]);
+    pick(partPick,[['trunk','幹',chosen===0,to('branch',0)],['limb','枝',!!chosen,()=>{ if(!chosen && mains[0]) go('branch',mains[0]); }],['crown','樹冠',current==='crown',to('crown')],['root','根',current==='root',to('root')]]);
     pick(matPick,Object.keys(MATERIALS).map(k=>[k,materialName(k),material===k,to('mat',k)]));
   }
 
@@ -131,9 +153,9 @@ let addYears, showYear;   // 成長の再生（160）の間、育っている途
 {
   const bars=[], drag=treePreview.drag('age');
   const place=a=>'calc(var(--knob) / 2 + (100% - var(--knob)) * '+(a-1)/(AGE_MAX-1)+')';
-  function bar(parent,small){
+  function bar(parent,small){   // small：設定欄の中（スマホ）。目盛りの数字も出す
     const play=K.button(parent,'',()=>growthShow.toggle(),{icon:'play',title:'成長を再生',cls:'play'}), num=K.el('b'), now=K.el('span',{className:'now'},num,K.el('small',{textContent:' 年'}));
-    const range=K.el('input',{type:'range',min:1,max:AGE_MAX,step:1}), scale=K.el('div',{className:'scale'},range,...[1,30,60,90,120,AGE_MAX].map(a=>{ const s=K.el('span',{textContent:a}); s.style.left=place(a); return s; }));
+    const range=K.el('input',{type:'range',min:1,max:AGE_MAX,step:1}), scale=K.el('div',{className:'scale'},range,...(small ? [1,30,60,90,120,AGE_MAX] : []).map(a=>{ const s=K.el('span',{textContent:a}); s.style.left=place(a); return s; }));
     range.setAttribute('aria-label','樹齢（年）'); playButtons.push(play);
     if(small) parent.append(K.el('div',{className:'row'},now,play)); else parent.append(play,now);
     parent.append(scale);
