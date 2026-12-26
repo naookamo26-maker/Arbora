@@ -83,11 +83,11 @@ function windPatch(mat, leaf, trans){
     if (!mat.isMeshDepthMaterial && !mat.isMeshBasicMaterial) sh.fragmentShader = 'uniform int uShow; uniform int uWhere; uniform int uMine;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (uShow > 0) { vec3 one = vec3(0.35);\n' +
       [['USE_MAP', 'sRGBTransferOETF(vec4(texture2D(map, vMapUv).rgb, 1.0)).rgb'], ['USE_NORMALMAP', 'texture2D(normalMap, vNormalMapUv).rgb'], ['USE_ROUGHNESSMAP', 'vec3(texture2D(roughnessMap, vRoughnessMapUv).g)'], ['USE_AOMAP', 'vec3(texture2D(aoMap, vAoMapUv).r)']]
         .map(([has, color], i) => `#ifdef ${has}\n if (uShow == ${i + 1}) one = ${color};\n#endif\n`).join('') + ` gl_FragColor.rgb = one; }
-  // 使われている場所を示す（142）。uWhere は 1 が木部か苔、2 が葉。その材質（uMine）だけを青くし、ほかは色を抜く。木部を見る間は、葉を描かない
+  // 使われている場所を示す（142）。uWhere は 1 が木部か苔、2 が葉。印のある材質（uMine）だけを青くし、ほかは色を抜く。木部を見る間は、葉を描かない
   if (uWhere > 0) {
     ${leaf ? 'if (uWhere == 1) discard;' : ''}
     float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.6, 0.1));
-    if (${leaf ? 'false' : 'uMine == 0'}) gl_FragColor.rgb = mix(vec3(lum), vec3(0.78, 0.77, 0.73), 0.45);
+    if (uMine == 0) gl_FragColor.rgb = mix(vec3(lum), vec3(0.78, 0.77, 0.73), 0.45);
     else if (uShow == 0) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.6, 1.0) * (0.45 + 1.1 * lum), 0.75);
   }`);
     if (sh.fragmentShader.includes('uAOs') || trans) sh.fragmentShader = 'uniform float uAOs;\n' + (trans ? 'varying vec4 vAC;\n#define vAO vAC.x\n' : 'varying float vAO;\n') + sh.fragmentShader;

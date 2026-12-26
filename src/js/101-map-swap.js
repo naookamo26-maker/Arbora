@@ -38,6 +38,7 @@ const mapSwap = (() => {
   return {
     use,
     has: (slot, kind) => made.has(keyOf(slot, kind)),
+    picture: (slot, kind) => made.get(keyOf(slot, kind))?.picture,   // 選んだままの画像。使う大きさに直す前
     async set(slot, kind, file){ const picture = await createImageBitmap(file); made.get(keyOf(slot, kind))?.texture?.dispose(); made.set(keyOf(slot, kind), { picture, no: ++serial }); refresh(); },
     clear(slot, kind){ const k = keyOf(slot, kind); made.get(k)?.texture?.dispose(); made.delete(k); refresh(); },
     // 差し替えが変わったことを知らせる印。控えの作り直しに使う
