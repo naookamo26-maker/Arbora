@@ -114,8 +114,9 @@ function addPile(count){
  return shell;
 }
 const mossHeightCache=new Map();
-// 苔の付き方を決める樹皮の高さ。height（松の高さの画像）があればそれを、なければ形の側の樹皮の高さを使う
-function mossBarkField({name,age,height}){
+// 苔の付き方を決める樹皮の高さ。form（差し替えた形の高さ）、height（松の高さの画像）、形の側の樹皮の高さの順に使う
+function mossBarkField({name,age,height,form}){
+ if(form){const h=BARK2.formPixels(form),rgba=new Uint8Array(h.length*4);for(let i=0;i<h.length;i++)rgba[i*4]=h[i];return rgba;}
  if(height)return height;
  const key=BARK2.materialName(name,age);
  if(!mossHeightCache.has(key)){

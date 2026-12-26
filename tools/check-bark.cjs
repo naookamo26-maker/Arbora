@@ -37,6 +37,21 @@ const rms=['sakura','keyaki','sugi','matsu'].map(name=>{
 });
 assert.ok(rms[0]>0 && rms.every((r,i)=>!i || r>rms[i-1]));
 
+// 差し替えた高さの画像：明るい所が高く、画像の位置のまま、元の高さと同じ振れ幅になる。外すと元に戻る
+for(const name of ['sakura','keyaki','sugi','matsu','momiji']){
+  const R=bark.formSize, gray=new Float32Array(R*R).map((_,i)=>i%R<R/2 && i<R*R/4 ? 230 : 20);   // 左上の1/8だけが高い
+  const form=bark.formFrom(gray,name), sample=sampler(name,form), plain=sampler(name);
+  assert.equal(bark.formPixels(form).length,R*R);
+  assert.ok(sample(.25,-.125)>.0005 && sample(.75,-.125)<0 && sample(.25,-.6)<0,name);
+  const spread=read=>{ let n=0; for(let i=0;i<R;i++) for(let j=0;j<R;j++) n+=read((i+.5)/R,(j+.5)/R)**2; return Math.sqrt(n)/R; };
+  const [a,b]=[spread(sample),spread(plain)];
+  assert.ok(Math.abs(a/b-1)<.1,name+' '+a+' '+b);
+  assert.throws(()=>bark.formFrom(new Float32Array(R*R).fill(90),name));
+  const again=sampler(name);
+  assert.equal(again(.3,.3),plain(.3,.3));
+}
+console.log('差し替えた高さの位置・振れ幅・復元 OK');
+
 const THREE=require('three');
 const profile=new Function('THREE',junction+'\nreturn pinePlateProfile')(THREE);
 const mesh=fs.readFileSync(__dirname+'/../src/js/050-branch-mesh.js','utf8');

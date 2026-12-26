@@ -17,7 +17,7 @@ async function rebuild(){
   try { applyTextures(); } catch (e) { console.error(e); $('msg').textContent = 'テクスチャを作れませんでした：' + e.message; }
   const t0 = performance.now();
   const Q = derive(P);
-  const mossSpec={enabled:P.mossEnabled && P.mossDensity>0 && P.age>15,name:BARK2_OF[P.species],height:P.mossHeight,density:P.mossDensity/100,age:P.age,seed:P.seed};
+  const mossSpec={enabled:P.mossEnabled && P.mossDensity>0 && P.age>15,name:BARK2_OF[P.species],height:P.mossHeight,density:P.mossDensity/100,age:P.age,seed:P.seed,form:P.barkForm};
   // 候補の一覧（165）から選んだ木は、候補の絵を作ったときの骨格をそのまま使う。待つ間も画面は動く
   const ready = typeof candidates !== 'undefined' ? await candidates.skeleton() : null;
   if (run !== buildRun) return null;
@@ -64,7 +64,7 @@ async function rebuild(){
   if (mossSpec.enabled) {
     try {
       const { height: heights } = await mossTextures(); if (stale()) return null;
-      const { name, age, seed, height, density } = mossSpec, bark = { name, age, height: name === 'matsu' ? heights : null };
+      const { name, age, seed, height, density, form } = mossSpec, bark = { name, age, height: name === 'matsu' ? heights : null, form };
       mossGeometry = await meshBuilder.moss(geo, bark, age, seed, 4*height/1.8, { height, density: density*(MOSS_AMOUNT[name] ?? 1), fullAge: name === 'matsu' ? 60 : 50, dryRidge: MOSS_DRY_RIDGE[name] });
       if (mossGeometry.index?.count) await readyMoss(lowBarkStage(geo));
     } catch (e) { console.warn('Moss generation skipped', e); }

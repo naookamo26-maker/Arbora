@@ -2,7 +2,8 @@ const fs=require('node:fs'), assert=require('node:assert/strict');
 const dir=__dirname+'/../src/js/';
 const src=fs.readdirSync(dir).sort().filter(f=>/^0[1-4]/.test(f))
   .map(f=>fs.readFileSync(dir+f,'utf8')).join('\n');
-const fresh=()=>new Function('THREE',src+'\nreturn {P,treeProject,speciesDefaults,make:()=>generate(derive(P))}')(require('three'));
+const pattern=fs.readFileSync(dir+'086-bark-pattern.js','utf8')+'\n', form=Buffer.from(Uint8Array.from({length:128*128},(_,i)=>i%251)).toString('base64');
+const fresh=()=>new Function('THREE',pattern+src+'\nreturn {P,treeProject,speciesDefaults,make:()=>generate(derive(P))}')(require('three'));
 function compare(a,b){
   for(const k of ['n','px','py','pz','par','rad']) assert.deepEqual(a[k],b[k],k);
 }
@@ -43,7 +44,22 @@ for(const species of ['サクラ','マツ','スギ','ケヤキ','モミジ']){
     assert.throws(()=>project.restore(JSON.stringify(d)));
     assert.equal(project.save(),before);
   }
+  // 凹凸の形の画像は樹種ごとに持ち、編集を消しても残り、保存と履歴に入る
+  P.barkForm=form;
   project.clear();
+  assert.equal(P.barkForm,form);
+  const past=project.snapshot(), withForm=project.save();
+  P.species=species==='マツ'?'スギ':'マツ';
+  assert.equal(P.barkForm,null);
+  P.species=species;
+  P.barkForm=null;
+  project.load(past);
+  assert.equal(P.barkForm,form);
+  other.treeProject.restore(withForm);
+  assert.equal(other.P.barkForm,form);
+  for(const bad of [form.slice(4),'?',7,undefined]) assert.throws(()=>project.restore(JSON.stringify({...JSON.parse(withForm),barkForm:bad})));
+  other.treeProject.restore(file);
+  assert.equal(other.P.barkForm,null);
   assert.equal(P.trunkCurve,null);
   console.log(species,'復元・切替・不正入力 OK');
 }
