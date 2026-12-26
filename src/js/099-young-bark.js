@@ -228,11 +228,14 @@ function paintMoss(species, { map, moss: mossImage, mossNormal }){
  // 松と杉は割れの陰になじむよう、緑を暗めにする
  const tone=species==='マツ'||species==='スギ'?[.68,.76,.74]:[.80,.91,.90];
  const weak=MOSS_THIN[species]??.5;
+ // 群れごとの色むら。明るい黄緑と深い緑を、画像がつながる周期の波でゆるく混ぜる
+ const wave=(x,y)=>(Math.sin(3*x+2*y+1.7*Math.sin(2*y-x))+Math.sin(5*y-2*x+1.4*Math.sin(3*x+y)+2)+.7*Math.sin(7*x+4*y+4))/2.7;
  for(let i=0;i<n;i++){
+  const patch=wave(i%size/size*2*Math.PI,Math.floor(i/size)/size*2*Math.PI);
   // 縁に近いほど薄い苔なので、湿った土の茶緑へ寄せる（weak）。抜いた所は、濃い所に貼ると見えるので、
   // 毛の生えた苔と同じ深い緑にする（毛を付けない LOD でも色がそろう）
   const thin=weak*S(field[i],edge-.5*spread,edge-.1*spread)*(1-S(field[i],edge-.1*spread,edge+(.45+.5*(weak-.5))*spread)),deep=1-S(field[i],edge-.3*spread,edge),green=d[4*i+1],l=(.8+.6*(weak-.5))*green;
-  for(let k=0;k<3;k++){const c=(d[4*i+k]*.86+green*.06)*tone[k];d[4*i+k]=(c+(l*[.98,.92,.52][k]-c)*thin)*(1-[.32,.16,.3][k]*deep)}
+  for(let k=0;k<3;k++){const c=(d[4*i+k]*.86+green*.06)*tone[k];d[4*i+k]=(c+(l*[.98,.92,.52][k]-c)*thin)*(1-[.32,.16,.3][k]*deep)*(1+[.2,.13,.08][k]*patch)}
   d[4*i+3]=MOSS_CLEAR+(255-MOSS_CLEAR)*S(field[i],edge-.1*spread,edge+.13*spread);
  }
  const canvas=px=>{const c=newCanvas(size);paintOn(c).putImageData(px,0,0);return c};
